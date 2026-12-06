@@ -33,6 +33,7 @@
 	import { TimelineRail, ConversationTurns } from '$lib/components/timeline/index';
 	import { setSessionUuid } from '$lib/context/session';
 	import SummaryStrip, { type SummaryCell } from './SummaryStrip.svelte';
+	import { ToolsChart } from '$lib/components/charts/index';
 	import FileActivityTable from '$lib/components/FileActivityTable.svelte';
 	import ToolUsageTable from '$lib/components/ToolUsageTable.svelte';
 	import { API_BASE } from '$lib/config';
@@ -1017,6 +1018,9 @@
 			: sessionOnlyTools(toolsArray)
 	);
 	let analyticsToolCalls = $derived(analyticsTools.reduce((acc, t) => acc + t.count, 0));
+	let analyticsToolsRecord = $derived.by<Record<string, number>>(() => {
+		return Object.fromEntries(analyticsTools.map((t) => [t.tool_name, t.count]));
+	});
 	// Analytics summary: own work by default, plus all subagents in Total scope; duration is in the header
 	let analyticsCells = $derived.by<SummaryCell[]>(() => {
 		if (!entity) return [];
@@ -1579,7 +1583,10 @@
 						<SummaryStrip cells={analyticsCells} />
 
 						{#if analyticsTools.length > 0}
-							<ToolUsageTable tools={analyticsTools} totalCalls={analyticsToolCalls} />
+							<div class="grid gap-6 lg:grid-cols-2">
+								<ToolUsageTable tools={analyticsTools} totalCalls={analyticsToolCalls} />
+								<ToolsChart toolsUsed={analyticsToolsRecord} />
+							</div>
 						{:else}
 							<EmptyState
 								icon={BarChart3}
