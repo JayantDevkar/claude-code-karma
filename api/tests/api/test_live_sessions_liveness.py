@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
 from datetime import datetime, timedelta, timezone
@@ -26,6 +27,7 @@ from routers.live_sessions import (  # noqa: E402
     determine_status,
     state_to_summary,
 )
+from services import live_transcript  # noqa: E402
 
 
 def _iso_ago(seconds: int) -> str:
@@ -315,3 +317,277 @@ def test_get_live_session_with_captured_at_validates(client, monkeypatch):
 
 def test_old_state_without_awaiting_background_parses(tmp_path):
     assert _load(tmp_path, "STOPPED").awaiting_background is False
+
+
+# ---------------------------------------------------------------------------
+# A long tool call writes no hook event, so the transcript decides active vs idle
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _clear_transcript_cache():
+    live_transcript._pending_cache.clear()
+    yield
+    live_transcript._pending_cache.clear()
+
+
+def _use_line(tool_id: str, name: str) -> dict:
+    return {
+        "type": "assistant",
+        "message": {"content": [{"type": "tool_use", "id": tool_id, "name": name, "input": {}}]},
+    }
+
+
+def _result_line(tool_id: str) -> dict:
+    return {
+        "type": "user",
+        "message": {"content": [{"type": "tool_result", "tool_use_id": tool_id, "content": "ok"}]},
+    }
+
+
+def _transcript(path: Path, *tools: str, answered: tuple[str, ...] = ()) -> str:
+    """Write a transcript with one tool_use per name (ids t0, t1, ...); ids in answered finish."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [_use_line(f"t{i}", name) for i, name in enumerate(tools)]
+    lines += [_result_line(f"t{i}") for i, name in enumerate(tools) if f"t{i}" in answered]
+    path.write_text("\n".join(json.dumps(x) for x in lines) + "\n")
+    return str(path)
+
+
+def _subagent_transcript(main: str, agent_id: str, *tools: str) -> None:
+    _transcript(live_transcript.subagent_transcript_path(main, agent_id), *tools)
+
+
+def test_live_idle_with_tool_call_still_running_reads_active(tmp_path):
+    main = _transcript(tmp_path / "main.jsonl", "Bash")
+    state = _load(tmp_path, "LIVE", 100, transcript_path=main)
+    assert determine_status(state) == SessionStatus.ACTIVE
+
+
+def test_live_idle_with_nothing_pending_reads_idle(tmp_path):
+    main = _transcript(tmp_path / "main.jsonl", "Bash", answered=("t0",))
+    state = _load(tmp_path, "LIVE", 100, transcript_path=main)
+    assert determine_status(state) == SessionStatus.IDLE
+
+
+def test_live_idle_with_missing_transcript_reads_idle(tmp_path):
+    state = _load(tmp_path, "LIVE", 100, transcript_path=str(tmp_path / "gone.jsonl"))
+    assert determine_status(state) == SessionStatus.IDLE
+
+
+def test_live_recent_with_tool_call_still_running_reads_active(tmp_path):
+    main = _transcript(tmp_path / "main.jsonl", "Bash")
+    state = _load(tmp_path, "LIVE", 5, transcript_path=main)
+    assert determine_status(state) == SessionStatus.ACTIVE
+
+
+def test_live_recent_with_nothing_pending_reads_active(tmp_path):
+    main = _transcript(tmp_path / "main.jsonl", "Bash", answered=("t0",))
+    state = _load(tmp_path, "LIVE", 5, transcript_path=main)
+    assert determine_status(state) == SessionStatus.ACTIVE
+
+
+@pytest.mark.parametrize("tool", ["AskUserQuestion", "ExitPlanMode"])
+@pytest.mark.parametrize("idle", [5, 100])
+def test_live_with_user_input_tool_pending_reads_waiting(tmp_path, tool, idle):
+    main = _transcript(tmp_path / "main.jsonl", tool)
+    state = _load(tmp_path, "LIVE", idle, transcript_path=main)
+    assert determine_status(state) == SessionStatus.WAITING_INPUT
+
+
+def test_live_with_user_input_tool_among_parallel_calls_reads_waiting(tmp_path):
+    main = _transcript(tmp_path / "main.jsonl", "Bash", "AskUserQuestion")
+    state = _load(tmp_path, "LIVE", 100, transcript_path=main)
+    assert determine_status(state) == SessionStatus.WAITING_INPUT
+
+
+def test_live_with_answered_user_input_tool_is_not_waiting(tmp_path):
+    main = _transcript(tmp_path / "main.jsonl", "AskUserQuestion", answered=("t0",))
+    assert determine_status(_load(tmp_path, "LIVE", 5, transcript_path=main)) == (
+        SessionStatus.ACTIVE
+    )
+    assert determine_status(_load(tmp_path, "LIVE", 100, transcript_path=main)) == (
+        SessionStatus.IDLE
+    )
+
+
+def test_live_idle_with_running_subagent_tool_call_reads_active(tmp_path):
+    main = _transcript(tmp_path / "main.jsonl", "Task", answered=("t0",))
+    _subagent_transcript(main, "a1", "Bash")
+    state = _load(tmp_path, "LIVE", 100, transcript_path=main, subagents=_running())
+    assert determine_status(state) == SessionStatus.ACTIVE
+
+
+def test_live_leaked_running_subagent_past_grace_reads_idle(tmp_path):
+    main = _transcript(tmp_path / "main.jsonl", "Task", answered=("t0",))
+    _subagent_transcript(main, "a1", "Bash")
+    state = _load(tmp_path, "LIVE", 700, transcript_path=main, subagents=_running())
+    assert determine_status(state) == SessionStatus.IDLE
+
+
+def test_live_subagent_tool_call_boundary_is_the_background_grace(tmp_path):
+    grace = live_sessions.BACKGROUND_WORK_GRACE
+    main = _transcript(tmp_path / "main.jsonl", "Task", answered=("t0",))
+    _subagent_transcript(main, "a1", "Bash")
+    for idle, expected in (
+        (grace - 5, SessionStatus.ACTIVE),
+        (grace + 5, SessionStatus.IDLE),
+    ):
+        state = _load(tmp_path, "LIVE", idle, transcript_path=main, subagents=_running())
+        assert determine_status(state) == expected
+
+
+def test_live_main_tool_call_pending_for_hours_still_reads_active(tmp_path):
+    main = _transcript(tmp_path / "main.jsonl", "Bash")
+    state = _load(tmp_path, "LIVE", 7000, transcript_path=main)
+    assert determine_status(state) == SessionStatus.ACTIVE
+
+
+def test_live_idle_with_running_subagent_recorded_transcript_pending_reads_active(tmp_path):
+    main = _transcript(tmp_path / "main.jsonl", "Task", answered=("t0",))
+    elsewhere = _transcript(tmp_path / "elsewhere" / "agent-a1.jsonl", "Bash")
+    running = {"a1": _subagent("a1", "running", transcript_path=elsewhere)}
+    state = _load(tmp_path, "LIVE", 100, transcript_path=main, subagents=running)
+    assert determine_status(state) == SessionStatus.ACTIVE
+
+
+def test_live_recorded_subagent_transcript_wins_over_the_derived_one(tmp_path):
+    main = _transcript(tmp_path / "main.jsonl", "Task", answered=("t0",))
+    _subagent_transcript(main, "a1", "Bash")
+    elsewhere = _transcript(tmp_path / "elsewhere" / "agent-a1.jsonl", "Bash", answered=("t0",))
+    running = {"a1": _subagent("a1", "running", transcript_path=elsewhere)}
+    state = _load(tmp_path, "LIVE", 100, transcript_path=main, subagents=running)
+    assert determine_status(state) == SessionStatus.IDLE
+
+
+def test_live_idle_with_completed_subagent_tool_call_reads_idle(tmp_path):
+    main = _transcript(tmp_path / "main.jsonl", "Task", answered=("t0",))
+    _subagent_transcript(main, "a1", "Bash")
+    done = {"a1": _subagent("a1", "completed", completed_at=_iso_ago(50))}
+    state = _load(tmp_path, "LIVE", 100, transcript_path=main, subagents=done)
+    assert determine_status(state) == SessionStatus.IDLE
+
+
+def test_live_idle_with_running_subagent_but_nothing_pending_reads_idle(tmp_path):
+    main = _transcript(tmp_path / "main.jsonl", "Task", answered=("t0",))
+    _subagent_transcript(main, "a1", "Bash")
+    _transcript(live_transcript.subagent_transcript_path(main, "a1"), "Bash", answered=("t0",))
+    state = _load(tmp_path, "LIVE", 100, transcript_path=main, subagents=_running())
+    assert determine_status(state) == SessionStatus.IDLE
+
+
+def test_stopped_awaiting_background_idle_with_subagent_tool_call_reads_active(tmp_path):
+    main = _transcript(tmp_path / "main.jsonl", "Task", answered=("t0",))
+    _subagent_transcript(main, "a1", "Bash")
+    state = _load(
+        tmp_path,
+        "STOPPED",
+        100,
+        transcript_path=main,
+        subagents=_running(),
+        awaiting_background=True,
+    )
+    assert determine_status(state) == SessionStatus.ACTIVE
+
+
+def test_stopped_awaiting_background_idle_without_subagent_tool_call_reads_idle(tmp_path):
+    main = _transcript(tmp_path / "main.jsonl", "Task", answered=("t0",))
+    state = _load(
+        tmp_path,
+        "STOPPED",
+        100,
+        transcript_path=main,
+        subagents=_running(),
+        awaiting_background=True,
+    )
+    assert determine_status(state) == SessionStatus.IDLE
+
+
+def test_stopped_awaiting_background_past_grace_stays_stale_despite_pending_tool(tmp_path):
+    main = _transcript(tmp_path / "main.jsonl", "Task", answered=("t0",))
+    _subagent_transcript(main, "a1", "Bash")
+    state = _load(
+        tmp_path,
+        "STOPPED",
+        700,
+        transcript_path=main,
+        subagents=_running(),
+        awaiting_background=True,
+    )
+    assert determine_status(state) == SessionStatus.STALE
+
+
+def test_stopped_awaiting_background_only_consults_subagent_transcripts(tmp_path, monkeypatch):
+    main = _transcript(tmp_path / "main.jsonl", "Bash")
+    seen: list = []
+
+    def spy(path):
+        seen.append(path)
+        return []
+
+    monkeypatch.setattr(live_sessions, "pending_tool_names", spy)
+    state = _load(
+        tmp_path,
+        "STOPPED",
+        100,
+        transcript_path=main,
+        subagents=_running(),
+        awaiting_background=True,
+    )
+    assert determine_status(state) == SessionStatus.IDLE
+    assert seen == [live_transcript.subagent_transcript_path(main, "a1")]
+
+
+@pytest.mark.parametrize(
+    ("state", "idle", "expected"),
+    [
+        ("STOPPED", 100, SessionStatus.STALE),
+        ("STOPPED", 10, SessionStatus.STOPPED),
+        ("STALE", 100, SessionStatus.STALE),
+        ("WAITING", 100, SessionStatus.WAITING_INPUT),
+        ("INTERRUPTED", 100, SessionStatus.INTERRUPTED),
+        ("ENDED", 100, SessionStatus.ENDED),
+    ],
+)
+def test_pending_main_tool_call_does_not_change_other_states(tmp_path, state, idle, expected):
+    main = _transcript(tmp_path / "main.jsonl", "Bash")
+    loaded = _load(tmp_path, state, idle, transcript_path=main)
+    assert determine_status(loaded) == expected
+
+
+def test_summary_of_live_idle_session_with_tool_call_running_is_active(tmp_path):
+    main = _transcript(tmp_path / "main.jsonl", "Bash")
+    summary = state_to_summary(_load(tmp_path, "LIVE", 100, transcript_path=main))
+    assert summary.state == "LIVE"
+    assert summary.status == "active"
+    assert summary.idle_seconds > IDLE_THRESHOLD
+
+
+def test_summary_of_live_session_waiting_on_a_dialog_is_waiting(tmp_path):
+    main = _transcript(tmp_path / "main.jsonl", "AskUserQuestion")
+    summary = state_to_summary(_load(tmp_path, "LIVE", 100, transcript_path=main))
+    assert summary.status == "waiting"
+
+
+@pytest.mark.parametrize(
+    "url", ["/live-sessions/active", "/live-sessions/project/-home-alice-project"]
+)
+def test_list_endpoints_compute_status_off_the_event_loop(client, monkeypatch, url):
+    _write_session(client.live_dir, "busy", "LIVE", 100)
+    real = live_sessions.determine_status
+    on_loop: list[bool] = []
+
+    def spy(state):
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
+        return real(state)
+
+    monkeypatch.setattr(live_sessions, "determine_status", spy)
+    resp = client.get(url)
+    assert resp.status_code == 200, resp.text
+    assert len(resp.json()) == 1
+    assert on_loop
+    assert not any(on_loop)
