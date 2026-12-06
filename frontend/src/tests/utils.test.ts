@@ -441,36 +441,36 @@ describe('getModelDisplayNameCompact', () => {
 // getModelBadgeLabel
 // ============================================================
 describe('getModelBadgeLabel', () => {
-	it('returns O 4.6 for opus-4-6 model', () => {
-		expect(getModelBadgeLabel('claude-opus-4-6-xxx')).toBe('O 4.6');
+	it('returns Opus 4.6 for opus-4-6 model', () => {
+		expect(getModelBadgeLabel('claude-opus-4-6-xxx')).toBe('Opus 4.6');
 	});
 
-	it('returns S 4.5 for sonnet-4-5 model', () => {
-		expect(getModelBadgeLabel('claude-sonnet-4-5-xxx')).toBe('S 4.5');
+	it('returns Sonnet 4.5 for sonnet-4-5 model', () => {
+		expect(getModelBadgeLabel('claude-sonnet-4-5-xxx')).toBe('Sonnet 4.5');
 	});
 
 	it('returns Haiku for haiku model', () => {
 		expect(getModelBadgeLabel('claude-3-haiku')).toBe('Haiku');
 	});
 
-	it('returns F for fable model', () => {
-		expect(getModelBadgeLabel('claude-fable-5-1')).toBe('F');
+	it('returns Fable for fable model', () => {
+		expect(getModelBadgeLabel('claude-fable-5-1')).toBe('Fable');
 	});
 
-	it('returns O for generic opus', () => {
-		expect(getModelBadgeLabel('claude-3-opus')).toBe('O');
+	it('returns Opus for generic opus', () => {
+		expect(getModelBadgeLabel('claude-3-opus')).toBe('Opus');
 	});
 
-	it('returns S for generic sonnet', () => {
-		expect(getModelBadgeLabel('claude-3-5-sonnet-20241022')).toBe('S');
+	it('returns Sonnet for generic sonnet', () => {
+		expect(getModelBadgeLabel('claude-3-5-sonnet-20241022')).toBe('Sonnet');
 	});
 
-	it('returns O 4.5 for opus-4-5 model', () => {
-		expect(getModelBadgeLabel('claude-opus-4-5-xxx')).toBe('O 4.5');
+	it('returns Opus 4.5 for opus-4-5 model', () => {
+		expect(getModelBadgeLabel('claude-opus-4-5-xxx')).toBe('Opus 4.5');
 	});
 
-	it('returns S 4.6 for sonnet-4-6 model', () => {
-		expect(getModelBadgeLabel('claude-sonnet-4-6-xxx')).toBe('S 4.6');
+	it('returns Sonnet 4.6 for sonnet-4-6 model', () => {
+		expect(getModelBadgeLabel('claude-sonnet-4-6-xxx')).toBe('Sonnet 4.6');
 	});
 
 	it('returns non-claude for unrecognized model', () => {

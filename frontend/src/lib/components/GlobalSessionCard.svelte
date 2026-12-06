@@ -29,7 +29,9 @@
 		sessionHasTitle,
 		getSessionDisplayPrompt,
 		formatCost,
-		formatTokens
+		formatDate,
+		formatTokens,
+		promptTitle
 	} from '$lib/utils';
 
 	interface Props {
@@ -102,6 +104,13 @@
 	const displayPrompt = $derived(
 		getSessionDisplayPrompt(session.initial_prompt, session.session_titles)
 	);
+	// An untitled session reads as its prompt's first line, not a hex id, and the prompt is not repeated below
+	const promptName = $derived(hasTitle ? '' : promptTitle(session.initial_prompt));
+	const shownName = $derived(promptName || displayName);
+	const named = $derived(hasTitle || !!promptName);
+	// One date format on every card; the relative time is on hover
+	const startedLabel = $derived(formatDate(session.start_time));
+	const startedAgo = $derived(formatRelativeTime(session.start_time));
 	const durationDisplay = $derived(formatDuration(displayDuration));
 
 	// Background color:
@@ -181,20 +190,21 @@
 				<!-- Session Name (title → slug → uuid) -->
 				<span
 					class="text-xs font-medium truncate flex-1"
-					class:text-[var(--accent)]={hasTitle}
-					class:text-[var(--text-secondary)]={!hasTitle}
-					class:italic={!hasTitle}
-					class:font-mono={!hasTitle && !displaySlug}
+					class:text-[var(--accent)]={named}
+					class:text-[var(--text-secondary)]={!named}
+					class:italic={!named}
+					class:font-mono={!named && !displaySlug}
+					title={shownName}
 				>
-					{displayName}
+					{shownName}
 				</span>
 
 				<!-- Time: show "ended X ago" for recently ended, otherwise start time -->
-				<span class="text-[10px] text-[var(--text-muted)] tabular-nums shrink-0">
+				<span class="text-[10px] text-[var(--text-muted)] tabular-nums shrink-0" title={startedAgo}>
 					{#if isRecentlyEnded && liveSession?.updated_at}
 						ended {formatRelativeTime(liveSession.updated_at)}
 					{:else}
-						{formatRelativeTime(session.start_time)}
+						{startedLabel}
 					{/if}
 				</span>
 			</div>
@@ -224,7 +234,7 @@
 				{/if}
 			</div>
 
-			{#if displayPrompt}
+			{#if displayPrompt && !promptName}
 				<p class="text-[10px] text-[var(--text-muted)] truncate mt-1" title={displayPrompt}>
 					{displayPrompt}
 				</p>
@@ -274,24 +284,25 @@
 				</div>
 
 				<div class="flex-1 min-w-0">
-					<div class="flex items-center justify-between gap-2 mb-0.5">
+					<div class="flex items-start justify-between gap-2 mb-0.5">
 						<div class="flex items-center gap-2 min-w-0">
 							<span
-								class="text-sm font-medium truncate"
-								class:text-[var(--accent)]={hasTitle}
-								class:text-[var(--text-secondary)]={!hasTitle}
-								class:italic={!hasTitle}
-								class:font-mono={!hasTitle && !displaySlug}
+								class="text-sm font-medium line-clamp-2 [overflow-wrap:anywhere]"
+								class:text-[var(--accent)]={named}
+								class:text-[var(--text-secondary)]={!named}
+								class:italic={!named}
+								class:font-mono={!named && !displaySlug}
+								title={shownName}
 							>
-								{displayName}
+								{shownName}
 							</span>
 						</div>
 						<!-- Time: show "ended X ago" for recently ended, otherwise start time -->
-						<span class="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
+						<span class="text-xs text-[var(--text-muted)] tabular-nums shrink-0" title={startedAgo}>
 							{#if isRecentlyEnded && liveSession?.updated_at}
 								ended {formatRelativeTime(liveSession.updated_at)}
 							{:else}
-								{formatRelativeTime(session.start_time)}
+								{startedLabel}
 							{/if}
 						</span>
 					</div>
@@ -322,13 +333,13 @@
 
 		<!-- BODY ZONE: Context/prompt -->
 		<div class="px-4 pb-4 pl-5 flex-grow">
-			{#if displayPrompt}
+			{#if displayPrompt && !promptName}
 				<p
 					class="text-sm text-[var(--text-secondary)] leading-relaxed line-clamp-2 bg-[var(--bg-muted)] px-2 py-1.5 rounded-md"
 				>
 					{displayPrompt}
 				</p>
-			{:else}
+			{:else if !displayPrompt}
 				<p class="text-sm text-[var(--text-muted)] italic">No prompt recorded</p>
 			{/if}
 		</div>

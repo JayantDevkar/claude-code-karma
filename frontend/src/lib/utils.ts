@@ -570,17 +570,17 @@ export function getModelDisplayNameCompact(modelName: string): string {
 }
 
 /**
- * Get single-letter model badge label for compact card badges
+ * Model name for card badges: the family and, where known, its version ("Opus 4.6", "Fable")
  */
 export function getModelBadgeLabel(modelName: string): string {
-	if (modelName.includes('opus-4-6') || modelName.includes('opus-4.6')) return 'O 4.6';
-	if (modelName.includes('opus-4-5') || modelName.includes('opus-4.5')) return 'O 4.5';
-	if (modelName.includes('opus')) return 'O';
-	if (modelName.includes('sonnet-4-6') || modelName.includes('sonnet-4.6')) return 'S 4.6';
-	if (modelName.includes('sonnet-4-5') || modelName.includes('sonnet-4.5')) return 'S 4.5';
-	if (modelName.includes('sonnet')) return 'S';
+	if (modelName.includes('opus-4-6') || modelName.includes('opus-4.6')) return 'Opus 4.6';
+	if (modelName.includes('opus-4-5') || modelName.includes('opus-4.5')) return 'Opus 4.5';
+	if (modelName.includes('opus')) return 'Opus';
+	if (modelName.includes('sonnet-4-6') || modelName.includes('sonnet-4.6')) return 'Sonnet 4.6';
+	if (modelName.includes('sonnet-4-5') || modelName.includes('sonnet-4.5')) return 'Sonnet 4.5';
+	if (modelName.includes('sonnet')) return 'Sonnet';
 	if (modelName.includes('haiku')) return 'Haiku';
-	if (modelName.includes('fable')) return 'F';
+	if (modelName.includes('fable')) return 'Fable';
 	return 'non-claude';
 }
 

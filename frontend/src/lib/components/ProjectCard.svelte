@@ -147,7 +147,7 @@
 					<div class="flex flex-wrap items-center gap-x-4 gap-y-1 whitespace-nowrap">
 						<div class="flex items-center gap-1.5">
 							<MessageSquare size={12} strokeWidth={2} />
-							<span class="tabular-nums">{project.session_count} sessions</span>
+							<span class="tabular-nums">{project.session_count} {project.session_count === 1 ? 'session' : 'sessions'}</span>
 						</div>
 						{#if project.total_tokens}
 							<div class="flex items-center gap-1.5" title={TOKENS_TITLE}>
@@ -239,7 +239,7 @@
 				>
 					<div class="flex items-center gap-1.5">
 						<MessageSquare size={14} strokeWidth={2} />
-						<span class="tabular-nums">{project.session_count} sessions</span>
+						<span class="tabular-nums">{project.session_count} {project.session_count === 1 ? 'session' : 'sessions'}</span>
 					</div>
 					{#if project.total_tokens}
 						<div class="flex items-center gap-1.5" title={TOKENS_TITLE}>
