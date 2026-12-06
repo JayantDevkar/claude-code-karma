@@ -2153,3 +2153,78 @@ export interface CronProjectRollupResponse {
 	projects: CronProjectRollupRow[];
 	count: number;
 }
+
+// ============================================
+// Works (read from local-agent, never written by karma)
+// ============================================
+
+/** A session karma has indexed, for linking. */
+export interface WorkSessionRef {
+	uuid: string;
+	project_encoded_name: string | null;
+	title: string | null;
+}
+
+export interface WorkBranch {
+	name: string;
+	/** The repo the branch lives in; a linked branch can be in another repo than its ticket */
+	repo: string;
+	/** Worktree path and its state, e.g. "~/repo-wt (clean)", or a note such as "no such branch in worker"; may be empty */
+	where: string;
+	/** e.g. "PR #14 open"; may be empty */
+	pr: string;
+	/** Linked to the ticket by hand rather than found by its name */
+	linked: boolean;
+}
+
+/** A branch linked to a ticket by hand */
+export interface WorkLink {
+	repo: string;
+	branch: string;
+}
+
+export interface WorkTicket {
+	key: string;
+	repo: string;
+	title: string;
+	status: string;
+	branches: WorkBranch[];
+	links: WorkLink[];
+	/** Set when karma already knows this ticket */
+	karma_ticket: { provider: string; external_key: string } | null;
+}
+
+export interface WorkPeer {
+	repo: string;
+	name: string;
+	bg_id: string;
+	session_id: string;
+	state: string;
+	/** What a blocked peer waits on */
+	needs: string;
+	session: WorkSessionRef | null;
+}
+
+export interface Work {
+	key: string;
+	title: string;
+	url: string;
+	/** The lead session's name; it can change, so links use lead_session */
+	lead: string;
+	lead_session: string;
+	/** idle | busy | not running | state unknown; null when local-agent did not join it */
+	lead_state: string | null;
+	opened: string;
+	closed: string;
+	tickets: WorkTicket[];
+	peers: WorkPeer[];
+	lead_session_ref: WorkSessionRef | null;
+}
+
+export interface WorksResponse {
+	works: Work[];
+	/** "local-agent" for the joined view, "records" when only the record files were read */
+	source: 'local-agent' | 'records';
+	detail: string | null;
+	fetched_at: string;
+}
