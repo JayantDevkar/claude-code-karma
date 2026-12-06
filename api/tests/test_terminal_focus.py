@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -178,6 +179,80 @@ def test_pid_is_live_claude_caches_probe(monkeypatch):
     assert terminal_focus.pid_is_live_claude(7) is False
     assert terminal_focus.pid_is_live_claude(7) is False
     assert calls == [7]  # second call served from the TTL cache
+
+
+def test_pid_started_at_parses_ps_lstart(monkeypatch):
+    calls = []
+
+    def fake_run(cmd):
+        calls.append(cmd)
+        return _FakeCompleted(stdout="Sun Dec  6 09:56:34 2026\n")
+
+    monkeypatch.setattr(terminal_focus, "_run", fake_run)
+    monkeypatch.setattr(terminal_focus.os, "name", "posix")
+    started = terminal_focus.pid_started_at(4242)
+    assert calls == [["ps", "-o", "lstart=", "-p", "4242"]]
+    assert started == datetime(2026, 12, 6, 9, 56, 34).astimezone()
+    assert started.tzinfo is not None
+
+
+@pytest.mark.parametrize("stdout", ["", "\n", "not a date\n", "Sun Dec 6 2026\n"])
+def test_pid_started_at_unparseable_output_is_none(monkeypatch, stdout):
+    monkeypatch.setattr(terminal_focus, "_run", lambda cmd: _FakeCompleted(stdout=stdout))
+    monkeypatch.setattr(terminal_focus.os, "name", "posix")
+    assert terminal_focus.pid_started_at(4242) is None
+
+
+def test_pid_started_at_failed_ps_is_none(monkeypatch):
+    monkeypatch.setattr(terminal_focus.os, "name", "posix")
+    monkeypatch.setattr(
+        terminal_focus,
+        "_run",
+        lambda cmd: _FakeCompleted(returncode=1, stdout="Sun Dec  6 09:56:34 2026\n"),
+    )
+    assert terminal_focus.pid_started_at(4242) is None
+
+    def boom(cmd):
+        raise subprocess.SubprocessError("ps hung")
+
+    monkeypatch.setattr(terminal_focus, "_run", boom)
+    assert terminal_focus.pid_started_at(4242) is None
+
+
+def test_pid_started_at_is_none_off_posix(monkeypatch):
+    def boom(cmd):
+        raise AssertionError("no ps probe off POSIX")
+
+    monkeypatch.setattr(terminal_focus, "_run", boom)
+    monkeypatch.setattr(terminal_focus.os, "name", "nt")
+    assert terminal_focus.pid_started_at(4242) is None
+
+
+@pytest.mark.parametrize(
+    ("comm", "expected"),
+    [
+        ("claude", True),
+        ("claude bg-spare", True),
+        ("claude bg-pty-host", True),
+        ("/Users/x/.local/bin/claude", True),
+        ("/Applications/My Apps/claude", True),
+        ("node", True),
+        ("zsh", False),
+        ("/usr/bin/python3", False),
+        ("", False),
+        ("claudette", False),
+    ],
+)
+def test_is_claude_comm(comm, expected):
+    assert terminal_focus._is_claude_comm(comm) is expected
+
+
+def test_pid_is_live_claude_accepts_background_session_comm(monkeypatch):
+    monkeypatch.setattr(terminal_focus, "_pid_alive", lambda pid: True)
+    monkeypatch.setattr(terminal_focus, "_run", _fake_run_factory(comm="claude bg-spare"))
+    monkeypatch.setattr(terminal_focus.os, "name", "posix")
+    terminal_focus._probe_cache.clear()
+    assert terminal_focus.pid_is_live_claude(4242) is True
 
 
 # ---------------------------------------------------------------------------
@@ -502,6 +577,11 @@ def test_tty_for_pid_dead_process(monkeypatch):
 
     monkeypatch.setattr(terminal_focus, "_run", boom)
     assert terminal_focus._tty_for_pid(99999) is None
+
+
+def test_tty_for_pid_accepts_background_session_comm(monkeypatch):
+    monkeypatch.setattr(terminal_focus, "_run", _fake_run_factory(comm="claude bg-spare"))
+    assert terminal_focus._tty_for_pid(91314) == "/dev/ttys006"
 
 
 def test_tty_for_pid_recycled_pid_rejected(monkeypatch):

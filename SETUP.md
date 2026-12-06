@@ -266,7 +266,7 @@ ls -la ~/.claude/hooks/live_session_tracker.py
 **What:** Register the tracker to listen for Claude Code events.
 **Why:** Tells Claude Code to call the tracker when sessions start, change state, or end.
 
-The tracker needs **9 of Claude Code's hook events** registered in `~/.claude/settings.json`:
+The tracker needs **10 of Claude Code's hook events** registered in `~/.claude/settings.json`:
 
 | Hook Event | Tracks |
 |-----------|--------|
@@ -276,6 +276,7 @@ The tracker needs **9 of Claude Code's hook events** registered in `~/.claude/se
 | `Notification` | Waiting for user input |
 | `Stop` | Agent finished |
 | `StopFailure` | Turn ended by an API error or usage limit (shows the session as interrupted, with the reason) |
+| `Interrupt` | User interrupted a turn (shows the session as stopped at once; requires Claude Code 2.1.335+) |
 | `SubagentStart` | Subagent spawned (requires Claude Code 2.1.19+) |
 | `SubagentStop` | Subagent finished (requires Claude Code 2.1.19+) |
 | `SessionEnd` | Session terminated |
@@ -351,6 +352,17 @@ The tracker needs **9 of Claude Code's hook events** registered in `~/.claude/se
         ]
       }
     ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/live_session_tracker.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "SubagentStart": [
       {
         "hooks": [
@@ -403,7 +415,7 @@ echo '{"hook_event_name":"SessionStart","session_id":"test-123","cwd":"/tmp","tr
 ls ~/.claude_karma/live-sessions/
 ```
 
-> **Agent notes:** Confirm settings.json has all 9 events. Test manual invocation — should not error. Check live-sessions directory exists after test.
+> **Agent notes:** Confirm settings.json has all 10 events. Test manual invocation — should not error. Check live-sessions directory exists after test.
 
 ---
 
@@ -953,6 +965,17 @@ The full `~/.claude/settings.json` for Tier 2 + 3:
       }
     ],
     "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/live_session_tracker.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
       {
         "hooks": [
           {

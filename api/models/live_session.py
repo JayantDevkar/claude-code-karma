@@ -159,6 +159,10 @@ class TerminalInfo(BaseModel):
     bundle_id: Optional[str] = Field(
         None, description="macOS bundle id of the spawning app (__CFBundleIdentifier)"
     )
+    captured_at: Optional[str] = Field(
+        None,
+        description="UTC ISO time the terminal identity was last captured (every SessionStart)",
+    )
 
 
 class LiveSessionState(BaseModel):
@@ -234,6 +238,11 @@ class LiveSessionState(BaseModel):
     # Terminal identity (resolved at SessionStart) — powers "open terminal"
     terminal: Optional[TerminalInfo] = Field(
         None, description="Terminal/pane the session runs in (for window focus)"
+    )
+
+    awaiting_background: bool = Field(
+        False,
+        description="Set by Stop when background subagents were still running; reset on the next write",
     )
 
     # Subagent tracking

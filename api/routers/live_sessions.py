@@ -73,7 +73,7 @@ from services.remote_control import (
     read_remote_control_state,
     type_remote_control_command,
 )
-from services.terminal_focus import can_focus, focus_terminal
+from services.terminal_focus import can_focus, focus_terminal, pid_is_live_claude
 
 logger = logging.getLogger(__name__)
 
@@ -121,17 +121,29 @@ def get_settings() -> Settings:
 # Stale threshold - when STOPPED becomes stale (60 seconds)
 STALE_THRESHOLD = 60
 
+# Quiet longer than this means the running subagent records are probably leaked
+BACKGROUND_WORK_GRACE = 600
+
+
+def _process_alive(state: LiveSessionState) -> bool:
+    """True when the session's captured pid is still a live claude process."""
+    pid = state.terminal.pid if state.terminal else None
+    return bool(pid) and pid_is_live_claude(pid)
+
 
 def determine_status(state: LiveSessionState) -> SessionStatus:
     """
     Determine the computed status of a session based on state and activity.
 
     State → status mapping with idle thresholds:
-    - STARTING state → starting (waiting for first prompt)
+    - STARTING state → starting (waiting for first prompt); ended after
+      STARTING_TIMEOUT unless its claude process is still alive
     - ENDED state → ended
     - STALE state → stale
     - WAITING state → waiting (persists until session ends)
     - INTERRUPTED state → interrupted (no idle decay)
+    - STOPPED + awaiting_background + running subagents + idle <= BACKGROUND_WORK_GRACE
+      → active/idle like LIVE
     - STOPPED + idle > 60s → stale (computed)
     - STOPPED state → stopped
     - LIVE + idle > 30s → idle
@@ -140,9 +152,9 @@ def determine_status(state: LiveSessionState) -> SessionStatus:
     The frontend uses idle_seconds for progressive visual styling.
     """
     # STARTING - session began but no messages yet
-    # After STARTING_TIMEOUT, silently treat as ended (stuck session)
+    # After STARTING_TIMEOUT, silently treat as ended unless its process is still alive
     if state.state == SessionState.STARTING:
-        if state.idle_seconds > STARTING_TIMEOUT:
+        if state.idle_seconds > STARTING_TIMEOUT and not _process_alive(state):
             return SessionStatus.ENDED
         return SessionStatus.STARTING
 
@@ -166,6 +178,14 @@ def determine_status(state: LiveSessionState) -> SessionStatus:
     # STOPPED that's been idle 60+ seconds becomes STALE
     # This handles cases where idle_prompt hook doesn't fire
     if state.state == SessionState.STOPPED:
+        if (
+            state.awaiting_background
+            and state.active_subagent_count > 0
+            and state.idle_seconds <= BACKGROUND_WORK_GRACE
+        ):
+            return (
+                SessionStatus.IDLE if state.idle_seconds > IDLE_THRESHOLD else SessionStatus.ACTIVE
+            )
         if state.idle_seconds > STALE_THRESHOLD:
             return SessionStatus.STALE
         return SessionStatus.STOPPED
@@ -1018,7 +1038,11 @@ async def cleanup_stuck_sessions(
         # Clean up idle sessions whose status hasn't changed in 75+ minutes
         # idle_seconds = time since last hook update, so this confirms
         # the session has been stuck in idle state for the full threshold
-        if status == SessionStatus.IDLE and state.idle_seconds > OLD_SESSION_THRESHOLD:
+        if (
+            status == SessionStatus.IDLE
+            and state.idle_seconds > OLD_SESSION_THRESHOLD
+            and not _process_alive(state)
+        ):
             identifier = state.slug or state.session_id
             if delete_live_session(identifier):
                 deleted += 1
@@ -1031,7 +1055,11 @@ async def cleanup_stuck_sessions(
         # Check raw state BEFORE ghost check — determine_status() maps these
         # to ENDED after STARTING_TIMEOUT, so without this ordering they'd
         # be misclassified as ghosts
-        elif state.state == SessionState.STARTING and state.idle_seconds > STARTING_TIMEOUT:
+        elif (
+            state.state == SessionState.STARTING
+            and state.idle_seconds > STARTING_TIMEOUT
+            and not _process_alive(state)
+        ):
             identifier = state.slug or state.session_id
             if delete_live_session(identifier):
                 starting_deleted += 1

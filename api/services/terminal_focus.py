@@ -38,6 +38,7 @@ import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 # TERM_PROGRAM -> macOS application name for `tell application "<name>"`.
@@ -123,6 +124,18 @@ def _pid_alive_windows(pid: int) -> bool:  # pragma: no cover - Windows only
         kernel32.CloseHandle(handle)
 
 
+def _is_claude_comm(comm: str) -> bool:
+    """Whether a ps ``comm`` names the claude CLI; background sessions read ``claude bg-spare``."""
+    comm = comm.strip()
+    tokens = comm.split()
+    if not tokens:
+        return False
+    if tokens[0].rsplit("/", 1)[-1] in _CLAUDE_PROCESS_NAMES:
+        return True
+    tail = comm.rsplit("/", 1)[-1].split()
+    return bool(tail) and tail[0] in _CLAUDE_PROCESS_NAMES
+
+
 def _comm_is_claude(pid: int) -> bool:
     """Whether the pid's process name still looks like the claude CLI."""
     try:
@@ -130,9 +143,23 @@ def _comm_is_claude(pid: int) -> bool:
         comm = res.stdout.strip()
         if res.returncode != 0 or not comm:
             return False
-        return comm.rsplit("/", 1)[-1] in _CLAUDE_PROCESS_NAMES
+        return _is_claude_comm(comm)
     except (subprocess.SubprocessError, OSError):
         return True  # flaky ps must not hide a live session's button
+
+
+def pid_started_at(pid: int) -> Optional[datetime]:
+    """When the pid's process started (aware, local time from ``ps lstart``); None if unknown."""
+    if os.name != "posix":
+        return None
+    try:
+        res = _run(["ps", "-o", "lstart=", "-p", str(pid)])
+        out = " ".join(res.stdout.split())
+        if res.returncode != 0 or not out:
+            return None
+        return datetime.strptime(out, "%a %b %d %H:%M:%S %Y").astimezone()
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return None
 
 
 def pid_is_live_claude(pid: int) -> bool:
@@ -416,7 +443,7 @@ def _tty_for_pid(pid: int) -> Optional[str]:
         if res.returncode != 0 or len(parts) < 2:
             return None
         tty, comm = parts
-        if comm.rsplit("/", 1)[-1] not in _CLAUDE_PROCESS_NAMES:
+        if not _is_claude_comm(comm):
             return None
         if tty and tty not in ("??", "-"):
             return tty if tty.startswith("/dev/") else f"/dev/{tty}"

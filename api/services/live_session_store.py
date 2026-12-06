@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -184,6 +184,18 @@ def _parse_timestamp(value: Any) -> Optional[datetime]:
     return ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts
 
 
+def _terminal_pid(data: Dict[str, Any]) -> Any:
+    """The claude pid captured in a state dict's ``terminal``; None when absent or malformed."""
+    terminal = data.get("terminal")
+    return terminal.get("pid") if isinstance(terminal, dict) else None
+
+
+def _terminal_captured_at(data: Dict[str, Any]) -> Optional[datetime]:
+    """When the state's terminal identity was captured; None when absent or unparseable."""
+    terminal = data.get("terminal")
+    return _parse_timestamp(terminal.get("captured_at")) if isinstance(terminal, dict) else None
+
+
 def purge_old_files(
     *,
     ended_max_age_sec: int = 600,
@@ -195,8 +207,14 @@ def purge_old_files(
     ``load_all_live_sessions_async``. Intended to run from a background
     timer (e.g. the session reconciler), not from request handlers.
 
+    A STARTING file whose claude process is still alive (a session waiting at
+    the prompt for its first message) is kept.
+
     Returns the number of files deleted.
     """
+    # Deferred import: services.terminal_focus owns the pid probing logic.
+    from services.terminal_focus import pid_is_live_claude
+
     now = datetime.now(timezone.utc)
     deleted = 0
 
@@ -212,6 +230,11 @@ def purge_old_files(
         idle_sec = (now - ts).total_seconds()
         if idle_sec <= max_age:
             continue
+
+        if state == "STARTING":
+            pid = _terminal_pid(data)
+            if pid and pid_is_live_claude(pid):
+                continue
 
         try:
             path.unlink()
@@ -237,6 +260,9 @@ _NON_TERMINAL_STATES = ("LIVE", "WAITING", "STOPPED", "STALE", "STARTING", "INTE
 # from racing its own hook events (and pathological clock skew).
 _REAP_MIN_AGE_SEC = 30
 
+# Slack between a process starting and its hook capturing the pid (ps lstart is whole seconds).
+_PID_START_TOLERANCE_SEC = 5
+
 # Non-terminal files with no captured pid can't be probed; end them once
 # they've been silent this long (dead sessions used to linger forever).
 _PIDLESS_MAX_AGE_SEC = 24 * 3600
@@ -248,15 +274,15 @@ def reap_dead_sessions() -> int:
     Sessions killed without a SessionEnd hook (SIGKILL, crash, closed
     terminal window) previously lingered in STOPPED/STALE/WAITING forever —
     no cleanup path covered those states. The captured pid gives direct
-    evidence: dead, or recycled onto a non-claude process, means the session
-    is over. Pid-less legacy files fall back to a 24h silence threshold.
+    evidence: dead, recycled onto a non-claude process, or recycled onto a
+    process that started after the capture, means the session is over. Pid-less legacy files fall back to a 24h silence threshold.
 
     Marks ENDED (end_reason="process_died") rather than deleting, so the
     normal ENDED display window and ``purge_old_files`` lifecycle apply.
     Runs from the reconciler background timer. Returns sessions reaped.
     """
     # Deferred import: services.terminal_focus owns the pid probing logic.
-    from services.terminal_focus import pid_is_live_claude
+    from services.terminal_focus import pid_is_live_claude, pid_started_at
 
     now = datetime.now(timezone.utc)
     reaped = 0
@@ -277,7 +303,13 @@ def reap_dead_sessions() -> int:
             # Probing only works on the machine the session ran on; both the
             # API and the hooks run locally, so that's always this host.
             if pid_is_live_claude(pid):
-                continue
+                # A pid that started after the capture was recycled onto another process
+                started = pid_started_at(pid)
+                reference = _terminal_captured_at(data) or ts
+                if started is None or started <= reference + timedelta(
+                    seconds=_PID_START_TOLERANCE_SEC
+                ):
+                    continue
             reason = "process_died"
         elif age_sec > _PIDLESS_MAX_AGE_SEC:
             reason = "reaped_stale"
