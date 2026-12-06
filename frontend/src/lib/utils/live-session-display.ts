@@ -5,6 +5,7 @@
 
 import type { LiveSessionSummary } from '$lib/api-types';
 import { projectHrefFromSession } from '$lib/utils/project-url';
+import { displaySlug } from '$lib/utils/sessionIdentifier';
 
 export function formatDuration(seconds: number): string {
 	const mins = Math.floor(seconds / 60);
@@ -53,7 +54,7 @@ export function getSessionUrl(session: LiveSessionSummary, tab?: string): string
 }
 
 export function getDisplayName(session: LiveSessionSummary): string {
-	return session.slug || session.session_id.slice(0, 8);
+	return session.slug ? displaySlug(session.slug) : session.session_id.slice(0, 8);
 }
 
 /** Sessions worth showing: not ended, and not ghosts whose transcript never materialized. */

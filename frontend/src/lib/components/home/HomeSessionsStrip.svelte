@@ -311,6 +311,9 @@
 		font-size: 11px;
 		color: var(--accent);
 		white-space: nowrap;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	.project {

@@ -37,5 +37,14 @@ export function getSessionDisplayLabel(
 	slug?: string | null,
 	liveSlug?: string | null
 ): string {
-	return liveSlug ?? slug ?? uuid.slice(0, 12);
+	const label = liveSlug ?? slug;
+	return label ? displaySlug(label) : uuid.slice(0, 12);
+}
+
+// Some slugs end in "-of-<the session's own uuid>"; the tail only repeats the id
+const OWN_ID_TAIL = /-of-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** A slug as shown to people: without a tail that repeats the session id. Links keep the full slug. */
+export function displaySlug(slug: string): string {
+	return slug.replace(OWN_ID_TAIL, '');
 }
