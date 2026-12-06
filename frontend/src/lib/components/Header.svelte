@@ -188,8 +188,8 @@
 				{/each}
 			</nav>
 
-			<!-- Right: settings + mobile toggle -->
-			<div class="flex items-center gap-1 justify-end">
+			<!-- Right: settings + mobile toggle; col-start-3 because the hidden nav leaves no middle item on phones -->
+			<div class="col-start-3 flex items-center gap-1 justify-end">
 				<a
 					href="/about"
 					class="hidden md:flex p-2 rounded-lg hover:bg-[var(--bg-muted)] transition-colors text-[var(--text-muted)] hover:text-[var(--text-primary)]"
