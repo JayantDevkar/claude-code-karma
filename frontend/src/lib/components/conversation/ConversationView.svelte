@@ -696,6 +696,8 @@
 	let analyticsScope = $state<'own' | 'total'>('own');
 	// Conversation tab: turns by default, the full event list on request
 	let timelineView = $state<'conversation' | 'log'>('conversation');
+	// An event the Overview asked the conversation to scroll to, by its timestamp
+	let focusAt = $state<string | null>(null);
 	const timelineViewOptions = [
 		{ value: 'conversation', label: 'Conversation' },
 		{ value: 'log', label: 'Event log' }
@@ -1327,7 +1329,13 @@
 						{continuationError}
 						tasksDone={tasksArray.filter((t) => t.status === 'completed').length}
 						tasksTotal={tasksArray.length}
-						onNavigate={(tab) => (activeTab = tab)}
+						onNavigate={(tab, at) => {
+							activeTab = tab;
+							if (at) {
+								timelineView = 'conversation';
+								focusAt = at;
+							}
+						}}
 					/>
 				</Tabs.Content>
 
@@ -1397,6 +1405,8 @@
 								{projectPath}
 								projectEncoded={encodedName}
 								{sessionSlug}
+								{focusAt}
+								onFocused={() => (focusAt = null)}
 							/>
 						{:else if timelineEvents.length > 0}
 							<TimelineRail

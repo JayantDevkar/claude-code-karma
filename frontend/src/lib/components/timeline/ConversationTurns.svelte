@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { ChevronRight, ChevronLeft, AlertTriangle, Minimize2, Loader2 } from 'lucide-svelte';
 	import type { TimelineEvent } from '$lib/api-types';
@@ -26,6 +27,9 @@
 		projectPath?: string | null;
 		projectEncoded?: string;
 		sessionSlug?: string;
+		/** Scroll to the notice at this time (a compaction picked on the Overview), then call onFocused */
+		focusAt?: string | null;
+		onFocused?: () => void;
 	}
 
 	let {
@@ -34,10 +38,30 @@
 		currentAgentId = null,
 		projectPath = null,
 		projectEncoded,
-		sessionSlug
+		sessionSlug,
+		focusAt = null,
+		onFocused
 	}: Props = $props();
 
 	const turns = $derived(groupTurns(events));
+
+	let root: HTMLDivElement | undefined = $state();
+	let flashAt = $state<string | null>(null);
+
+	// Waits for the events too: the Overview can ask before the conversation has loaded
+	$effect(() => {
+		const at = focusAt;
+		if (!at || !root || turns.length === 0) return;
+		tick().then(() => {
+			const el = root?.querySelector<HTMLElement>(`[data-at="${CSS.escape(at)}"]`);
+			if (!el) return;
+			const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+			el.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
+			flashAt = at;
+			setTimeout(() => (flashAt = flashAt === at ? null : flashAt), 1600);
+			onFocused?.();
+		});
+	});
 	const start = $derived(events[0]?.timestamp ?? '');
 
 	// Folded step lists the reader opened, and long prompts or answers shown in full
@@ -247,7 +271,15 @@
 	{/if}
 {/snippet}
 
-<div class="divide-y divide-[var(--border)]" data-conversation>
+{#snippet compactionLine(notice: TimelineEvent)}
+	<Minimize2 class="h-3.5 w-3.5 shrink-0 text-[var(--nav-orange)]" />
+	<span class="shrink-0">{getDisplayTitle(notice)}</span>
+	{#if getDisplaySummary(notice)}
+		<span class="truncate">· {getDisplaySummary(notice)}</span>
+	{/if}
+{/snippet}
+
+<div class="divide-y divide-[var(--border)]" data-conversation bind:this={root}>
 	{#each turns as turn (turn.id)}
 		{@const promptSource = turn.prompt?.metadata?.prompt_source}
 		<article class="py-5 first:pt-1" data-turn-id={turn.id}>
@@ -285,13 +317,26 @@
 
 			{#each turn.notices as notice (notice.id)}
 				{#if notice.event_type === 'compaction'}
-					<div class="mt-3 flex items-center gap-2 text-xs text-[var(--text-muted)]">
-						<Minimize2 class="h-3.5 w-3.5 shrink-0 text-[var(--nav-orange)]" />
-						<span>{getDisplayTitle(notice)}</span>
-						{#if getDisplaySummary(notice)}
-							<span class="truncate">· {getDisplaySummary(notice)}</span>
-						{/if}
-					</div>
+					{@const flash =
+						flashAt === notice.timestamp ? 'ring-2 ring-[var(--accent)]' : ''}
+					{#if isEventExpandable(notice)}
+						<button
+							type="button"
+							onclick={() => (dialogEventId = notice.id)}
+							data-at={notice.timestamp}
+							class="mt-3 flex w-full min-w-0 items-center gap-2 rounded-md px-1 py-0.5 text-left text-xs text-[var(--text-muted)] transition-shadow hover:text-[var(--text-primary)] {flash}"
+							title="Read the summary the conversation continued from"
+						>
+							{@render compactionLine(notice)}
+						</button>
+					{:else}
+						<div
+							data-at={notice.timestamp}
+							class="mt-3 flex min-w-0 items-center gap-2 rounded-md px-1 py-0.5 text-xs text-[var(--text-muted)] transition-shadow {flash}"
+						>
+							{@render compactionLine(notice)}
+						</div>
+					{/if}
 				{:else}
 					<button
 						type="button"

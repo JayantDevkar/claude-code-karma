@@ -23,13 +23,8 @@
 	} from '$lib/api-types';
 	import { isSubagentSession, isMainSession } from '$lib/api-types';
 	import { projectHrefFromSession } from '$lib/utils/project-url';
-	import {
-		activeTimeWasCapped,
-		formatCost,
-		formatDuration,
-		formatTokens,
-		formatWallClock
-	} from '$lib/utils';
+	import { activeTimeWasCapped, formatCost, formatDuration, formatWallClock } from '$lib/utils';
+	import { compactionOverview } from '$lib/utils/compaction';
 	import { API_BASE } from '$lib/config';
 
 	interface Props {
@@ -43,8 +38,8 @@
 		continuationError?: string | null;
 		tasksDone?: number;
 		tasksTotal?: number;
-		/** Opens a tab from a summary cell. */
-		onNavigate?: (tab: string) => void;
+		/** Opens a tab from a summary cell; `at` also scrolls the conversation to the event at that time. */
+		onNavigate?: (tab: string, at?: string) => void;
 	}
 
 	let {
@@ -351,70 +346,45 @@
 		</div>
 	{/if}
 
-	<!-- Session Compaction Indicator (sessions only - TRUE compaction events) -->
+	<!-- Compactions: one line, each size a link to where it happened in the conversation -->
 	{#if isMainSession(entity) && entity.was_compacted}
-		{@const compactionEvents = entity.compaction_summaries || []}
-		{@const hasEvents = compactionEvents.length > 0}
+		{@const c = compactionOverview(
+			entity.compaction_summaries ?? [],
+			entity.compaction_summary_count
+		)}
 		<div class="rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-4">
-			<div class="flex items-center gap-2 mb-2">
+			<p
+				class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-[var(--text-secondary)]"
+			>
 				<!-- Compaction is a state, so its marker keeps the compaction colour -->
-				<Zap size={15} strokeWidth={2} class="shrink-0 text-[var(--nav-orange)]" />
-				<h3 class="text-sm font-medium text-[var(--text-primary)]">Context Compacted</h3>
-				<span class="text-xs text-[var(--text-muted)]">
-					({entity.compaction_summary_count || 1} time{(entity.compaction_summary_count ||
-						1) > 1
-						? 's'
-						: ''})
-				</span>
-			</div>
-
-			{#if hasEvents}
-				<div class="space-y-3">
-					{#each compactionEvents as event, i}
-						<div
-							class="flex flex-col gap-1.5 {i > 0
-								? 'border-t border-[var(--border)] pt-3'
-								: ''}"
-						>
-							<!-- Compaction metadata -->
-							<div class="flex items-center gap-3 text-xs">
-								<span class="text-[var(--text-muted)] shrink-0">#{i + 1}</span>
-								{#if typeof event === 'object' && event.trigger}
-									<span
-										class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--nav-orange)]/10 text-[var(--nav-orange)]"
-									>
-										{#if event.trigger === 'auto'}
-											<Zap size={10} />
-											Auto
-										{:else}
-											Manual
-										{/if}
-									</span>
-								{/if}
-								{#if typeof event === 'object' && event.pre_tokens}
-									<span class="text-[var(--text-muted)]">
-										{formatTokens(event.pre_tokens)} tokens before
-									</span>
-								{/if}
-							</div>
-							<!-- Summary text -->
-							{#if typeof event === 'string'}
-								<p class="text-sm text-[var(--text-secondary)] leading-relaxed">
-									{event}
-								</p>
-							{:else if event.summary}
-								<p class="text-sm text-[var(--text-secondary)] leading-relaxed">
-									{event.summary}
-								</p>
-							{/if}
-						</div>
+				<Zap size={15} strokeWidth={2} class="mr-0.5 shrink-0 text-[var(--nav-orange)]" />
+				<span class="font-medium text-[var(--text-primary)]">Compacted {c.count}×</span>
+				{#if c.triggers}
+					<span class="text-[var(--text-muted)]">({c.triggers})</span>
+				{/if}
+				{#if c.points.length}
+					<span class="text-[var(--text-muted)]">at</span>
+					{#each c.points as point, i (i)}
+						{#if i > 0}<span class="text-[var(--text-faint)]" aria-hidden="true">·</span
+							>{/if}
+						{#if point.at && onNavigate}
+							<button
+								type="button"
+								class="font-medium tabular-nums text-[var(--accent)] hover:underline"
+								title="Show this compaction in the conversation"
+								onclick={() => onNavigate?.('timeline', point.at ?? undefined)}
+								>{point.label}</button
+							>
+						{:else}
+							<span class="tabular-nums">{point.label}</span>
+						{/if}
 					{/each}
-				</div>
-			{:else}
-				<p class="text-sm text-[var(--text-muted)] italic">
-					Context was compacted to manage conversation length
-				</p>
-			{/if}
+					<span class="text-[var(--text-muted)]">tokens</span>
+				{/if}
+			</p>
+			{#each c.summaries as summary, i (i)}
+				<p class="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">{summary}</p>
+			{/each}
 		</div>
 	{/if}
 
