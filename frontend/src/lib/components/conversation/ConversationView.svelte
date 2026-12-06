@@ -1037,11 +1037,19 @@
 			wallClock !== null &&
 			activeTimeWasCapped(entity.start_time, entity.end_time, entity.duration_seconds);
 
+		// In own scope, say what subagents add so this reconciles with the list cards' total
+		const hiddenSubagentCost =
+			!showTotal && isMainSession(entity) && canShowTotal ? entity.subagent_cost || 0 : 0;
+
 		return [
 			{
 				title: 'Total Cost',
 				description: 'API pricing',
 				value: formatCost(cost),
+				footnote:
+					hiddenSubagentCost > 0
+						? `Subagents add ${formatCost(hiddenSubagentCost)} (${formatCost(cost + hiddenSubagentCost)} in all).`
+						: undefined,
 				icon: DollarSign,
 				color: 'purple'
 			},
@@ -1065,7 +1073,7 @@
 				color: 'orange'
 			},
 			{
-				title: 'Tools Used',
+				title: 'Distinct Tools',
 				value: toolsCount,
 				icon: Wrench,
 				color: 'blue'

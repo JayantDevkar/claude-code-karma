@@ -126,6 +126,14 @@
 		5: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'
 	};
 
+	// Overview totals include subagents; the split keeps them comparable with Analytics' own scope
+	let subagentToolCalls = $derived(
+		Math.max(
+			0,
+			totalToolCalls - toolsArray.reduce((sum, t) => sum + (t.by_session ?? t.count), 0)
+		)
+	);
+
 	// Session context (summaries) expansion state
 	let isContextExpanded = $state(false);
 	const MAX_CONTEXT_PREVIEW = 3;
@@ -514,7 +522,9 @@
 				<h3 class="text-sm font-medium text-[var(--text-primary)]">
 					Tools Used
 					<span class="ml-1.5 text-xs font-normal text-[var(--text-muted)]">
-						({totalToolCalls} calls)
+						({totalToolCalls} calls{subagentToolCalls > 0
+							? `, ${subagentToolCalls} by subagents`
+							: ''})
 					</span>
 				</h3>
 			</div>
