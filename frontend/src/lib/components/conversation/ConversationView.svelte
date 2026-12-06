@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
 	import { replaceState } from '$app/navigation';
-	import { Tabs } from 'bits-ui';
+	import { Tabs, DropdownMenu } from 'bits-ui';
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import {
 		ArrowLeft,
@@ -25,7 +25,9 @@
 		Ticket as TicketIcon,
 		Search,
 		Activity,
-		AlarmClock
+		AlarmClock,
+		ChevronDown,
+		Ellipsis
 	} from 'lucide-svelte';
 	import TabsTrigger from '$lib/components/ui/TabsTrigger.svelte';
 	import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
@@ -619,23 +621,73 @@
 		isPolling = false;
 	}
 
-	// Tab state - dynamic based on plan presence and skills
-	// Plan appears at position 2 (after overview) when it exists
-	// Tickets sits before analytics for main sessions, matching the
-	// project-page tab pattern (Memory · Tickets · Analytics).
-	let validTabs = $derived.by(() => {
-		const base: string[] = ['overview'];
-		if (plan) base.push('plan');
-		base.push('timeline', 'tasks', 'files');
+	interface TabDef {
+		value: string;
+		label: string;
+		icon: any;
+		badge?: string;
+		// Primary tabs sit in the bar; the rest go in the More menu so Analytics always fits
+		primary: boolean;
+	}
+
+	let tabDefs = $derived.by<TabDef[]>(() => {
+		const doneTasks = tasksArray.filter((t) => t.status === 'completed').length;
+		const defs: TabDef[] = [
+			{ value: 'overview', label: 'Overview', icon: Info, primary: true },
+			{ value: 'timeline', label: 'Timeline', icon: Clock, primary: true },
+			{
+				value: 'tasks',
+				label: 'Tasks',
+				icon: ListTodo,
+				badge: tasksArray.length ? `${doneTasks}/${tasksArray.length}` : undefined,
+				primary: tasksArray.length > 0
+			}
+		];
+		if (plan) defs.push({ value: 'plan', label: 'Plan', icon: FileEdit, primary: true });
+		defs.push({ value: 'files', label: 'Files', icon: FileText, primary: true });
 		if (entity && isMainSession(entity)) {
-			base.push('agents');
-			if (skillsArray.length > 0) base.push('skills');
-			if (commandsArray.length > 0) base.push('commands');
-			base.push('tickets', 'shells', 'cron');
+			const subagents = entity.subagent_count || 0;
+			defs.push({
+				value: 'agents',
+				label: 'Subagents',
+				icon: Users,
+				badge: subagents ? String(subagents) : undefined,
+				primary: subagents > 0
+			});
+			if (skillsArray.length > 0) {
+				defs.push({
+					value: 'skills',
+					label: 'Skills',
+					icon: Zap,
+					badge: String(skillsArray.length),
+					primary: false
+				});
+			}
+			if (commandsArray.length > 0) {
+				defs.push({
+					value: 'commands',
+					label: 'Commands',
+					icon: TerminalSquare,
+					badge: String(commandsArray.length),
+					primary: false
+				});
+			}
+			defs.push({
+				value: 'tickets',
+				label: 'Tickets',
+				icon: TicketIcon,
+				badge: tickets.length ? String(tickets.length) : undefined,
+				primary: tickets.length > 0
+			});
+			defs.push({ value: 'shells', label: 'Shells', icon: Activity, primary: false });
+			defs.push({ value: 'cron', label: 'Cron', icon: AlarmClock, primary: false });
 		}
-		base.push('analytics');
-		return base;
+		defs.push({ value: 'analytics', label: 'Analytics', icon: BarChart3, primary: true });
+		return defs;
 	});
+	let validTabs = $derived(tabDefs.map((t) => t.value));
+	let primaryTabs = $derived(tabDefs.filter((t) => t.primary));
+	let secondaryTabs = $derived(tabDefs.filter((t) => !t.primary));
 	let activeTab = $state('overview');
 	// Analytics tab: 'own' is the session's own work, 'total' adds every subagent
 	let analyticsScope = $state<'own' | 'total'>('own');
@@ -645,6 +697,21 @@
 	];
 	let tabsReady = $state(true); // Initialize to true for SSR rendering
 	let isMounted = $state(false); // Track if component is mounted (router ready)
+	let activeSecondary = $derived(secondaryTabs.find((t) => t.value === activeTab) ?? null);
+	let tabListEl = $state<HTMLElement | null>(null);
+
+	// The bar scrolls sideways on narrow screens; keep the active tab in view
+	$effect(() => {
+		const list = tabListEl;
+		void activeTab;
+		if (!list || list.scrollWidth <= list.clientWidth) return;
+		const trigger = list.querySelector<HTMLElement>('[role="tab"][data-state="active"]');
+		if (!trigger) return;
+		const lr = list.getBoundingClientRect();
+		const tr = trigger.getBoundingClientRect();
+		if (tr.left < lr.left) list.scrollLeft -= lr.left - tr.left + 8;
+		else if (tr.right > lr.right) list.scrollLeft += tr.right - lr.right + 8;
+	});
 
 	const isMainEntity = $derived(!!entity && isMainSession(entity));
 
@@ -1150,62 +1217,84 @@
 		<!-- Tabs -->
 		{#if tabsReady}
 			<Tabs.Root bind:value={activeTab} class="space-y-6">
-				<Tabs.List
-					class="flex items-center gap-1 p-1 bg-[var(--bg-subtle)] rounded-lg w-fit mx-auto border border-[var(--border)] max-w-full overflow-x-auto"
+				<div
+					class="flex items-center gap-1 p-1 bg-[var(--bg-subtle)] rounded-lg w-fit mx-auto border border-[var(--border)] max-w-full"
 				>
-					<TabsTrigger value="overview" icon={Info}>Overview</TabsTrigger>
-					<TabsTrigger value="timeline" icon={Clock}>Timeline</TabsTrigger>
-					<TabsTrigger value="tasks" icon={ListTodo}>
-						Tasks
-						{#if tasksArray.length > 0}
-							<span class="text-xs font-mono text-[var(--text-muted)]">
-								{tasksArray.filter((t) => t.status === 'completed')
-									.length}/{tasksArray.length}
-							</span>
-						{/if}
-					</TabsTrigger>
-					{#if plan}
-						<TabsTrigger value="plan" icon={FileEdit}>Plan</TabsTrigger>
-					{/if}
-					<TabsTrigger value="files" icon={FileText}>Files</TabsTrigger>
-					{#if isMainSession(entity)}
-						<TabsTrigger value="agents" icon={Users}>
-							Subagents
-							{#if entity.subagent_count}
-								<span class="text-xs font-mono text-[var(--text-muted)]"
-									>{entity.subagent_count}</span
-								>
-							{/if}
-						</TabsTrigger>
-						{#if skillsArray.length > 0}
-							<TabsTrigger value="skills" icon={Zap}>
-								Skills
-								<span class="text-xs font-mono text-[var(--text-muted)]"
-									>{skillsArray.length}</span
-								>
+					<Tabs.List
+						bind:ref={tabListEl}
+						class="flex items-center gap-1 min-w-0 overflow-x-auto"
+					>
+						{#each primaryTabs as tab (tab.value)}
+							<TabsTrigger value={tab.value} icon={tab.icon}>
+								{tab.label}
+								{#if tab.badge}
+									<span class="text-xs font-mono text-[var(--text-muted)]"
+										>{tab.badge}</span
+									>
+								{/if}
 							</TabsTrigger>
-						{/if}
-						{#if commandsArray.length > 0}
-							<TabsTrigger value="commands" icon={TerminalSquare}>
-								Commands
-								<span class="text-xs font-mono text-[var(--text-muted)]"
-									>{commandsArray.length}</span
+						{/each}
+					</Tabs.List>
+					{#if secondaryTabs.length > 0}
+						<DropdownMenu.Root>
+							<DropdownMenu.Trigger
+								class="
+									px-3 py-2 text-sm font-medium rounded-md shrink-0 whitespace-nowrap
+									flex items-center gap-2 transition-all duration-200 ease-out
+									focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-base)]
+									{activeSecondary
+									? 'bg-[var(--bg-base)] text-[var(--text-primary)] shadow-sm'
+									: 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}
+								"
+								aria-label={activeSecondary
+									? `${activeSecondary.label}, more tabs`
+									: 'More tabs'}
+							>
+								{#if activeSecondary}
+									<activeSecondary.icon size={16} strokeWidth={2} />
+									{activeSecondary.label}
+								{:else}
+									<Ellipsis size={16} strokeWidth={2} />
+									More
+								{/if}
+								<ChevronDown
+									size={14}
+									strokeWidth={2}
+									class="text-[var(--text-muted)]"
+								/>
+							</DropdownMenu.Trigger>
+							<DropdownMenu.Portal>
+								<DropdownMenu.Content
+									align="end"
+									sideOffset={6}
+									class="z-50 min-w-[200px] rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-1 shadow-lg"
 								>
-							</TabsTrigger>
-						{/if}
-						<TabsTrigger value="shells" icon={Activity}>Shells</TabsTrigger>
-					<TabsTrigger value="cron" icon={AlarmClock}>Cron</TabsTrigger>
-					<TabsTrigger value="tickets" icon={TicketIcon}>
-							Tickets
-							{#if tickets.length > 0}
-								<span class="text-xs font-mono text-[var(--text-muted)]"
-									>{tickets.length}</span
-								>
-							{/if}
-						</TabsTrigger>
+									{#each secondaryTabs as tab (tab.value)}
+										<DropdownMenu.Item
+											onSelect={() => (activeTab = tab.value)}
+											class="
+												flex items-center gap-2 px-3 py-2 text-sm rounded-md cursor-pointer select-none outline-none
+												data-highlighted:bg-[var(--bg-muted)] data-highlighted:text-[var(--text-primary)]
+												{activeTab === tab.value
+												? 'text-[var(--text-primary)] font-medium'
+												: 'text-[var(--text-secondary)]'}
+											"
+										>
+											<tab.icon size={16} strokeWidth={2} />
+											<span class="flex-1">{tab.label}</span>
+											{#if tab.badge}
+												<span
+													class="text-xs font-mono text-[var(--text-muted)]"
+													>{tab.badge}</span
+												>
+											{/if}
+										</DropdownMenu.Item>
+									{/each}
+								</DropdownMenu.Content>
+							</DropdownMenu.Portal>
+						</DropdownMenu.Root>
 					{/if}
-					<TabsTrigger value="analytics" icon={BarChart3}>Analytics</TabsTrigger>
-				</Tabs.List>
+				</div>
 
 				<!-- Overview Tab -->
 				<Tabs.Content value="overview">
