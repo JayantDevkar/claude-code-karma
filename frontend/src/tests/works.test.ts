@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { WorkBranch, WorkTicket } from '$lib/api-types';
+import type { WorkBranch, WorkPeer, WorkTicket } from '$lib/api-types';
 import {
 	branchMark,
+	exchangeTime,
 	isMissingBranch,
 	isWorktreePath,
+	peerExchange,
 	shortWhere,
 	ticketBranches
 } from '$lib/utils/works';
@@ -82,5 +84,58 @@ describe('where', () => {
 			'worker-sam-eng-104 (clean)'
 		);
 		expect(shortWhere('~/wt/')).toBe('wt');
+	});
+});
+
+const peer = (over: Partial<WorkPeer> = {}): WorkPeer => ({
+	repo: 'api',
+	name: 'api-peer',
+	bg_id: 'b1',
+	session_id: '',
+	state: 'idle',
+	needs: '',
+	asked: '',
+	asked_by: '',
+	asked_at: '',
+	replied: '',
+	replied_at: '',
+	session: null,
+	...over
+});
+
+describe('peerExchange', () => {
+	it('shows nothing for a peer never asked, as with an older local-agent', () => {
+		expect(peerExchange(peer())).toBeNull();
+	});
+
+	it('says who asked and that no reply came yet', () => {
+		const talk = peerExchange(
+			peer({ asked: '[TASK] Add the export button', asked_by: 'billing-lead' })
+		);
+		expect(talk).toEqual({
+			asked: { when: '', by: 'billing-lead', text: '[TASK] Add the export button' },
+			replied: null
+		});
+	});
+
+	it('carries the reply and both times', () => {
+		const talk = peerExchange(
+			peer({
+				asked: '[ASK] Is the queue drained?',
+				asked_at: '2026-12-06T12:00:00Z',
+				replied: 'ANSWER: yes, empty since noon',
+				replied_at: '2026-12-06T12:05:00Z'
+			})
+		);
+		expect(talk?.asked.when).toMatch(/^Dec 6, /);
+		expect(talk?.replied).toEqual({
+			when: exchangeTime('2026-12-06T12:05:00Z'),
+			text: 'ANSWER: yes, empty since noon'
+		});
+	});
+
+	it('leaves out a time it cannot read', () => {
+		expect(exchangeTime('')).toBe('');
+		expect(exchangeTime('yesterday')).toBe('');
 	});
 });

@@ -92,6 +92,12 @@ class WorkPeer(BaseModel):
     session_id: str = ""
     state: str = ""
     needs: str = ""
+    # The last [ASK] or [TASK] another session sent this peer, and its reply; empty when there is none
+    asked: str = ""
+    asked_by: str = ""
+    asked_at: str = ""
+    replied: str = ""
+    replied_at: str = ""
     session: Optional[SessionRef] = None
 
 

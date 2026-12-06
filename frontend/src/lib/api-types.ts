@@ -2202,6 +2202,14 @@ export interface WorkPeer {
 	state: string;
 	/** What a blocked peer waits on */
 	needs: string;
+	/** First line of the last [ASK] or [TASK] another session sent it; empty when none, or from an older local-agent */
+	asked: string;
+	asked_by: string;
+	/** ISO time, UTC */
+	asked_at: string;
+	/** First line of its reply; empty while it has not replied */
+	replied: string;
+	replied_at: string;
 	session: WorkSessionRef | null;
 }
 

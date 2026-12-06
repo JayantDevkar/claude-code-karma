@@ -113,6 +113,11 @@ def test_keeps_the_joined_fields_from_local_agent():
                     "session_id": PEER,
                     "state": "blocked",
                     "needs": "ENG-104 merged",
+                    "asked": "[TASK] Add the export button",
+                    "asked_by": "billing-lead",
+                    "asked_at": "2026-12-06T12:00:00Z",
+                    "replied": "",
+                    "replied_at": "",
                 }
             ],
         }
@@ -129,6 +134,13 @@ def test_keeps_the_joined_fields_from_local_agent():
     assert missing.where == "no such branch in worker"
     assert [link.branch for link in work.tickets[0].links] == ["sam/shared-queue", "sam/old-cron"]
     assert work.peers[0].needs == "ENG-104 merged"
+    assert (work.peers[0].asked_by, work.peers[0].replied) == ("billing-lead", "")
+
+
+def test_a_peer_without_an_exchange_from_an_older_local_agent():
+    older = [{**RECORD, "peers": [{"repo": "api", "name": "api-peer", "state": "idle"}]}]
+    peer = works.load_works(include_closed=False, run=runner(json.dumps(older))).works[0].peers[0]
+    assert (peer.asked, peer.asked_by, peer.asked_at, peer.replied, peer.replied_at) == ("",) * 5
 
 
 def test_caches_the_slow_command_until_refresh():

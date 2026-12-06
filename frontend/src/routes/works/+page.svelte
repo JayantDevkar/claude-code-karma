@@ -18,6 +18,7 @@
 		branchMark,
 		isMissingBranch,
 		isWorktreePath,
+		peerExchange,
 		shortWhere,
 		ticketBranches
 	} from '$lib/utils/works';
@@ -315,6 +316,7 @@
 			{#if work.peers.length}
 				<ul class="grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
 					{#each work.peers as peer (peer.session_id || peer.name)}
+						{@const talk = peerExchange(peer)}
 						<li class="min-w-0 text-sm">
 							<div class="flex flex-wrap items-center gap-2">
 								<span class="font-mono text-xs text-[var(--text-secondary)]"
@@ -326,6 +328,34 @@
 							{#if peer.needs}
 								<div class="mt-0.5 text-xs text-[var(--warning)]">
 									Waiting on {peer.needs}
+								</div>
+							{/if}
+							{#if talk}
+								<div
+									class="mt-1 space-y-0.5 text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+								>
+									<p class="line-clamp-2" title={talk.asked.text}>
+										<span class="text-[var(--text-muted)]"
+											>asked{talk.asked.when
+												? ` ${talk.asked.when}`
+												: ''}{talk.asked.by
+												? ` by ${talk.asked.by}`
+												: ''}:</span
+										>
+										{talk.asked.text}
+									</p>
+									{#if talk.replied}
+										<p class="line-clamp-2" title={talk.replied.text}>
+											<span class="text-[var(--text-muted)]"
+												>replied{talk.replied.when
+													? ` ${talk.replied.when}`
+													: ''}:</span
+											>
+											{talk.replied.text}
+										</p>
+									{:else}
+										<p class="text-[var(--text-muted)] italic">no reply yet</p>
+									{/if}
 								</div>
 							{/if}
 						</li>
