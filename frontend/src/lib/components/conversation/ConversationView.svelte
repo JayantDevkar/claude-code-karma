@@ -35,7 +35,7 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import StatsGrid from '$lib/components/StatsGrid.svelte';
-	import { TimelineRail } from '$lib/components/timeline/index';
+	import { TimelineRail, ConversationTurns } from '$lib/components/timeline/index';
 	import FileActivityTable from '$lib/components/FileActivityTable.svelte';
 	import ToolUsageTable from '$lib/components/ToolUsageTable.svelte';
 	import { API_BASE } from '$lib/config';
@@ -635,7 +635,7 @@
 		const doneTasks = tasksArray.filter((t) => t.status === 'completed').length;
 		const defs: TabDef[] = [
 			{ value: 'overview', label: 'Overview', icon: Info, primary: true },
-			{ value: 'timeline', label: 'Timeline', icon: Clock, primary: true },
+			{ value: 'timeline', label: 'Conversation', icon: MessageCircle, primary: true },
 			{
 				value: 'tasks',
 				label: 'Tasks',
@@ -692,6 +692,12 @@
 	let activeTab = $state('overview');
 	// Analytics tab: 'own' is the session's own work, 'total' adds every subagent
 	let analyticsScope = $state<'own' | 'total'>('own');
+	// Conversation tab: turns by default, the full event list on request
+	let timelineView = $state<'conversation' | 'log'>('conversation');
+	const timelineViewOptions = [
+		{ value: 'conversation', label: 'Conversation' },
+		{ value: 'log', label: 'Event log' }
+	];
 	const scopeOptions = [
 		{ value: 'own', label: 'This session' },
 		{ value: 'total', label: 'With subagents' }
@@ -919,6 +925,7 @@
 			activeTab = tabParam;
 		}
 		analyticsScope = params.get('scope') === 'total' ? 'total' : 'own';
+		timelineView = params.get('view') === 'log' ? 'log' : 'conversation';
 
 		const handlePopState = () => {
 			const params = new URLSearchParams(window.location.search);
@@ -929,6 +936,7 @@
 				activeTab = 'overview';
 			}
 			analyticsScope = params.get('scope') === 'total' ? 'total' : 'own';
+			timelineView = params.get('view') === 'log' ? 'log' : 'conversation';
 		};
 
 		function handleKeydown(e: KeyboardEvent) {
@@ -984,6 +992,12 @@
 			url.searchParams.set('scope', 'total');
 		} else {
 			url.searchParams.delete('scope');
+		}
+
+		if (tab === 'timeline' && timelineView === 'log') {
+			url.searchParams.set('view', 'log');
+		} else {
+			url.searchParams.delete('view');
 		}
 
 		try {
@@ -1318,21 +1332,33 @@
 				<!-- Timeline Tab -->
 				<Tabs.Content value="timeline" class="animate-fade-in">
 					<div class="space-y-4">
-						<div class="flex items-start justify-between gap-4">
+						<div class="flex flex-wrap items-start justify-between gap-4">
 							<div>
 								<h2 class="text-lg font-semibold text-[var(--text-primary)]">
-									Timeline
+									{timelineView === 'log' ? 'Event log' : 'Conversation'}
 								</h2>
 								<p class="text-sm text-[var(--text-muted)]">
-									{#if isTailing && timelineEventCount > TAIL_COUNT}
+									{#if timelineView === 'conversation'}
+										Each prompt, the work it took, and Claude's answer
+									{:else if isTailing && timelineEventCount > TAIL_COUNT}
 										Showing {TAIL_COUNT} of {timelineEventCount} events
 									{:else}
-										Chronological sequence of events in this {entityLabel}
+										Every event in this {entityLabel}, in order
 									{/if}
 								</p>
 							</div>
 
-							{#if isCurrentlyLive && timelineEvents.length > 0}
+							<div class="flex items-center gap-2">
+								<SegmentedControl
+									options={timelineViewOptions}
+									value={timelineView}
+									size="sm"
+									aria-label="Conversation view"
+									onchange={(v) => {
+										if (v === 'conversation' || v === 'log') timelineView = v;
+									}}
+								/>
+							{#if timelineView === 'log' && isCurrentlyLive && timelineEvents.length > 0}
 								<button
 									onclick={toggleTailing}
 									class="
@@ -1356,10 +1382,20 @@
 									<span>Tail Events</span>
 								</button>
 							{/if}
+							</div>
 						</div>
 
 						{#if !tabLoaded.timeline}
 							{@render tabSkeleton('Loading timeline')}
+						{:else if timelineEvents.length > 0 && timelineView === 'conversation'}
+							<ConversationTurns
+								events={timelineEvents}
+								isLive={isCurrentlyLive}
+								{currentAgentId}
+								{projectPath}
+								projectEncoded={encodedName}
+								{sessionSlug}
+							/>
 						{:else if timelineEvents.length > 0}
 							<TimelineRail
 								events={timelineEvents}
