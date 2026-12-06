@@ -19,9 +19,9 @@ Session States (written by hooks):
 - ENDED: Session terminated
 
 Computed Status (based on state + activity):
-- active: LIVE state with recent activity (< 30s idle)
-- idle: LIVE state with no recent activity (> 30s but < 5min idle)
-- waiting: WAITING state (Claude needs user input)
+- active: LIVE state with recent activity (< 30s idle), or a tool call still running
+- idle: LIVE state with no recent activity (> 30s but < 5min idle) and no tool call running
+- waiting: WAITING state (Claude needs user input), or LIVE with AskUserQuestion/ExitPlanMode pending
 - stopped: STOPPED state (agent done, session open)
 - stale: STALE state (user idle 60s+)
 - ended: ENDED state (session terminated or auto-ended on session handoff)
@@ -67,6 +67,7 @@ from schemas import (
     RemoteControlToggleResult,
     TerminalFocusResult,
 )
+from services.live_transcript import pending_tool_names, subagent_transcript_path
 from services.remote_control import (
     RC_COMMAND,
     can_send_remote_control,
@@ -102,6 +103,9 @@ IDLE_THRESHOLD = 30  # Consider idle after 30s without activity
 # STARTING sessions older than this are silently ended (10 minutes)
 STARTING_TIMEOUT = 600
 
+# Tools whose dialog is open while the call is pending
+USER_INPUT_TOOLS = frozenset({"AskUserQuestion", "ExitPlanMode"})
+
 
 # =============================================================================
 # Dependencies
@@ -131,6 +135,17 @@ def _process_alive(state: LiveSessionState) -> bool:
     return bool(pid) and pid_is_live_claude(pid)
 
 
+def _subagent_tool_pending(state: LiveSessionState) -> bool:
+    """True when a running subagent has a tool call still pending in its transcript."""
+    if not state.transcript_path:
+        return False
+    return any(
+        s.status == SubagentStatus.RUNNING
+        and pending_tool_names(subagent_transcript_path(state.transcript_path, s.agent_id))
+        for s in state.subagents.values()
+    )
+
+
 def determine_status(state: LiveSessionState) -> SessionStatus:
     """
     Determine the computed status of a session based on state and activity.
@@ -146,6 +161,8 @@ def determine_status(state: LiveSessionState) -> SessionStatus:
       → active/idle like LIVE
     - STOPPED + idle > 60s → stale (computed)
     - STOPPED state → stopped
+    - LIVE + AskUserQuestion/ExitPlanMode pending in the transcript → waiting
+    - LIVE + idle > 30s + a tool call (or a running subagent's) still pending → active
     - LIVE + idle > 30s → idle
     - LIVE + idle < 30s → active
 
@@ -183,18 +200,22 @@ def determine_status(state: LiveSessionState) -> SessionStatus:
             and state.active_subagent_count > 0
             and state.idle_seconds <= BACKGROUND_WORK_GRACE
         ):
-            return (
-                SessionStatus.IDLE if state.idle_seconds > IDLE_THRESHOLD else SessionStatus.ACTIVE
-            )
+            if state.idle_seconds <= IDLE_THRESHOLD or _subagent_tool_pending(state):
+                return SessionStatus.ACTIVE
+            return SessionStatus.IDLE
         if state.idle_seconds > STALE_THRESHOLD:
             return SessionStatus.STALE
         return SessionStatus.STOPPED
 
-    # LIVE state - check for idle threshold
-    if state.idle_seconds > IDLE_THRESHOLD:
-        return SessionStatus.IDLE
+    # LIVE state - a call still pending in the transcript means working, or waiting on a dialog
+    pending = pending_tool_names(state.transcript_path) or []
+    if any(name in USER_INPUT_TOOLS for name in pending):
+        return SessionStatus.WAITING_INPUT
 
-    return SessionStatus.ACTIVE
+    if state.idle_seconds <= IDLE_THRESHOLD or pending or _subagent_tool_pending(state):
+        return SessionStatus.ACTIVE
+
+    return SessionStatus.IDLE
 
 
 def reported_subagent_status(s: SubagentState, session_status: SessionStatus) -> SubagentStatus:
