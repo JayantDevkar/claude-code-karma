@@ -97,6 +97,20 @@ class SubagentSummary(BaseModel):
     )
     ended_resets_at: Optional[datetime] = Field(None, description="When the usage limit resets")
     limit_hit_count: int = Field(0, description="Usage-limit turns seen in the conversation")
+    result: Optional[str] = Field(
+        None,
+        description="The agent's last text reply, what it handed back (up to 2,000 characters)",
+    )
+    total_cost: float = Field(
+        0.0, description="Estimated cost in USD, each reply priced by its model"
+    )
+    input_tokens: int = Field(0, description="Input tokens, cache reads excluded")
+    output_tokens: int = Field(0, description="Output tokens")
+    start_time: Optional[datetime] = Field(None, description="First message")
+    end_time: Optional[datetime] = Field(None, description="Last message")
+    duration_seconds: Optional[float] = Field(
+        None, description="Active time, idle gaps capped like a session's"
+    )
 
 
 class ToolUsageSummary(BaseModel):

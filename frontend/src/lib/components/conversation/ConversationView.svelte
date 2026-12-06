@@ -37,7 +37,7 @@
 	import FileActivityTable from '$lib/components/FileActivityTable.svelte';
 	import ToolUsageTable from '$lib/components/ToolUsageTable.svelte';
 	import { API_BASE } from '$lib/config';
-	import { SubagentGroup } from '$lib/components/subagents';
+	import SubagentTable from '$lib/components/subagents/SubagentTable.svelte';
 	import { TasksTab } from '$lib/components/tasks';
 	import { PlanViewer } from '$lib/components/plan';
 	import SkillsPanel from '$lib/components/skills/SkillsPanel.svelte';
@@ -1071,25 +1071,6 @@
 		];
 	});
 
-	// Group subagents by type (sessions only)
-	let groupedSubagents = $derived.by<[string, SubagentSummary[]][]>(() => {
-		if (!isMainEntity) return [];
-
-		const groups: Record<string, SubagentSummary[]> = {};
-
-		subagentsArray.forEach((agent) => {
-			const type = agent.subagent_type || 'Other';
-			if (!groups[type]) groups[type] = [];
-			groups[type].push(agent);
-		});
-
-		return Object.entries(groups).sort(([a], [b]) => {
-			if (a === 'Other') return 1;
-			if (b === 'Other') return -1;
-			return a.localeCompare(b);
-		});
-	});
-
 	// Determine entity label for descriptions
 	let entityLabel = $derived(entity && isSubagentSession(entity) ? 'agent' : 'session');
 
@@ -1460,24 +1441,20 @@
 										: entity.subagent_count || 0})
 								</h2>
 								<p class="text-sm text-[var(--text-muted)]">
-									Agents spawned during this session, grouped by type
+									What each agent was asked, how it ended, its time and cost, and what it
+									handed back
 								</p>
 							</div>
 
 							{#if !tabLoaded.subagents}
 								{@render tabSkeleton('Loading subagents')}
-							{:else if groupedSubagents.length > 0}
-								<div class="space-y-4">
-									{#each groupedSubagents as [type, agents] (type)}
-										<SubagentGroup
-											{type}
-											{agents}
-											projectEncoded={encodedName}
-											sessionSlug={entity?.uuid?.slice(0, 8) || sessionSlug}
-											liveSubagents={liveStatus?.subagents ?? {}}
-										/>
-									{/each}
-								</div>
+							{:else if isMainEntity && subagentsArray.length > 0}
+								<SubagentTable
+									agents={subagentsArray}
+									projectEncoded={encodedName}
+									sessionSlug={entity?.uuid?.slice(0, 8) || sessionSlug}
+									liveSubagents={liveStatus?.subagents ?? {}}
+								/>
 							{:else}
 								<div
 									class="flex flex-col items-center justify-center rounded-lg border border-dashed border-[var(--border)] py-12"

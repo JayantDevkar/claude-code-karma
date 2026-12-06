@@ -86,6 +86,7 @@ def process_subagent_data(subagent: Any) -> dict:
     """
     from collections import Counter
 
+    from collectors import OutcomeTracker
     from models import AssistantMessage, ToolUseBlock, UserMessage
     from models.api_error import ApiErrorTracker
 
@@ -93,10 +94,12 @@ def process_subagent_data(subagent: Any) -> dict:
     initial_prompt = None
     message_count = 0
     api_errors = ApiErrorTracker(skip_sidechain=False)
+    outcome = OutcomeTracker()
 
     for msg in subagent.iter_messages():
         message_count += 1
         api_errors.feed(msg)
+        outcome.feed(msg)
         if isinstance(msg, UserMessage):
             if initial_prompt is None:
                 # A fork's prompt is the text beside the tool result that started it
@@ -114,6 +117,7 @@ def process_subagent_data(subagent: Any) -> dict:
         "initial_prompt": initial_prompt,
         "message_count": message_count,
         "api_error_summary": api_errors.summary(),
+        **outcome.values(),
     }
 
 

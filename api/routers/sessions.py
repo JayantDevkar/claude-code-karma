@@ -1430,6 +1430,13 @@ def _subagent_summary(info) -> SubagentSummary:
         ended_by=info.api_error_summary.ended_by,
         ended_resets_at=info.api_error_summary.ended_resets_at,
         limit_hit_count=info.api_error_summary.limit_hit_count,
+        result=info.result,
+        total_cost=info.total_cost,
+        input_tokens=info.input_tokens,
+        output_tokens=info.output_tokens,
+        start_time=info.start_time,
+        end_time=info.end_time,
+        duration_seconds=info.duration_seconds,
     )
 
 
@@ -1560,6 +1567,13 @@ async def get_subagents_parallel(uuid: str, request: Request):
                 ended_by=data["api_error_summary"].ended_by,
                 ended_resets_at=data["api_error_summary"].ended_resets_at,
                 limit_hit_count=data["api_error_summary"].limit_hit_count,
+                result=data.get("result"),
+                total_cost=data.get("total_cost", 0.0),
+                input_tokens=data.get("input_tokens", 0),
+                output_tokens=data.get("output_tokens", 0),
+                start_time=data.get("start_time"),
+                end_time=data.get("end_time"),
+                duration_seconds=data.get("duration_seconds"),
             )
         )
 
