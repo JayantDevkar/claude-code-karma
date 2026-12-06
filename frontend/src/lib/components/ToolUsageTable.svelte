@@ -1,133 +1,116 @@
 <script lang="ts">
-	import { Code, ChevronDown, ChevronUp, Cable, Wrench } from 'lucide-svelte';
+	import { Code } from 'lucide-svelte';
 	import { parseMcpTool, parseBuiltinTool } from '$lib/utils/mcp';
+	import { toolRows, toolSources, type ToolRow } from '$lib/utils/tool-groups';
 	import type { ToolUsage } from '$lib/api-types';
 
 	interface Props {
 		tools: ToolUsage[];
 		totalCalls?: number;
 		class?: string;
+		/** Rows shown per source before "more" */
 		initialLimit?: number;
 	}
 
-	let { tools, totalCalls, class: className = '', initialLimit = 6 }: Props = $props();
-	let showAll = $state(false);
+	let { tools, totalCalls, class: className = '', initialLimit = 10 }: Props = $props();
 
-	// Sort tools by count descending
-	let sortedTools = $derived([...tools].sort((a, b) => b.count - a.count));
-	let hasMore = $derived(sortedTools.length > initialLimit);
-	let hiddenCount = $derived(sortedTools.length - initialLimit);
-	let visibleTools = $derived(showAll ? sortedTools : sortedTools.slice(0, initialLimit));
+	const rows = $derived(toolRows(tools));
+	const sources = $derived(toolSources(rows));
+	const most = $derived(rows[0]?.count || 1);
+	const calls = $derived(totalCalls ?? rows.reduce((n, r) => n + r.count, 0));
+	// Sources the reader opened past their first rows
+	let opened = $state<Record<string, boolean>>({});
 
-	// Get max count for progress bar width
-	let maxCount = $derived(Math.max(...tools.map((t) => t.count), 1));
+	// The tool's own page: an MCP tool under its server, a built-in under its category
+	function toolHref(row: ToolRow): string | null {
+		const tool = parseMcpTool(row.name) ?? parseBuiltinTool(row.name);
+		return tool
+			? `/mcp/${encodeURIComponent(tool.server)}/${encodeURIComponent(tool.shortName)}`
+			: null;
+	}
+
+	function sourceHref(group: { tools: ToolRow[] }): string | null {
+		const server = parseMcpTool(group.tools[0]?.name ?? '')?.server;
+		return server ? `/mcp/${encodeURIComponent(server)}` : null;
+	}
 </script>
 
-<div
-	class="
-		rounded-lg border border-[var(--border)]
-		bg-[var(--bg-subtle)]
-		p-4
-		{className}
-	"
->
-	<div class="flex items-center justify-between mb-4">
+<div class="rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-4 {className}">
+	<div class="mb-1 flex flex-wrap items-baseline justify-between gap-2">
 		<h3 class="text-sm font-medium text-[var(--text-primary)]">Tool Usage</h3>
-		{#if totalCalls}
-			<span class="text-xs font-mono text-[var(--text-muted)]">{totalCalls} total calls</span>
+		{#if calls}
+			<span class="text-xs tabular-nums text-[var(--text-muted)]"
+				>{calls} calls · {rows.length} tools</span
+			>
 		{/if}
 	</div>
 
-	{#if sortedTools.length === 0}
-		<div class="text-center py-8">
+	{#if rows.length === 0}
+		<div class="py-8 text-center">
 			<Code class="mx-auto h-8 w-8 text-[var(--text-muted)]" />
 			<p class="mt-2 text-sm text-[var(--text-muted)]">No tools used</p>
 		</div>
 	{:else}
-		<div class="space-y-3">
-			{#each visibleTools as tool}
-				{@const mcp = parseMcpTool(tool.tool_name)}
-				<div class="space-y-1">
-					<div class="flex items-center justify-between">
-						{#if mcp}
-							<span class="flex items-center gap-1.5 min-w-0 flex-1 truncate">
-								<a
-									href="/mcp/{encodeURIComponent(mcp.server)}"
-									class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--nav-teal)]/10 text-[var(--nav-teal)] hover:bg-[var(--nav-teal)]/20 transition-colors flex-shrink-0"
-									title="View {mcp.server} in MCP Tools"
-								>
-									<Cable size={10} />
-									{mcp.server}
-								</a>
-								<span
-									class="text-sm font-mono text-[var(--text-primary)] truncate"
-									title={tool.tool_name}
-								>
-									{mcp.shortName}
-								</span>
-							</span>
-						{:else}
-							{@const builtin = parseBuiltinTool(tool.tool_name)}
-							{#if builtin}
-								<span class="flex items-center gap-1.5 min-w-0 flex-1 truncate">
-									<a
-										href="/mcp/{encodeURIComponent(builtin.server)}"
-										class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--nav-purple)]/10 text-[var(--nav-purple)] hover:bg-[var(--nav-purple)]/20 transition-colors flex-shrink-0"
-										title="View {builtin.server} in Tools"
-									>
-										<Wrench size={10} />
-										built-in
-									</a>
-									<a
-										href="/mcp/{encodeURIComponent(builtin.server)}/{encodeURIComponent(builtin.shortName)}"
-										class="text-sm font-mono text-[var(--text-primary)] hover:text-[var(--accent)] truncate transition-colors"
-										title={tool.tool_name}
-									>
-										{builtin.shortName}
-									</a>
-								</span>
-							{:else}
-								<span
-									class="text-sm font-mono text-[var(--text-primary)] truncate"
-									title={tool.tool_name}
-								>
-									{tool.tool_name}
-								</span>
-							{/if}
-						{/if}
-						<span class="text-sm font-mono text-[var(--accent)] flex-shrink-0 ml-2"
-							>{tool.count}</span
-						>
-					</div>
-					<div class="h-2 bg-[var(--bg-muted)] rounded-full overflow-hidden">
-						<div
-							class="h-full bg-[var(--accent)] rounded-full transition-all duration-300"
-							style="width: {(tool.count / maxCount) * 100}%"
-						></div>
-					</div>
-				</div>
-			{/each}
-
-			<!-- Show More / Show Less -->
-			{#if hasMore}
-				<button
-					onclick={() => (showAll = !showAll)}
-					class="
-						flex items-center gap-1.5 w-full pt-3 mt-1
-						text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)]
-						border-t border-[var(--border)]
-						transition-colors cursor-pointer
-					"
+		{#each sources as group (group.source)}
+			{@const href = sourceHref(group)}
+			{@const shown = opened[group.source] ? group.tools : group.tools.slice(0, initialLimit)}
+			<h4 class="mt-4 text-xs font-medium text-[var(--text-secondary)]">
+				{#if href}
+					<a {href} class="hover:text-[var(--accent)] hover:underline">{group.source}</a>
+				{:else}
+					{group.source}
+				{/if}
+				<span class="font-normal text-[var(--text-muted)]"
+					>· {group.tools.length}
+					{group.tools.length === 1 ? 'tool' : 'tools'}, {group.calls}
+					{group.calls === 1 ? 'call' : 'calls'}</span
 				>
-					{#if showAll}
-						<ChevronUp size={14} />
-						<span>Show less</span>
-					{:else}
-						<ChevronDown size={14} />
-						<span>Show {hiddenCount} more tools</span>
-					{/if}
+			</h4>
+			<ul class="mt-2 space-y-1.5">
+				{#each shown as row (row.name)}
+					{@const rowHref = toolHref(row)}
+					<li
+						class="grid grid-cols-[minmax(0,16rem)_minmax(3rem,1fr)_3rem] items-center gap-3 text-xs"
+						title={row.name}
+					>
+						{#if rowHref}
+							<a
+								href={rowHref}
+								class="truncate font-medium text-[var(--text-primary)] hover:text-[var(--accent)] hover:underline"
+								>{row.label}</a
+							>
+						{:else}
+							<span class="truncate font-medium text-[var(--text-primary)]"
+								>{row.label}</span
+							>
+						{/if}
+						<span
+							class="h-1.5 overflow-hidden rounded-full bg-[var(--bg-muted)]"
+							aria-hidden="true"
+						>
+							<span
+								class="block h-full rounded-full bg-[var(--accent)]/60"
+								style="width: {Math.max(2, (row.count / most) * 100)}%"
+							></span>
+						</span>
+						<span class="text-right tabular-nums text-[var(--text-secondary)]"
+							>{row.count}</span
+						>
+					</li>
+				{/each}
+			</ul>
+			{#if group.tools.length > initialLimit}
+				<button
+					type="button"
+					class="mt-2 text-xs font-medium text-[var(--accent)] hover:underline"
+					aria-expanded={!!opened[group.source]}
+					onclick={() => (opened = { ...opened, [group.source]: !opened[group.source] })}
+				>
+					{opened[group.source]
+						? 'Show fewer'
+						: `Show ${group.tools.length - initialLimit} more from ${group.source}`}
 				</button>
 			{/if}
-		</div>
+		{/each}
 	{/if}
 </div>

@@ -13,6 +13,7 @@
 		Tag
 	} from 'lucide-svelte';
 	import ExpandablePrompt from '$lib/components/ExpandablePrompt.svelte';
+	import SummaryStrip, { type SummaryCell } from './SummaryStrip.svelte';
 	import SessionChainView from '$lib/components/SessionChainView.svelte';
 	import type {
 		ConversationEntity,
@@ -55,14 +56,6 @@
 		tasksTotal = 0,
 		onNavigate
 	}: Props = $props();
-
-	interface SummaryCell {
-		label: string;
-		value: string;
-		sub?: string;
-		tab?: string;
-		title?: string;
-	}
 
 	// The answers people open a session for, in one row; each cell opens the tab with the detail
 	let summaryCells = $derived.by<SummaryCell[]>(() => {
@@ -116,12 +109,6 @@
 		return cells;
 	});
 
-	const summaryCols: Record<number, string> = {
-		3: 'grid-cols-3',
-		4: 'grid-cols-2 sm:grid-cols-4',
-		5: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'
-	};
-
 	// Overview totals include subagents; the split keeps them comparable with Analytics' own scope
 	let subagentToolCalls = $derived(
 		Math.max(
@@ -134,7 +121,6 @@
 	let isContextExpanded = $state(false);
 	const MAX_CONTEXT_PREVIEW = 3;
 	const TOP_TOOLS = 8;
-	let showAllTools = $state(false);
 
 	// Session chain state
 	let sessionChain = $state<SessionChain | null>(null);
@@ -192,44 +178,8 @@
 	</ul>
 {/snippet}
 
-{#snippet summaryCell(cell: SummaryCell)}
-	<div class="text-[11px] uppercase tracking-wide text-[var(--text-muted)]">{cell.label}</div>
-	<div class="mt-1 text-xl font-semibold tabular-nums text-[var(--text-primary)]">
-		{cell.value}
-	</div>
-	{#if cell.sub}
-		<div class="mt-0.5 truncate text-xs text-[var(--text-muted)]">{cell.sub}</div>
-	{/if}
-{/snippet}
-
 <div class="space-y-6 animate-fade-in">
-	<!-- Summary strip -->
-	<div class="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg-base)]">
-		<div
-			class="-mr-px -mb-px grid {summaryCols[summaryCells.length] ??
-				'grid-cols-2 sm:grid-cols-3'}"
-		>
-			{#each summaryCells as cell (cell.label)}
-				{#if cell.tab && onNavigate}
-					<button
-						type="button"
-						onclick={() => onNavigate?.(cell.tab!)}
-						title={cell.title ?? `Open ${cell.label.toLowerCase()}`}
-						class="flex min-w-0 flex-col items-stretch justify-start border-r border-b border-[var(--border)] px-4 py-3 text-left transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
-					>
-						{@render summaryCell(cell)}
-					</button>
-				{:else}
-					<div
-						class="min-w-0 border-r border-b border-[var(--border)] px-4 py-3"
-						title={cell.title}
-					>
-						{@render summaryCell(cell)}
-					</div>
-				{/if}
-			{/each}
-		</div>
-	</div>
+	<SummaryStrip cells={summaryCells} {onNavigate} />
 	<!-- Initial Prompt -->
 	{#if entity.initial_prompt}
 		<ExpandablePrompt
@@ -488,27 +438,14 @@
 					{/each}
 				</p>
 			{/if}
-			{#if showAllTools}
-				{#each sources as group (group.source)}
-					<h4 class="mt-4 text-xs font-medium text-[var(--text-secondary)]">
-						{group.source}
-						<span class="font-normal text-[var(--text-muted)]"
-							>· {group.calls} calls</span
-						>
-					</h4>
-					{@render toolBars(group.tools, most, false)}
-				{/each}
-			{:else}
-				{@render toolBars(rows.slice(0, TOP_TOOLS), most, sources.length > 1)}
-			{/if}
-			{#if rows.length > TOP_TOOLS}
+			{@render toolBars(rows.slice(0, TOP_TOOLS), most, sources.length > 1)}
+			{#if rows.length > TOP_TOOLS && onNavigate}
 				<button
 					type="button"
 					class="mt-3 text-xs font-medium text-[var(--accent)] hover:underline"
-					onclick={() => (showAllTools = !showAllTools)}
-					aria-expanded={showAllTools}
+					onclick={() => onNavigate?.('analytics')}
 				>
-					{showAllTools ? `Show the top ${TOP_TOOLS}` : `Show all ${rows.length} tools`}
+					All {rows.length} tools, by source, in Analytics
 				</button>
 			{/if}
 		</div>

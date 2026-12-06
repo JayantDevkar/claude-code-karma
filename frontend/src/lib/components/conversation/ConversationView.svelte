@@ -12,10 +12,6 @@
 		FileText,
 		BarChart3,
 		Info,
-		DollarSign,
-		Cpu,
-		Percent,
-		Wrench,
 		X,
 		ListTodo,
 		FileEdit,
@@ -34,13 +30,12 @@
 	import { SessionDetailSkeleton, SkeletonBox, SkeletonText } from '$lib/components/skeleton';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
-	import StatsGrid from '$lib/components/StatsGrid.svelte';
 	import { TimelineRail, ConversationTurns } from '$lib/components/timeline/index';
 	import { setSessionUuid } from '$lib/context/session';
+	import SummaryStrip, { type SummaryCell } from './SummaryStrip.svelte';
 	import FileActivityTable from '$lib/components/FileActivityTable.svelte';
 	import ToolUsageTable from '$lib/components/ToolUsageTable.svelte';
 	import { API_BASE } from '$lib/config';
-	import { ToolsChart } from '$lib/components/charts/index';
 	import { SubagentGroup } from '$lib/components/subagents';
 	import { TasksTab } from '$lib/components/tasks';
 	import { PlanViewer } from '$lib/components/plan';
@@ -59,7 +54,6 @@
 		type TabResourceResult
 	} from './tabData';
 	import type {
-		StatItem,
 		ConversationEntity,
 		SessionDetail,
 		SubagentSessionDetail,
@@ -78,10 +72,7 @@
 	} from '$lib/api-types';
 	import { isSubagentSession, isMainSession } from '$lib/api-types';
 	import {
-		activeTimeWasCapped,
-		formatWallClock,
 		sessionOnlyTools,
-		formatDuration,
 		formatTokens,
 		formatCost,
 		getProjectName,
@@ -1026,19 +1017,16 @@
 			: sessionOnlyTools(toolsArray)
 	);
 	let analyticsToolCalls = $derived(analyticsTools.reduce((acc, t) => acc + t.count, 0));
-	let analyticsToolsRecord = $derived.by<Record<string, number>>(() => {
-		return Object.fromEntries(analyticsTools.map((t) => [t.tool_name, t.count]));
-	});
-
-	// Analytics stats: own work by default, plus all subagents in Total scope
-	let analyticsStats = $derived.by<StatItem[]>(() => {
+	// Analytics summary: own work by default, plus all subagents in Total scope; duration is in the header
+	let analyticsCells = $derived.by<SummaryCell[]>(() => {
 		if (!entity) return [];
 		const isAgent = isSubagentSession(entity);
 		const sub = showTotal && isMainSession(entity) ? entity : null;
 		const tokenIn = (entity.total_input_tokens || 0) + (sub?.subagent_input_tokens || 0);
 		const tokenOut = (entity.total_output_tokens || 0) + (sub?.subagent_output_tokens || 0);
 		const cacheReads = (entity.cache_read_tokens || 0) + (sub?.subagent_cache_read_tokens || 0);
-		const cost = (entity.total_cost || 0) + (sub?.subagent_cost || 0);
+		const ownCost = entity.total_cost || 0;
+		const subagentCost = isMainSession(entity) ? entity.subagent_cost || 0 : 0;
 		// Recompute from summed counts; averaging per-agent rates would be wrong
 		const cacheHitRate = sub
 			? cacheReads / (tokenIn + cacheReads || 1)
@@ -1047,60 +1035,34 @@
 			? Object.keys(entity.tools_used || {}).length
 			: analyticsTools.length;
 
-		const wallClock =
-			!isAgent && entity.start_time && entity.end_time
-				? formatWallClock(entity.start_time, entity.end_time)
-				: null;
-		const durationDiffers =
-			wallClock !== null &&
-			activeTimeWasCapped(entity.start_time, entity.end_time, entity.duration_seconds);
-
-		// In own scope, say what subagents add so this reconciles with the list cards' total
-		const hiddenSubagentCost =
-			!showTotal && isMainSession(entity) && canShowTotal ? entity.subagent_cost || 0 : 0;
+		// Says what subagents add in own scope, so this reconciles with the list cards' total
+		let costSub = 'API pricing';
+		if (sub) costSub = `main ${formatCost(ownCost)} · subagents ${formatCost(subagentCost)}`;
+		else if (canShowTotal && subagentCost > 0)
+			costSub = `subagents add ${formatCost(subagentCost)} (${formatCost(ownCost + subagentCost)} in all)`;
 
 		return [
 			{
-				title: 'Total Cost',
-				description: 'API pricing',
-				value: formatCost(cost),
-				footnote:
-					hiddenSubagentCost > 0
-						? `Subagents add ${formatCost(hiddenSubagentCost)} (${formatCost(cost + hiddenSubagentCost)} in all).`
-						: undefined,
-				icon: DollarSign,
-				color: 'purple'
+				label: 'Est. cost',
+				value: formatCost(sub ? ownCost + subagentCost : ownCost),
+				sub: costSub,
+				title: costSub
 			},
 			{
-				title: 'Total Tokens',
+				label: 'Tokens',
 				value: formatTokens(tokenIn + tokenOut),
-				footnote:
-					cacheReads > 0
-						? `Excludes ${formatTokens(cacheReads)} cache reads.`
-						: undefined,
-				icon: Cpu,
-				color: 'teal',
-				tokenIn,
-				tokenOut
+				sub: `${formatTokens(tokenIn)} in · ${formatTokens(tokenOut)} out`,
+				title: 'Input and output tokens; cache reads are counted on their own'
 			},
 			{
-				title: 'Duration',
-				value: formatDuration(entity.duration_seconds),
-				footnote: durationDiffers ? `Active time over ${wallClock}` : undefined,
-				icon: Clock,
-				color: 'orange'
+				label: 'Cache reads',
+				value: cacheReads > 0 ? formatTokens(cacheReads) : '0',
+				sub: `${(cacheHitRate * 100).toFixed(1)}% of input from cache`
 			},
 			{
-				title: 'Distinct Tools',
-				value: toolsCount,
-				icon: Wrench,
-				color: 'blue'
-			},
-			{
-				title: 'Cache Hit Rate',
-				value: `${(cacheHitRate * 100).toFixed(1)}%`,
-				icon: Percent,
-				color: 'accent'
+				label: 'Distinct tools',
+				value: String(toolsCount),
+				sub: `${analyticsToolCalls} ${analyticsToolCalls === 1 ? 'call' : 'calls'}`
 			}
 		];
 	});
@@ -1614,16 +1576,10 @@
 							{/if}
 						</div>
 
-						<StatsGrid stats={analyticsStats} columns={5} />
+						<SummaryStrip cells={analyticsCells} />
 
 						{#if analyticsTools.length > 0}
-							<div class="grid gap-6 lg:grid-cols-2">
-								<ToolUsageTable
-									tools={analyticsTools}
-									totalCalls={analyticsToolCalls}
-								/>
-								<ToolsChart toolsUsed={analyticsToolsRecord} />
-							</div>
+							<ToolUsageTable tools={analyticsTools} totalCalls={analyticsToolCalls} />
 						{:else}
 							<EmptyState
 								icon={BarChart3}
