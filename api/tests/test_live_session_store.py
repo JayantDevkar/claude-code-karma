@@ -155,11 +155,12 @@ def _write_raw(live_dir: Path, name: str, **fields) -> Path:
     return path
 
 
-def _mock_liveness(monkeypatch, alive: bool):
-    """The reaper defers its import, so patch the source module attribute."""
+def _mock_liveness(monkeypatch, alive: bool, started_at: datetime | None = None):
+    """The reaper defers its import, so patch the source module attributes."""
     from services import terminal_focus
 
     monkeypatch.setattr(terminal_focus, "pid_is_live_claude", lambda pid: alive)
+    monkeypatch.setattr(terminal_focus, "pid_started_at", lambda pid: started_at)
 
 
 def test_reap_ends_nonterminal_sessions_with_dead_pid(tmp_live_dir: Path, monkeypatch):
@@ -267,4 +268,154 @@ def test_reap_skips_malformed_files(tmp_live_dir: Path, monkeypatch):
     _mock_liveness(monkeypatch, alive=False)
     (tmp_live_dir / "garbage.json").write_text("{not json")
     _write_raw(tmp_live_dir, "no-ts", session_id="no-ts", state="LIVE")
+    assert live_session_store.reap_dead_sessions() == 0
+
+
+# ---------------------------------------------------------------------------
+# purge_old_files — STARTING sessions with a live process
+# ---------------------------------------------------------------------------
+
+
+def test_purge_keeps_old_starting_with_live_pid(tmp_live_dir: Path, monkeypatch):
+    _mock_liveness(monkeypatch, alive=True)
+    _write_raw(
+        tmp_live_dir,
+        "waiting-at-prompt",
+        session_id="waiting-at-prompt",
+        state="STARTING",
+        updated_at=_iso_ago(1200),
+        terminal={"pid": 4242},
+    )
+    assert live_session_store.purge_old_files(starting_max_age_sec=600) == 0
+    assert (tmp_live_dir / "waiting-at-prompt.json").exists()
+
+
+def test_purge_deletes_old_starting_with_dead_pid(tmp_live_dir: Path, monkeypatch):
+    _mock_liveness(monkeypatch, alive=False)
+    _write_raw(
+        tmp_live_dir,
+        "gone",
+        session_id="gone",
+        state="STARTING",
+        updated_at=_iso_ago(1200),
+        terminal={"pid": 4242},
+    )
+    assert live_session_store.purge_old_files(starting_max_age_sec=600) == 1
+    assert not (tmp_live_dir / "gone.json").exists()
+
+
+def test_purge_deletes_old_starting_without_pid_and_never_probes(tmp_live_dir: Path, monkeypatch):
+    def boom(pid):
+        raise AssertionError("no pid probe for pid-less files")
+
+    from services import terminal_focus
+
+    monkeypatch.setattr(terminal_focus, "pid_is_live_claude", boom)
+    _write_raw(
+        tmp_live_dir,
+        "legacy",
+        session_id="legacy",
+        state="STARTING",
+        updated_at=_iso_ago(1200),
+    )
+    assert live_session_store.purge_old_files(starting_max_age_sec=600) == 1
+    assert not (tmp_live_dir / "legacy.json").exists()
+
+
+def test_purge_ended_with_live_pid_is_still_deleted(tmp_live_dir: Path, monkeypatch):
+    _mock_liveness(monkeypatch, alive=True)
+    _write_raw(
+        tmp_live_dir,
+        "done",
+        session_id="done",
+        state="ENDED",
+        updated_at=_iso_ago(1200),
+        terminal={"pid": 4242},
+    )
+    assert live_session_store.purge_old_files(ended_max_age_sec=600) == 1
+
+
+# ---------------------------------------------------------------------------
+# reap_dead_sessions — a live pid that was recycled onto another process
+# ---------------------------------------------------------------------------
+
+
+def _ago(seconds: int) -> datetime:
+    return datetime.now(timezone.utc) - timedelta(seconds=seconds)
+
+
+def _write_pid_session(live_dir: Path, *, captured_at: datetime | None, updated_ago: int = 300):
+    terminal = {"pid": 4242}
+    if captured_at is not None:
+        terminal["captured_at"] = captured_at.isoformat()
+    return _write_raw(
+        live_dir,
+        "sess",
+        session_id="sess",
+        state="LIVE",
+        updated_at=_iso_ago(updated_ago),
+        terminal=terminal,
+    )
+
+
+def test_reap_spares_live_pid_started_before_capture(tmp_live_dir: Path, monkeypatch):
+    captured = _ago(3000)
+    _mock_liveness(monkeypatch, alive=True, started_at=captured - timedelta(hours=1))
+    _write_pid_session(tmp_live_dir, captured_at=captured)
+
+    assert live_session_store.reap_dead_sessions() == 0
+    assert json.loads((tmp_live_dir / "sess.json").read_text())["state"] == "LIVE"
+
+
+def test_reap_ends_live_pid_started_after_capture_as_recycled(tmp_live_dir: Path, monkeypatch):
+    captured = _ago(7200)
+    _mock_liveness(monkeypatch, alive=True, started_at=captured + timedelta(hours=1))
+    _write_pid_session(tmp_live_dir, captured_at=captured)
+
+    assert live_session_store.reap_dead_sessions() == 1
+    data = json.loads((tmp_live_dir / "sess.json").read_text())
+    assert data["state"] == "ENDED"
+    assert data["end_reason"] == "process_died"
+    assert data["last_hook"] == "Reaper"
+
+
+def test_reap_tolerates_clock_resolution_between_start_and_capture(tmp_live_dir: Path, monkeypatch):
+    captured = _ago(3000)
+    _mock_liveness(monkeypatch, alive=True, started_at=captured + timedelta(seconds=3))
+    _write_pid_session(tmp_live_dir, captured_at=captured)
+
+    assert live_session_store.reap_dead_sessions() == 0
+
+
+def test_reap_uses_updated_at_when_captured_at_is_absent(tmp_live_dir: Path, monkeypatch):
+    _mock_liveness(monkeypatch, alive=True, started_at=_ago(100))
+    _write_pid_session(tmp_live_dir, captured_at=None, updated_ago=300)
+
+    assert live_session_store.reap_dead_sessions() == 1
+    assert json.loads((tmp_live_dir / "sess.json").read_text())["end_reason"] == "process_died"
+
+
+def test_reap_spares_when_process_started_before_updated_at_and_no_captured_at(
+    tmp_live_dir: Path, monkeypatch
+):
+    _mock_liveness(monkeypatch, alive=True, started_at=_ago(5000))
+    _write_pid_session(tmp_live_dir, captured_at=None, updated_ago=300)
+
+    assert live_session_store.reap_dead_sessions() == 0
+
+
+def test_reap_spares_live_pid_when_start_time_is_unknown(tmp_live_dir: Path, monkeypatch):
+    _mock_liveness(monkeypatch, alive=True, started_at=None)
+    _write_pid_session(tmp_live_dir, captured_at=_ago(7200))
+
+    assert live_session_store.reap_dead_sessions() == 0
+
+
+def test_reap_ignores_unparseable_captured_at(tmp_live_dir: Path, monkeypatch):
+    _mock_liveness(monkeypatch, alive=True, started_at=_ago(5000))
+    path = _write_pid_session(tmp_live_dir, captured_at=None)
+    data = json.loads(path.read_text())
+    data["terminal"]["captured_at"] = "not-a-date"
+    path.write_text(json.dumps(data))
+
     assert live_session_store.reap_dead_sessions() == 0

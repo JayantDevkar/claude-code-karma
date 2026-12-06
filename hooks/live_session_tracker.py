@@ -15,14 +15,18 @@ Session states:
 - ENDED: Session terminated
 
 Hook → state mapping:
-- SessionStart → STARTING
+- SessionStart → STARTING (source=compact keeps the current state; STOPPED if none or ENDED)
 - UserPromptSubmit → LIVE
 - PostToolUse → LIVE
-- Notification(permission_prompt) → WAITING
+- Notification(permission_prompt | elicitation_dialog | elicitation_url_dialog) → WAITING
 - Notification(idle_prompt) → STALE (unless already WAITING)
-- Stop (stop_hook_active=false) → STOPPED
+- Stop (stop_hook_active=false) → STOPPED; running subagents absent from the payload's
+  ``background_tasks`` (when it is a list) → interrupted; ``awaiting_background`` says
+  whether any were still running (only a compact SessionStart keeps it, other writes reset it)
+- Interrupt → STOPPED (unless INTERRUPTED or ENDED; ignored with agent_id)
 - StopFailure → INTERRUPTED (with agent_id: that subagent → error instead)
-- SessionEnd → ENDED (with end_reason)
+- SubagentStop → subagent completed (no record and no agent_type, e.g. compaction → ignored)
+- SessionEnd → ENDED (with end_reason; end_reason is None in every other state)
 
 Files are always keyed by ``session_id``. The legacy slug-based filename
 scheme was removed — Claude Code never emits a top-level ``slug`` field
@@ -63,6 +67,11 @@ except ImportError:
 
 LIVE_SESSIONS_DIR = Path.home() / ".claude_karma" / "live-sessions"
 ERROR_LOG = LIVE_SESSIONS_DIR / ".errors.log"
+
+# Notification types meaning "the user must answer something".
+_WAITING_NOTIFICATIONS = frozenset(
+    {"permission_prompt", "elicitation_dialog", "elicitation_url_dialog"}
+)
 
 
 def _log_error(detail: str) -> None:
@@ -153,6 +162,8 @@ def resolve_terminal() -> Dict[str, Any]:
     alive; the API prefers it over a click-time pid→tty lookup so tab
     matching survives pid death and recycling. Inside tmux the tty is the
     tmux server's pty (not a GUI tab) — the API detects that via ``tmux``.
+    ``captured_at`` stamps the resolution so the API can tell which of two
+    state files sharing a pid had the latest SessionStart.
     All fields are best-effort; missing ones stay ``None``.
     """
     env = os.environ
@@ -171,6 +182,7 @@ def resolve_terminal() -> Dict[str, Any]:
         "window_id": env.get("WINDOWID") or None,
         "pid": pid,
         "tty": _tty_of_pid(pid),
+        "captured_at": datetime.now(timezone.utc).isoformat(),
     }
 
 
@@ -290,21 +302,43 @@ def add_subagent(
 
     def update_fn(state: dict) -> dict:
         subagents = state.get("subagents", {})
-        subagents[agent_id] = {
-            "agent_id": agent_id,
-            "agent_type": agent_type,
-            "status": "running",
-            "transcript_path": None,
-            "started_at": now,
-            "completed_at": None,
-            "duration_ms": None,
-        }
+        record = subagents.get(agent_id)
+        if (
+            isinstance(record, dict)
+            and record.get("status") != "running"
+            and record.get("started_at") is None
+        ):
+            # Its SubagentStop/StopFailure landed first: keep the finish, add the start.
+            record["started_at"] = now
+            if record.get("agent_type") in (None, "", "unknown"):
+                record["agent_type"] = agent_type
+        else:
+            subagents[agent_id] = {
+                "agent_id": agent_id,
+                "agent_type": agent_type,
+                "status": "running",
+                "transcript_path": None,
+                "started_at": now,
+                "completed_at": None,
+                "duration_ms": None,
+            }
         state["subagents"] = subagents
         state["updated_at"] = now
         state["last_hook"] = "SubagentStart"
         return state
 
     write_state_atomic(target_path, update_fn)
+
+
+def _stamp_finished(record: dict, status: str, now_dt: datetime) -> None:
+    """Set ``status``/``completed_at`` and derive ``duration_ms`` (None without a valid start)."""
+    record["status"] = status
+    record["completed_at"] = now_dt.isoformat()
+    started_dt = _parse_iso(record.get("started_at"))
+    if started_dt is not None:
+        record["duration_ms"] = int((now_dt - started_dt).total_seconds() * 1000)
+    else:
+        record["duration_ms"] = None
 
 
 def _close_subagent(
@@ -314,6 +348,7 @@ def _close_subagent(
     hook_name: str,
     agent_transcript_path: Optional[str] = None,
     stop_error: Optional[Dict[str, Any]] = None,
+    agent_type: Optional[str] = None,
 ) -> None:
     """Mark a subagent finished (``completed`` or ``error``).
 
@@ -321,12 +356,18 @@ def _close_subagent(
     this agent (e.g. tracker started mid-flight), record ``started_at=None``
     and ``duration_ms=None`` instead of falling back to ``now`` (which would
     yield duration 0 once the start hook arrived). An ``error`` record stays ``error``.
+    An unseen agent without an ``agent_type`` (internal, e.g. compaction) is skipped,
+    unless it errored.
     """
     now_dt = datetime.now(timezone.utc)
     now = now_dt.isoformat()
+    new_type = agent_type or ("unknown" if status == "error" else None)
 
     existing_path, existing = read_existing_state(session_id)
     if not existing:
+        return
+    known = existing.get("subagents")
+    if new_type is None and not (isinstance(known, dict) and agent_id in known):
         return
 
     target_path = existing_path or get_state_path(session_id)
@@ -335,12 +376,14 @@ def _close_subagent(
         subagents = state.get("subagents", {})
         record = subagents.get(agent_id)
         if record is None:
+            if new_type is None:
+                return state
             # SubagentStart was never observed for this agent — record the
             # completion but leave started_at/duration null instead of
             # creating a fake zero-duration entry.
             record = {
                 "agent_id": agent_id,
-                "agent_type": "unknown",
+                "agent_type": new_type,
                 "status": status,
                 "transcript_path": agent_transcript_path,
                 "started_at": None,
@@ -349,17 +392,9 @@ def _close_subagent(
             }
             subagents[agent_id] = record
         elif record.get("status") != "error":
-            record["status"] = status
-            record["completed_at"] = now
+            _stamp_finished(record, status, now_dt)
             if agent_transcript_path:
                 record["transcript_path"] = agent_transcript_path
-            started_dt = _parse_iso(record.get("started_at"))
-            if started_dt is not None:
-                record["duration_ms"] = int(
-                    (now_dt - started_dt).total_seconds() * 1000
-                )
-            else:
-                record["duration_ms"] = None
         elif agent_transcript_path:
             record["transcript_path"] = agent_transcript_path
         if stop_error is not None:
@@ -376,20 +411,48 @@ def complete_subagent(
     session_id: str,
     agent_id: str,
     agent_transcript_path: Optional[str],
+    agent_type: Optional[str] = None,
 ) -> None:
     """Mark a subagent as completed (SubagentStop)."""
     _close_subagent(
-        session_id, agent_id, "completed", "SubagentStop", agent_transcript_path
+        session_id,
+        agent_id,
+        "completed",
+        "SubagentStop",
+        agent_transcript_path,
+        agent_type=agent_type,
     )
 
 
 def mark_subagent_error(
-    session_id: str, agent_id: str, stop_error: Dict[str, Any]
+    session_id: str,
+    agent_id: str,
+    stop_error: Dict[str, Any],
+    agent_type: Optional[str] = None,
 ) -> None:
     """Mark a subagent as ended by an API error (StopFailure with agent_id)."""
     _close_subagent(
-        session_id, agent_id, "error", "StopFailure", stop_error=stop_error
+        session_id,
+        agent_id,
+        "error",
+        "StopFailure",
+        stop_error=stop_error,
+        agent_type=agent_type,
     )
+
+
+def _running_subagent_ids(background_tasks: Any) -> Optional[set]:
+    """Ids of running subagent tasks in a Stop payload; None when the list is absent."""
+    if not isinstance(background_tasks, list):
+        return None
+    return {
+        task["id"]
+        for task in background_tasks
+        if isinstance(task, dict)
+        and task.get("type") == "subagent"
+        and task.get("status") == "running"
+        and isinstance(task.get("id"), str)
+    }
 
 
 def _stop_error(hook: Any) -> Dict[str, Any]:
@@ -424,6 +487,8 @@ def write_state(
     terminal: Optional[Dict[str, Any]] = None,
     skip_if_current_state: Collection[str] = (),
     stop_error: Optional[Dict[str, Any]] = None,
+    keep_current_state: bool = False,
+    running_subagent_ids: Optional[Collection[str]] = None,
 ) -> None:
     """Write session state to disk under an exclusive lock.
 
@@ -432,6 +497,9 @@ def write_state(
     ``skip_if_current_state`` makes the write a no-op when the on-disk state
     is one of those states — checked inside the lock, so racing hooks can't
     interleave between a read and this write.
+    ``keep_current_state`` keeps the on-disk state unless it is missing or
+    ENDED, where ``state`` is the fallback. ``running_subagent_ids`` marks
+    every other running subagent ``interrupted`` and sets ``awaiting_background``.
     """
     now = datetime.now(timezone.utc).isoformat()
     target_path = get_state_path(session_id)
@@ -439,12 +507,22 @@ def write_state(
     def update_fn(existing: dict) -> dict:
         if existing.get("state") in skip_if_current_state:
             return existing
+        effective = state
+        kept = False
+        if keep_current_state:
+            prior = existing.get("state")
+            if prior and prior != "ENDED":
+                effective, kept = prior, True
+        # The end reason only lives while the session is ENDED.
+        kept_end_reason = None
+        if effective == "ENDED":
+            kept_end_reason = end_reason if end_reason is not None else existing.get("end_reason")
         # NB: keep `slug` writable so legacy callers don't lose it, but we
         # never SET it here — the field stays whatever it was (usually None).
         new_data = {
             "session_id": session_id,
             "slug": existing.get("slug"),
-            "state": state,
+            "state": effective,
             "cwd": hook_data.get("cwd", existing.get("cwd", "")),
             "transcript_path": hook_data.get(
                 "transcript_path", existing.get("transcript_path", "")
@@ -455,7 +533,7 @@ def write_state(
             "last_hook": hook_data.get("hook_event_name", ""),
             "updated_at": now,
             "started_at": existing.get("started_at", now),
-            "end_reason": end_reason if end_reason is not None else existing.get("end_reason"),
+            "end_reason": kept_end_reason,
             "git_root": git_root or existing.get("git_root"),
             "source": source or existing.get("source"),
             "claude_model": claude_model or existing.get("claude_model"),
@@ -467,7 +545,7 @@ def write_state(
         # Pending permission text is sticky until cleared by a non-WAITING transition.
         if pending_permission_message is not None:
             new_data["pending_permission_message"] = pending_permission_message
-        elif state == "WAITING":
+        elif effective == "WAITING":
             new_data["pending_permission_message"] = existing.get("pending_permission_message")
         else:
             # Leaving WAITING clears the pending message.
@@ -481,7 +559,7 @@ def write_state(
         # Why the last turn failed: kept through ENDED, cleared once work resumes.
         if stop_error is not None:
             new_data["stop_error"] = stop_error
-        elif state in ("LIVE", "STOPPED"):
+        elif effective in ("LIVE", "STOPPED"):
             new_data["stop_error"] = None
         else:
             new_data["stop_error"] = existing.get("stop_error")
@@ -493,7 +571,26 @@ def write_state(
 
         # Preserve subagents (parallel SubagentStart/Stop hooks may race with
         # SessionEnd; do not stomp the running list).
-        new_data["subagents"] = existing.get("subagents", {})
+        subagents = existing.get("subagents", {})
+        if running_subagent_ids is not None and isinstance(subagents, dict):
+            now_dt = datetime.now(timezone.utc)
+            for key, record in subagents.items():
+                if not isinstance(record, dict) or record.get("status") != "running":
+                    continue
+                record_id = record.get("agent_id")
+                if not isinstance(record_id, str):
+                    record_id = key
+                if record_id not in running_subagent_ids:
+                    _stamp_finished(record, "interrupted", now_dt)
+        new_data["subagents"] = subagents
+
+        # Only a Stop with a background_tasks list (or a compact keeping its state) can set this.
+        if running_subagent_ids is not None:
+            new_data["awaiting_background"] = bool(running_subagent_ids)
+        elif kept:
+            new_data["awaiting_background"] = bool(existing.get("awaiting_background"))
+        else:
+            new_data["awaiting_background"] = False
 
         return new_data
 
@@ -515,6 +612,12 @@ def _get(obj: Any, name: str, default: Any = None) -> Any:
     if isinstance(extra, dict) and name in extra:
         return extra[name]
     return default
+
+
+def _text_field(obj: Any, name: str) -> Optional[str]:
+    """A non-empty string field, else None (empty or junk values count as absent)."""
+    value = _get(obj, name)
+    return value if isinstance(value, str) and value else None
 
 
 def _handle_event(data: Dict[str, Any]) -> None:
@@ -540,15 +643,17 @@ def _handle_event(data: Dict[str, Any]) -> None:
         source = _get(hook, "source")
         model = _get(hook, "model")
         agent_type = _get(hook, "agent_type")
+        compact = source == "compact"
         write_state(
             session_id,
-            "STARTING",
+            "STOPPED" if compact else "STARTING",
             data,
             git_root=git_root,
             source=source,
             claude_model=model,
             agent_type=agent_type,
             terminal=resolve_terminal(),
+            keep_current_state=compact,
         )
 
     elif hook_name == "UserPromptSubmit":
@@ -561,7 +666,7 @@ def _handle_event(data: Dict[str, Any]) -> None:
     elif hook_name == "Notification":
         notification_type = _get(hook, "notification_type", "") or ""
         message = _get(hook, "message")
-        if notification_type == "permission_prompt":
+        if notification_type in _WAITING_NOTIFICATIONS:
             write_state(
                 session_id,
                 "WAITING",
@@ -595,14 +700,28 @@ def _handle_event(data: Dict[str, Any]) -> None:
         # A missing stop_hook_active field means no stop hook is running —
         # that's a natural stop, so the default must be False.
         if not _get(hook, "stop_hook_active", False):
-            write_state(session_id, "STOPPED", data)
+            write_state(
+                session_id,
+                "STOPPED",
+                data,
+                running_subagent_ids=_running_subagent_ids(data.get("background_tasks")),
+            )
+
+    elif hook_name == "Interrupt":
+        # The payload's `source` is who interrupted, not the session source — don't store it.
+        if not _get(hook, "agent_id"):
+            write_state(
+                session_id, "STOPPED", data, skip_if_current_state=("INTERRUPTED", "ENDED")
+            )
 
     elif hook_name == "StopFailure":
         # Fires instead of Stop when the turn ends on an API error or limit.
         stop_error = _stop_error(hook)
         agent_id = _get(hook, "agent_id")
         if agent_id:
-            mark_subagent_error(session_id, agent_id, stop_error)
+            mark_subagent_error(
+                session_id, agent_id, stop_error, _text_field(hook, "agent_type")
+            )
         else:
             write_state(session_id, "INTERRUPTED", data, stop_error=stop_error)
 
@@ -616,7 +735,9 @@ def _handle_event(data: Dict[str, Any]) -> None:
         agent_id = _get(hook, "agent_id")
         agent_transcript_path = _get(hook, "agent_transcript_path")
         if agent_id:
-            complete_subagent(session_id, agent_id, agent_transcript_path)
+            complete_subagent(
+                session_id, agent_id, agent_transcript_path, _text_field(hook, "agent_type")
+            )
 
     elif hook_name == "SessionEnd":
         reason = _get(hook, "reason")

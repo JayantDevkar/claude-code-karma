@@ -4,14 +4,16 @@ Live session reconciler — detects and resolves stuck live sessions.
 When Claude Code hands off to a new session, the parent session no longer fires
 a SessionEnd hook. This leaves the parent's live session state stuck at LIVE.
 
-This background task periodically checks for stuck sessions by looking for newer
-JSONL files in the same project directory — concrete filesystem evidence that
-the session was replaced.
+This background task periodically checks for stuck sessions. A session with a
+captured claude pid is only ended when another non-ended session on the same
+pid had its terminal captured later; legacy pid-less sessions fall back to
+looking for newer JSONL files in the same project directory.
 """
 
 import asyncio
 import json
 import logging
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
@@ -19,6 +21,9 @@ from models.live_session import LiveSessionState, list_live_session_files
 from services import live_session_store
 
 logger = logging.getLogger(__name__)
+
+_LEGACY_STATES = ("LIVE", "STOPPED", "STALE", "STARTING")
+_PID_STATES = ("LIVE", "WAITING", "STOPPED", "STALE", "STARTING", "INTERRUPTED")
 
 
 def _get_session_mtime(transcript_path: str) -> Optional[float]:
@@ -62,6 +67,31 @@ def _mark_session_ended(
     )
 
 
+def _capture_stamp(data: dict) -> Optional[datetime]:
+    """When the session's terminal was captured; ``started_at`` for files without ``captured_at``."""
+    return live_session_store._terminal_captured_at(data) or live_session_store._parse_timestamp(
+        data.get("started_at")
+    )
+
+
+def _latest_capture_by_pid(state_files: list[Path]) -> dict:
+    """Map each claude pid to the latest capture stamp among its non-ENDED state files."""
+    latest: dict = {}
+    for state_file in state_files:
+        try:
+            with open(state_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict) or data.get("state") == "ENDED":
+            continue
+        pid = live_session_store._terminal_pid(data)
+        ts = _capture_stamp(data)
+        if pid and ts is not None and (pid not in latest or ts > latest[pid]):
+            latest[pid] = ts
+    return latest
+
+
 def _reconcile_once(idle_threshold: int) -> int:
     """
     Run one reconciliation pass. Returns count of sessions reconciled.
@@ -70,6 +100,7 @@ def _reconcile_once(idle_threshold: int) -> int:
     """
     reconciled = 0
     state_files = list_live_session_files()
+    latest_by_pid = _latest_capture_by_pid(state_files)
 
     for state_file in state_files:
         try:
@@ -78,12 +109,28 @@ def _reconcile_once(idle_threshold: int) -> int:
                 state_data = json.load(f)
 
             state = state_data.get("state", "")
-            if state not in ("LIVE", "STOPPED", "STALE", "STARTING"):
+            pid = live_session_store._terminal_pid(state_data)
+            if state not in (_PID_STATES if pid else _LEGACY_STATES):
                 continue
 
             # Check idle time
             session = LiveSessionState.from_file(state_file)
             if session.idle_seconds < idle_threshold:
+                continue
+
+            # A pid is direct evidence: only a later-captured non-ended session on it ends this one
+            if pid:
+                own_ts = _capture_stamp(state_data)
+                latest = latest_by_pid.get(pid)
+                if own_ts is not None and latest is not None and latest > own_ts:
+                    logger.info(
+                        "Reconciler: ended session %s (idle %ds, superseded on pid %s)",
+                        state_data.get("slug") or state_data.get("session_id", "unknown"),
+                        int(session.idle_seconds),
+                        pid,
+                    )
+                    _mark_session_ended(state_file, state_data)
+                    reconciled += 1
                 continue
 
             # Get transcript path and derive project dir
@@ -93,7 +140,7 @@ def _reconcile_once(idle_threshold: int) -> int:
             # if stuck past threshold, end them directly before transcript checks
             if not transcript_path:
                 if state == "STARTING":
-                    slug = state_data.get("slug", state_data.get("session_id", "unknown"))
+                    slug = state_data.get("slug") or state_data.get("session_id", "unknown")
                     logger.info(
                         "Reconciler: ended stuck starting session %s (idle %ds, no transcript path)",
                         slug,
@@ -116,7 +163,7 @@ def _reconcile_once(idle_threshold: int) -> int:
                 # if stuck past threshold, end them directly
                 # (idle_seconds >= idle_threshold is guaranteed by the early-continue above)
                 if state == "STARTING":
-                    slug = state_data.get("slug", state_data.get("session_id", "unknown"))
+                    slug = state_data.get("slug") or state_data.get("session_id", "unknown")
                     logger.info(
                         "Reconciler: ended stuck starting session %s (idle %ds, no transcript)",
                         slug,
@@ -128,7 +175,7 @@ def _reconcile_once(idle_threshold: int) -> int:
 
             # Check for newer JSONL in same project directory
             if _has_newer_jsonl(project_dir, session_mtime, transcript.stem):
-                slug = state_data.get("slug", state_data.get("session_id", "unknown"))
+                slug = state_data.get("slug") or state_data.get("session_id", "unknown")
                 idle_secs = int(session.idle_seconds)
                 logger.info(
                     "Reconciler: ended session %s (idle %ds, replaced by newer JSONL)",
