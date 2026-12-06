@@ -78,6 +78,7 @@
 	import { isSubagentSession, isMainSession } from '$lib/api-types';
 	import {
 		activeTimeWasCapped,
+		formatWallClock,
 		sessionOnlyTools,
 		formatDuration,
 		formatTokens,
@@ -1010,12 +1011,6 @@
 	let analyticsToolsRecord = $derived.by<Record<string, number>>(() => {
 		return Object.fromEntries(analyticsTools.map((t) => [t.tool_name, t.count]));
 	});
-
-	// Formats the first-to-last message span, in days once it passes 24h
-	function formatWallClock(startTime: string, endTime: string): string {
-		const seconds = (new Date(endTime).getTime() - new Date(startTime).getTime()) / 1000;
-		return seconds >= 86400 ? `${(seconds / 86400).toFixed(1)} days` : formatDuration(seconds);
-	}
 
 	// Analytics stats: own work by default, plus all subagents in Total scope
 	let analyticsStats = $derived.by<StatItem[]>(() => {

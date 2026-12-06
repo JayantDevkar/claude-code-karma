@@ -61,6 +61,12 @@ export function activeTimeWasCapped(
 	return wallSeconds - activeSeconds > thresholdSeconds;
 }
 
+/** First-to-last message span, in days once it passes 24h. */
+export function formatWallClock(startTime: string, endTime: string): string {
+	const seconds = (Date.parse(endTime) - Date.parse(startTime)) / 1000;
+	return seconds >= 86400 ? `${(seconds / 86400).toFixed(1)} days` : formatDuration(seconds);
+}
+
 export function formatDurationCompact(seconds?: number | null): string {
 	if (seconds == null || seconds <= 0) return '--';
 
@@ -154,6 +160,23 @@ export function formatDateFull(timestamp: string): string {
 		second: '2-digit',
 		hour12: true
 	});
+}
+
+/** "Nov 23, 11:08 AM → 11:29 AM", or both dates when the span crosses a day; the year only when it isn't this year. */
+export function formatTimeRange(start: string, end?: string | null): string {
+	const s = new Date(start);
+	const day = (d: Date, withYear: boolean) =>
+		d.toLocaleDateString('en-US', {
+			month: 'short',
+			day: 'numeric',
+			...(withYear ? { year: 'numeric' } : {})
+		});
+	const time = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+	const from = `${day(s, s.getFullYear() !== new Date().getFullYear())}, ${time(s)}`;
+	if (!end) return from;
+	const e = new Date(end);
+	if (s.toDateString() === e.toDateString()) return `${from} → ${time(e)}`;
+	return `${from} → ${day(e, e.getFullYear() !== s.getFullYear())}, ${time(e)}`;
 }
 
 /**

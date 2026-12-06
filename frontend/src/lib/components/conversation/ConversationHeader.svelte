@@ -15,7 +15,9 @@
 		Monitor,
 		Copy,
 		Laptop,
-		Hash
+		Hash,
+		GitBranch,
+		Sparkles
 	} from 'lucide-svelte';
 	import { fade } from 'svelte/transition';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
@@ -31,8 +33,11 @@
 	} from '$lib/api-types';
 	import { isSubagentSession, isMainSession } from '$lib/api-types';
 	import {
-		formatDateFull,
+		activeTimeWasCapped,
 		formatDuration,
+		formatTimeRange,
+		formatWallClock,
+		getModelDisplayName,
 		formatTokens,
 		getProjectName,
 		getSubagentTypeDisplayName,
@@ -244,14 +249,35 @@
 	let metadata = $derived.by(() => {
 		const items: { icon: typeof Calendar; text: string; class: string }[] = [];
 
-		const startTime = isSubagentSession(entity) ? entity.start_time : entity.start_time;
+		const startTime = entity.start_time;
 		const duration = entity.duration_seconds;
+		// A running session has no end yet; its last message is not when it stopped
+		const isRunning = !!liveStatus && liveStatus.status !== 'ended';
+		const endTime = isRunning ? null : entity.end_time;
 
 		if (startTime) {
-			items.push({ icon: Calendar, text: formatDateFull(startTime), class: 'font-mono' });
+			items.push({ icon: Calendar, text: formatTimeRange(startTime, endTime), class: '' });
 		}
 		if (duration) {
-			items.push({ icon: Clock, text: formatDuration(duration), class: 'font-mono' });
+			// Duration is active time (idle gaps capped), so say so and give the wall-clock span when they differ
+			const capped =
+				!!startTime &&
+				!!entity.end_time &&
+				activeTimeWasCapped(startTime, entity.end_time, duration);
+			items.push({
+				icon: Clock,
+				text: capped
+					? `${formatDuration(duration)} active over ${formatWallClock(startTime!, entity.end_time!)}`
+					: `${formatDuration(duration)} active`,
+				class: ''
+			});
+		}
+		if (entity.git_branches?.length) {
+			items.push({ icon: GitBranch, text: entity.git_branches.join(', '), class: '' });
+		}
+		if (isMainSession(entity) && entity.models_used?.length) {
+			const models = [...new Set(entity.models_used.map(getModelDisplayName))];
+			items.push({ icon: Sparkles, text: models.join(' + '), class: '' });
 		}
 		// The title is the agent's name, so the full id is listed here for copying.
 		if (isSubagentSession(entity) && title !== entity.agent_id) {
