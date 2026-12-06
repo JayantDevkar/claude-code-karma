@@ -70,7 +70,7 @@ def _log_error(detail: str) -> None:
 def main() -> int:
     """Read PostToolUse event JSON from stdin and persist if relevant."""
     try:
-        raw = sys.stdin.read()
+        raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
         if not raw:
             return 0
         event: Dict[str, Any] = json.loads(raw)
