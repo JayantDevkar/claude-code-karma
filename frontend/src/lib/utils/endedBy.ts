@@ -44,3 +44,46 @@ export function endedByLabel(
 			return null;
 	}
 }
+
+export interface EndingBanner {
+	headline: string;
+	/** The reset time for a limit, else the first line of what the failing turn said */
+	detail: string | null;
+	tone: 'warning' | 'error';
+}
+
+// The banner under a session's title when its last turn failed; null when it ended normally.
+export function endingBanner(
+	endedBy: EndedBy | null | undefined,
+	resetsAt: string | null | undefined,
+	endedAt: string | null | undefined,
+	message: string | null | undefined,
+	now: Date
+): EndingBanner | null {
+	const when = endedAt ? ` at ${formatDate(endedAt)}` : '';
+	switch (endedBy) {
+		case 'limit': {
+			const reset = resetsAt ? new Date(resetsAt) : null;
+			const future = reset !== null && !isNaN(reset.getTime()) && reset > now;
+			return {
+				headline: `Stopped by the usage limit${when}`,
+				detail: future ? `Resets ${formatDate(resetsAt as string)}` : (message ?? null),
+				tone: 'warning'
+			};
+		}
+		case 'refusal':
+			return {
+				headline: `Ended on a refusal${when}`,
+				detail: message ?? null,
+				tone: 'error'
+			};
+		case 'api_error':
+			return {
+				headline: `Ended on an API error${when}`,
+				detail: message ?? null,
+				tone: 'error'
+			};
+		default:
+			return null;
+	}
+}

@@ -361,6 +361,9 @@ export interface CompactionSummary {
 }
 
 export interface SessionDetail extends SessionSummary {
+	/** When the turn that ended it came, and the first line of what it said (with ended_by) */
+	ended_at?: string | null;
+	ended_message?: string | null;
 	timeline?: TimelineEvent[];
 	files_accessed?: FileActivitySummary[];
 	file_activity?: FileActivity[];
@@ -874,6 +877,9 @@ export interface ConversationContext {
 export interface SubagentSessionDetail {
 	ended_by?: EndedBy | null;
 	ended_resets_at?: string | null;
+	/** When the turn that ended it came, and the first line of what it said (with ended_by) */
+	ended_at?: string | null;
+	ended_message?: string | null;
 	limit_hit_count?: number;
 	agent_id: string;
 	slug: string | null;

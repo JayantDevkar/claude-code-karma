@@ -1180,6 +1180,11 @@
 			{parentSessionSlug}
 			{liveStatus}
 			{isRefreshing}
+			onJumpTo={(at) => {
+				activeTab = 'timeline';
+				timelineView = 'conversation';
+				focusAt = at;
+			}}
 		/>
 
 		<!-- Tabs -->

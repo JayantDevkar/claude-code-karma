@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { endedByLabel } from '$lib/utils/endedBy';
+import { endedByLabel, endingBanner } from '$lib/utils/endedBy';
 
 const now = new Date('2026-01-10T11:00:00Z');
 
@@ -28,5 +28,41 @@ describe('endedByLabel', () => {
 	it('returns null when not ended by anything', () => {
 		expect(endedByLabel(null, null, now)).toBeNull();
 		expect(endedByLabel(undefined, null, now)).toBeNull();
+	});
+});
+
+describe('endingBanner', () => {
+	const now = new Date('2026-01-10T11:00:00Z');
+	const at = '2026-01-10T10:06:00Z';
+
+	it('names an API error with its message', () => {
+		const b = endingBanner(
+			'api_error',
+			null,
+			at,
+			'API Error: Connection lost mid-response.',
+			now
+		);
+		expect(b?.headline).toMatch(/^Ended on an API error at Jan 10, /);
+		expect(b?.detail).toBe('API Error: Connection lost mid-response.');
+		expect(b?.tone).toBe('error');
+	});
+
+	it('gives a limit its reset time while it is ahead, else the message', () => {
+		expect(endingBanner('limit', '2026-01-10T12:00:00Z', at, 'limit hit', now)?.detail).toMatch(
+			/^Resets Jan 10, /
+		);
+		expect(endingBanner('limit', '2026-01-10T09:00:00Z', at, 'limit hit', now)?.detail).toBe(
+			'limit hit'
+		);
+		expect(endingBanner('limit', null, null, null, now)).toEqual({
+			headline: 'Stopped by the usage limit',
+			detail: null,
+			tone: 'warning'
+		});
+	});
+
+	it('is null for a session that ended normally', () => {
+		expect(endingBanner(null, null, null, null, now)).toBeNull();
 	});
 });

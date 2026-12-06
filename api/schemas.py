@@ -266,6 +266,12 @@ class CompactionSummary(BaseModel):
 class SessionDetail(SessionSummary):
     """Detailed session info including subagents and tools."""
 
+    ended_at: Optional[datetime] = Field(
+        None, description="When the turn that ended it came (with ended_by)"
+    )
+    ended_message: Optional[str] = Field(
+        None, description="First line of what that turn said, e.g. the API error"
+    )
     initial_prompt_images: List[Dict[str, str]] = Field(
         default_factory=list,
         description="Image attachments from the first user message",
@@ -667,6 +673,12 @@ class SubagentSessionDetail(BaseModel):
         None, description="Why the subagent stopped on an unhealed API error turn"
     )
     ended_resets_at: Optional[datetime] = Field(None, description="When the usage limit resets")
+    ended_at: Optional[datetime] = Field(
+        None, description="When the turn that ended it came (with ended_by)"
+    )
+    ended_message: Optional[str] = Field(
+        None, description="First line of what that turn said, e.g. the API error"
+    )
     limit_hit_count: int = Field(0, description="Usage-limit turns seen in the subagent")
 
 

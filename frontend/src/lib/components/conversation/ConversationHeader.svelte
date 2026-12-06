@@ -17,13 +17,17 @@
 		Laptop,
 		Hash,
 		GitBranch,
-		Sparkles
+		Sparkles,
+		Hourglass,
+		Ban,
+		CloudOff
 	} from 'lucide-svelte';
 	import { fade } from 'svelte/transition';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import TerminalFocusButton from '$lib/components/TerminalFocusButton.svelte';
 	import ResumeSessionButton from '$lib/components/ResumeSessionButton.svelte';
-	import EndedByBadge from '$lib/components/EndedByBadge.svelte';
+	import { endingBanner } from '$lib/utils/endedBy';
+	import { getNow } from '$lib/stores/clock.svelte';
 	import RemoteControlToggle from '$lib/components/RemoteControlToggle.svelte';
 	import type {
 		ConversationEntity,
@@ -62,6 +66,8 @@
 		parentSessionSlug?: string;
 		liveStatus?: LiveSessionSummary | null;
 		isRefreshing?: boolean;
+		/** Opens the conversation at this time: the banner's "Show where" */
+		onJumpTo?: (at: string) => void;
 	}
 
 	let {
@@ -71,8 +77,19 @@
 		projectPath,
 		parentSessionSlug,
 		liveStatus,
-		isRefreshing = false
+		isRefreshing = false,
+		onJumpTo
 	}: Props = $props();
+
+	let ending = $derived(
+		endingBanner(
+			entity.ended_by,
+			entity.ended_resets_at,
+			entity.ended_at,
+			entity.ended_message,
+			getNow()
+		)
+	);
 
 	// Debounced refresh indicator - ensures minimum visibility duration
 	const MIN_DISPLAY_MS = 600;
@@ -347,13 +364,47 @@
 	);
 </script>
 
+<!-- A failed ending gets the banner below the title; a resumed limit stays a quiet note here -->
 {#snippet endedBy()}
-	{#if entity.ended_by}
-		<EndedByBadge endedBy={entity.ended_by} resetsAt={entity.ended_resets_at} size="md" />
-	{:else if (entity.limit_hit_count ?? 0) > 0}
+	{#if !entity.ended_by && (entity.limit_hit_count ?? 0) > 0}
 		<span class="text-xs text-[var(--text-muted)]">
 			hit limit {entity.limit_hit_count}×, resumed
 		</span>
+	{/if}
+{/snippet}
+
+{#snippet endingNotice()}
+	{#if ending}
+		<div
+			role="status"
+			class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-4 py-2.5 text-sm {ending.tone ===
+			'warning'
+				? 'border-[var(--warning)]/40 bg-[var(--warning-subtle)] text-[var(--warning)]'
+				: 'border-[var(--error)]/40 bg-[var(--error-subtle)] text-[var(--error)]'}"
+		>
+			{#if entity.ended_by === 'limit'}
+				<Hourglass size={16} strokeWidth={2} class="shrink-0" aria-hidden="true" />
+			{:else if entity.ended_by === 'refusal'}
+				<Ban size={16} strokeWidth={2} class="shrink-0" aria-hidden="true" />
+			{:else}
+				<CloudOff size={16} strokeWidth={2} class="shrink-0" aria-hidden="true" />
+			{/if}
+			<span class="font-semibold">{ending.headline}</span>
+			{#if ending.detail}
+				<span class="min-w-0 text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+					>{ending.detail}</span
+				>
+			{/if}
+			{#if entity.ended_at && onJumpTo}
+				<button
+					type="button"
+					class="ml-auto font-medium whitespace-nowrap hover:underline"
+					onclick={() => onJumpTo?.(entity.ended_at!)}
+				>
+					Show where →
+				</button>
+			{/if}
+		</div>
 	{/if}
 {/snippet}
 
@@ -447,6 +498,8 @@
 					</div>
 				{/snippet}
 			</PageHeader>
+
+			{@render endingNotice()}
 
 			<!-- Navigation Links -->
 			<div class="flex items-center gap-2">
@@ -626,5 +679,6 @@
 				</div>
 			{/snippet}
 		</PageHeader>
+		{@render endingNotice()}
 	</div>
 {/if}
