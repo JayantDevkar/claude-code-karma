@@ -17,6 +17,8 @@ import {
 	getProjectNameFromEncoded,
 	getProjectName,
 	getSessionDisplayName,
+	cleanSessionTitle,
+	promptTitle,
 	sessionHasTitle,
 	getModelColor,
 	cleanSkillName,
@@ -642,6 +644,48 @@ describe('getProjectName', () => {
 // ============================================================
 // getSessionDisplayName
 // ============================================================
+describe('cleanSessionTitle', () => {
+	it('drops a label, bold markers, heading marks and wrapping quotes', () => {
+		expect(cleanSessionTitle('Session title: **Fix the export job**')).toBe(
+			'Fix the export job'
+		);
+		expect(cleanSessionTitle('Title: "Billing export"')).toBe('Billing export');
+		expect(cleanSessionTitle('## Review the queue')).toBe('Review the queue');
+		expect(cleanSessionTitle('  Keep   this  ')).toBe('Keep this');
+	});
+
+	it('keeps an apostrophe and text that merely mentions a title', () => {
+		expect(cleanSessionTitle("Sam's export")).toBe("Sam's export");
+		expect(cleanSessionTitle('Rename the session title field')).toBe(
+			'Rename the session title field'
+		);
+	});
+
+	it('is empty for nothing', () => {
+		expect(cleanSessionTitle(undefined)).toBe('');
+		expect(cleanSessionTitle('**')).toBe('');
+	});
+});
+
+describe('promptTitle', () => {
+	it('takes the first non-empty line', () => {
+		expect(promptTitle('\n  fix the export\nthen test it')).toBe('fix the export');
+	});
+
+	it('cuts a long line at a word', () => {
+		const long =
+			'our live status logic for a session might have a flaw with auto compact and interrupts';
+		expect(promptTitle(long)).toBe(
+			'our live status logic for a session might have a flaw with auto compact and…'
+		);
+	});
+
+	it('has nothing for no prompt', () => {
+		expect(promptTitle('No prompt')).toBe('');
+		expect(promptTitle(undefined)).toBe('');
+	});
+});
+
 describe('getSessionDisplayName', () => {
 	it('returns first title when titles array has items', () => {
 		expect(getSessionDisplayName(['My Title', 'Other'], 'my-slug', 'uuid-123')).toBe('My Title');
@@ -665,6 +709,32 @@ describe('getSessionDisplayName', () => {
 
 	it('prefers titles over chainTitle', () => {
 		expect(getSessionDisplayName(['Real Title'], 'slug', 'uuid', 'Chain')).toBe('Real Title');
+	});
+
+	it('cleans a generated title', () => {
+		expect(getSessionDisplayName(['Session title: **Export**'], 'slug', 'uuid')).toBe('Export');
+	});
+
+	it('falls back to the prompt before the slug when given one', () => {
+		expect(
+			getSessionDisplayName(
+				[],
+				'calm-blue-fox',
+				'uuid-1234',
+				undefined,
+				'fix the export\nmore'
+			)
+		).toBe('fix the export');
+	});
+
+	it('drops the own-id tail from a slug', () => {
+		expect(
+			getSessionDisplayName(
+				[],
+				'calm-blue-fox-of-0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
+				'0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
+			)
+		).toBe('calm-blue-fox');
 	});
 });
 

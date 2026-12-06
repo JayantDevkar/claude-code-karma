@@ -12,6 +12,7 @@ import type {
 	SessionWithContext
 } from './api-types';
 import { marked } from 'marked';
+import { displaySlug } from '$lib/utils/sessionIdentifier';
 import DOMPurify from 'isomorphic-dompurify';
 
 // ============================================
@@ -444,23 +445,61 @@ export function decodeProjectPath(encodedName: string): string {
 // Session Display Helpers (shared across all session card components)
 // ============================================================================
 
+const QUOTE_PAIRS: Record<string, string> = { '"': '"', "'": "'", '`': '`', '“': '”', '‘': '’' };
+
 /**
- * Get session display name with consistent hierarchy: title → slug → uuid prefix.
+ * A title as people read it. Generated titles sometimes arrive as `Session title: **Fix the export**`:
+ * the label, heading marks, bold markers and wrapping quotes go.
+ */
+export function cleanSessionTitle(title?: string | null): string {
+	let t = (title ?? '').replace(/\s+/g, ' ').trim();
+	t = t.replace(/^(?:session\s+)?title\s*:\s*/i, '').replace(/^#+\s+/, '');
+	t = t.replace(/\*\*|__/g, '').trim();
+	const close = QUOTE_PAIRS[t[0]];
+	if (close && t.length > 2 && t.endsWith(close)) t = t.slice(1, -1).trim();
+	return t;
+}
+
+/** The first line of a prompt, cut at a word near 80 characters: a title for a session that has none */
+export function promptTitle(prompt?: string | null, max = 80): string {
+	const line =
+		(prompt ?? '')
+			.split('\n')
+			.map((l) => l.trim())
+			.find(Boolean) ?? '';
+	if (!line || line === 'No prompt') return '';
+	if (line.length <= max) return line;
+	const cut = line.slice(0, max - 1);
+	const atWord = cut.replace(/\s+\S*$/, '');
+	return `${atWord.length > max / 2 ? atWord : cut}…`;
+}
+
+/**
+ * Get session display name: title → chain title → the prompt's first line (when given) → slug → uuid prefix.
+ * Card lists leave the prompt out because they already show it beneath the name.
  */
 export function getSessionDisplayName(
 	sessionTitles?: string[],
 	slug?: string,
 	uuid?: string,
-	chainTitle?: string
+	chainTitle?: string,
+	initialPrompt?: string
 ): string {
-	return sessionTitles?.[0] || chainTitle || slug || uuid?.slice(0, 8) || 'Session';
+	return (
+		cleanSessionTitle(sessionTitles?.[0]) ||
+		cleanSessionTitle(chainTitle) ||
+		promptTitle(initialPrompt) ||
+		(slug ? displaySlug(slug) : '') ||
+		uuid?.slice(0, 8) ||
+		'Session'
+	);
 }
 
 /**
  * Check if a session has a real title (not slug/uuid fallback).
  */
 export function sessionHasTitle(sessionTitles?: string[], chainTitle?: string): boolean {
-	return !!sessionTitles?.[0] || !!chainTitle;
+	return !!cleanSessionTitle(sessionTitles?.[0]) || !!cleanSessionTitle(chainTitle);
 }
 
 /**

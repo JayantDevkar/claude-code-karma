@@ -43,9 +43,9 @@
 		getSubagentTypeDisplayName,
 		getEffectiveSubagentType,
 		getSessionDisplayName,
-		sessionHasTitle,
 		copyToClipboard
 	} from '$lib/utils';
+	import { displaySlug } from '$lib/utils/sessionIdentifier';
 	import {
 		getAgentColorVars,
 		getAgentFullName,
@@ -175,7 +175,7 @@
 	});
 
 	// Derive values based on entity type
-	// Title: prioritize session_titles[0] → slug → uuid
+	// Title: the session's title, else its prompt's first line, else its slug or id
 	// For subagents, clean the agent ID for display (removes system prefixes)
 	let title = $derived.by(() => {
 		if (isSubagentSession(entity)) {
@@ -183,20 +183,16 @@
 		}
 		return getSessionDisplayName(
 			entity.session_titles,
-			entity.slug,
+			entity.slug ?? undefined,
 			entity.uuid,
-			entity.chain_title
+			entity.chain_title,
+			entity.initial_prompt
 		);
 	});
 
 	// An unnamed agent is titled by its type, so the type badge and subtitle would only repeat it.
 	let titleIsType = $derived(
 		isSubagentSession(entity) && getAgentLabel(entity).secondary !== null
-	);
-
-	// Check if we have a session title (to show slug as badge)
-	let hasSessionTitle = $derived(
-		!isSubagentSession(entity) && sessionHasTitle(entity.session_titles, entity.chain_title)
 	);
 
 	// Effective subagent type - use API value or infer from agent_id for system agents
@@ -211,7 +207,8 @@
 			if (entity.description) return entity.description;
 			return titleIsType ? '' : getSubagentTypeDisplayName(effectiveSubagentType);
 		}
-		return `#${entity.uuid?.slice(0, 8)}`;
+		// The id is in the breadcrumb and the copy button already
+		return '';
 	});
 
 	// Team and model tags, worded like the subagent card and the timeline spawn card.
@@ -243,7 +240,15 @@
 			];
 		}
 
-		return [...base, { label: entity.slug || entity.uuid?.slice(0, 8) || 'Session' }];
+		return [
+			...base,
+			{
+				label:
+					(entity.slug && displaySlug(entity.slug)) ||
+					entity.uuid?.slice(0, 8) ||
+					'Session'
+			}
+		];
 	});
 
 	let metadata = $derived.by(() => {
@@ -485,17 +490,6 @@
 						>
 							<RefreshCw size={14} strokeWidth={2.5} class="animate-spin" />
 						</span>
-					{/if}
-					<!-- Slug Badge (show slug when title is displayed as header) -->
-					{#if hasSessionTitle && entity.slug}
-						<div
-							class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg-muted)] border border-[var(--border)]"
-							title="Session slug: {entity.slug}"
-						>
-							<span class="text-xs font-mono text-[var(--text-muted)]">
-								{entity.slug}
-							</span>
-						</div>
 					{/if}
 					{@render endedBy()}
 					<!-- Compaction Badge (if session was compacted) -->
