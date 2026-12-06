@@ -2,23 +2,17 @@
 	import { browser } from '$app/environment';
 	import { Collapsible } from 'bits-ui';
 	import {
-		MessageSquare,
-		Clock,
 		Wrench,
 		Activity,
 		Sparkles,
-		GitBranch,
 		Folder,
 		ChevronDown,
 		ChevronUp,
 		ExternalLink,
 		Zap,
-		Tag,
-		Monitor
+		Tag
 	} from 'lucide-svelte';
-	import StatsCard from '$lib/components/StatsCard.svelte';
 	import ExpandablePrompt from '$lib/components/ExpandablePrompt.svelte';
-	import ModelBadge from '$lib/components/ModelBadge.svelte';
 	import SessionChainView from '$lib/components/SessionChainView.svelte';
 	import type {
 		ConversationEntity,
@@ -29,7 +23,13 @@
 	} from '$lib/api-types';
 	import { isSubagentSession, isMainSession } from '$lib/api-types';
 	import { projectHrefFromSession } from '$lib/utils/project-url';
-	import { formatDuration, formatTokens } from '$lib/utils';
+	import {
+		activeTimeWasCapped,
+		formatCost,
+		formatDuration,
+		formatTokens,
+		formatWallClock
+	} from '$lib/utils';
 	import { API_BASE } from '$lib/config';
 
 	interface Props {
@@ -41,6 +41,10 @@
 		continuationSession?: ContinuationSessionInfo | null;
 		continuationLoading?: boolean;
 		continuationError?: string | null;
+		tasksDone?: number;
+		tasksTotal?: number;
+		/** Opens a tab from a summary cell. */
+		onNavigate?: (tab: string) => void;
 	}
 
 	let {
@@ -50,8 +54,77 @@
 		projectEncoded,
 		continuationSession = null,
 		continuationLoading = false,
-		continuationError = null
+		continuationError = null,
+		tasksDone = 0,
+		tasksTotal = 0,
+		onNavigate
 	}: Props = $props();
+
+	interface SummaryCell {
+		label: string;
+		value: string;
+		sub?: string;
+		tab?: string;
+		title?: string;
+	}
+
+	// The answers people open a session for, in one row; each cell opens the tab with the detail
+	let summaryCells = $derived.by<SummaryCell[]>(() => {
+		const main = isMainSession(entity);
+		const subCost = main ? entity.subagent_cost || 0 : 0;
+		const cells: SummaryCell[] = [
+			{
+				label: 'Est. cost',
+				value: formatCost((entity.total_cost || 0) + subCost),
+				sub: subCost > 0 ? `incl. ${formatCost(subCost)} subagents` : 'API pricing',
+				tab: 'analytics',
+				title: 'At pay-as-you-go API prices, not your subscription'
+			}
+		];
+		const capped =
+			!!entity.start_time &&
+			!!entity.end_time &&
+			activeTimeWasCapped(entity.start_time, entity.end_time, entity.duration_seconds);
+		cells.push({
+			label: 'Active time',
+			value: formatDuration(entity.duration_seconds),
+			sub: capped
+				? `over ${formatWallClock(entity.start_time!, entity.end_time!)}`
+				: undefined,
+			title: 'Time between messages, with long idle gaps left out'
+		});
+		cells.push({
+			label: 'Messages',
+			value: entity.message_count.toLocaleString(),
+			tab: 'timeline'
+		});
+		if (main && entity.subagent_count) {
+			cells.push({
+				label: 'Subagents',
+				value: String(entity.subagent_count),
+				sub: subCost > 0 ? formatCost(subCost) : undefined,
+				tab: 'agents'
+			});
+		}
+		if (!main) {
+			cells.push({ label: 'Tool calls', value: String(totalToolCalls), tab: 'analytics' });
+		}
+		if (tasksTotal > 0) {
+			cells.push({
+				label: 'Tasks',
+				value: `${tasksDone}/${tasksTotal}`,
+				sub: tasksDone === tasksTotal ? 'all done' : `${tasksTotal - tasksDone} open`,
+				tab: 'tasks'
+			});
+		}
+		return cells;
+	});
+
+	const summaryCols: Record<number, string> = {
+		3: 'grid-cols-3',
+		4: 'grid-cols-2 sm:grid-cols-4',
+		5: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'
+	};
 
 	// Session context (summaries) expansion state
 	let isContextExpanded = $state(false);
@@ -84,7 +157,44 @@
 	});
 </script>
 
+{#snippet summaryCell(cell: SummaryCell)}
+	<div class="text-[11px] uppercase tracking-wide text-[var(--text-muted)]">{cell.label}</div>
+	<div class="mt-1 text-xl font-semibold tabular-nums text-[var(--text-primary)]">
+		{cell.value}
+	</div>
+	{#if cell.sub}
+		<div class="mt-0.5 truncate text-xs text-[var(--text-muted)]">{cell.sub}</div>
+	{/if}
+{/snippet}
+
 <div class="space-y-6 animate-fade-in">
+	<!-- Summary strip -->
+	<div class="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg-base)]">
+		<div
+			class="-mr-px -mb-px grid {summaryCols[summaryCells.length] ??
+				'grid-cols-2 sm:grid-cols-3'}"
+		>
+			{#each summaryCells as cell (cell.label)}
+				{#if cell.tab && onNavigate}
+					<button
+						type="button"
+						onclick={() => onNavigate?.(cell.tab!)}
+						title={cell.title ?? `Open ${cell.label.toLowerCase()}`}
+						class="flex min-w-0 flex-col items-stretch justify-start border-r border-b border-[var(--border)] px-4 py-3 text-left transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
+					>
+						{@render summaryCell(cell)}
+					</button>
+				{:else}
+					<div
+						class="min-w-0 border-r border-b border-[var(--border)] px-4 py-3"
+						title={cell.title}
+					>
+						{@render summaryCell(cell)}
+					</div>
+				{/if}
+			{/each}
+		</div>
+	</div>
 	<!-- Initial Prompt -->
 	{#if entity.initial_prompt}
 		<ExpandablePrompt
@@ -343,77 +453,6 @@
 	{#if sessionChain && sessionChain.total_sessions > 1}
 		<SessionChainView chain={sessionChain} {projectEncoded} />
 	{/if}
-
-	<!-- Info Cards Grid -->
-	<div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-		<!-- Messages Card -->
-		<StatsCard
-			title="Messages"
-			value={entity.message_count}
-			icon={MessageSquare}
-			color="blue"
-		/>
-
-		<!-- Duration Card -->
-		<StatsCard
-			title="Duration"
-			value={formatDuration(entity.duration_seconds)}
-			icon={Clock}
-			color="orange"
-		/>
-
-		<!-- Session: Model Card / Agent: Tool Calls Card -->
-		{#if isMainSession(entity)}
-			<div
-				class="p-4 bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg hover-lift"
-			>
-				<div class="text-[11px] uppercase tracking-wide text-[var(--text-muted)] mb-2">
-					Model
-				</div>
-				<div class="flex items-center gap-2 flex-wrap">
-					{#if entity.models_used?.length}
-						{#each entity.models_used as model}
-							<ModelBadge modelName={model} />
-						{/each}
-					{:else}
-						<span class="text-sm text-[var(--text-muted)]">-</span>
-					{/if}
-					{#if entity.session_source === 'desktop'}
-						<div
-							class="flex items-center gap-1 px-2 py-0.5 rounded-full border bg-[var(--bg-muted)] text-[var(--text-secondary)] border-[var(--border)] text-xs"
-							title="Claude Desktop session"
-						>
-							<Monitor size={12} strokeWidth={2} />
-							<span class="font-medium">Desktop</span>
-						</div>
-					{/if}
-				</div>
-			</div>
-		{:else}
-			<StatsCard title="Tool Calls" value={totalToolCalls} icon={Wrench} color="green" />
-		{/if}
-
-		<!-- Git Branch Card -->
-		<div class="p-4 bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg hover-lift">
-			<div class="text-[11px] uppercase tracking-wide text-[var(--text-muted)] mb-2">
-				Git Branch
-			</div>
-			<div class="flex items-center gap-2 flex-wrap">
-				{#if entity.git_branches?.length}
-					{#each entity.git_branches as branch}
-						<span
-							class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md border bg-[var(--nav-purple-subtle)] text-[var(--nav-purple)] border-[var(--nav-purple)]/40"
-						>
-							<GitBranch size={14} />
-							{branch}
-						</span>
-					{/each}
-				{:else}
-					<span class="text-sm text-[var(--text-muted)]">-</span>
-				{/if}
-			</div>
-		</div>
-	</div>
 
 	<!-- Working Directories -->
 	{#if entity.working_directories?.length}

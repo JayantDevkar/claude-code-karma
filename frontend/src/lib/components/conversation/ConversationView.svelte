@@ -1301,6 +1301,9 @@
 						{continuationSession}
 						{continuationLoading}
 						{continuationError}
+						tasksDone={tasksArray.filter((t) => t.status === 'completed').length}
+						tasksTotal={tasksArray.length}
+						onNavigate={(tab) => (activeTab = tab)}
 					/>
 				</Tabs.Content>
 
