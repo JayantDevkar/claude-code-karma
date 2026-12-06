@@ -131,6 +131,8 @@ body {
 	background-color: var(--bg-muted);
 	color: var(--text-primary);
 	border: 1px solid var(--border-subtle);
+	/* A long path or id in a sentence breaks instead of widening the page on a phone */
+	overflow-wrap: anywhere;
 }
 
 .markdown-preview pre {
