@@ -25,6 +25,7 @@
 	import { projectHrefFromSession } from '$lib/utils/project-url';
 	import { activeTimeWasCapped, formatCost, formatDuration, formatWallClock } from '$lib/utils';
 	import { compactionOverview } from '$lib/utils/compaction';
+	import { toolRows, toolSources, BUILT_IN, type ToolRow } from '$lib/utils/tool-groups';
 	import { API_BASE } from '$lib/config';
 
 	interface Props {
@@ -132,6 +133,8 @@
 	// Session context (summaries) expansion state
 	let isContextExpanded = $state(false);
 	const MAX_CONTEXT_PREVIEW = 3;
+	const TOP_TOOLS = 8;
+	let showAllTools = $state(false);
 
 	// Session chain state
 	let sessionChain = $state<SessionChain | null>(null);
@@ -159,6 +162,35 @@
 			});
 	});
 </script>
+
+{#snippet toolBars(tools: ToolRow[], most: number, withSource: boolean)}
+	<ul class="mt-3 space-y-1.5">
+		{#each tools as row (row.name)}
+			<li
+				class="grid grid-cols-[minmax(0,13rem)_minmax(3rem,1fr)_2.5rem] items-center gap-3 text-xs"
+				title={row.name}
+			>
+				<span class="truncate">
+					<span class="font-medium text-[var(--text-primary)]">{row.label}</span>
+					{#if withSource && row.source !== BUILT_IN}
+						<span class="text-[var(--text-muted)]">{row.source}</span>
+					{/if}
+				</span>
+				<span
+					class="h-1.5 overflow-hidden rounded-full bg-[var(--bg-muted)]"
+					aria-hidden="true"
+				>
+					<span
+						class="block h-full rounded-full bg-[var(--accent)]/60"
+						style="width: {Math.max(2, (row.count / most) * 100)}%"
+					></span>
+				</span>
+				<span class="text-right tabular-nums text-[var(--text-secondary)]">{row.count}</span
+				>
+			</li>
+		{/each}
+	</ul>
+{/snippet}
 
 {#snippet summaryCell(cell: SummaryCell)}
 	<div class="text-[11px] uppercase tracking-wide text-[var(--text-muted)]">{cell.label}</div>
@@ -424,39 +456,61 @@
 		</div>
 	{/if}
 
-	<!-- Tools Summary -->
+	<!-- Tools: the most used as bars, the rest one click away, grouped by where they come from -->
 	{#if toolsArray.length > 0}
+		{@const rows = toolRows(toolsArray)}
+		{@const sources = toolSources(rows)}
+		{@const most = rows[0]?.count || 1}
 		<div class="rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-4">
-			<div class="flex items-center gap-2 mb-3">
-				<Wrench size={15} strokeWidth={2} class="shrink-0 text-[var(--text-muted)]" />
-				<h3 class="text-sm font-medium text-[var(--text-primary)]">
-					Tools Used
-					<span class="ml-1.5 text-xs font-normal text-[var(--text-muted)]">
-						({totalToolCalls} calls{subagentToolCalls > 0
-							? `, ${subagentToolCalls} by subagents`
-							: ''})
-					</span>
-				</h3>
+			<div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+				<Wrench
+					size={15}
+					strokeWidth={2}
+					class="shrink-0 self-center text-[var(--text-muted)]"
+				/>
+				<h3 class="text-sm font-medium text-[var(--text-primary)]">Tools Used</h3>
+				<span class="text-xs text-[var(--text-muted)]">
+					{totalToolCalls} calls{subagentToolCalls > 0
+						? `, ${subagentToolCalls} by subagents`
+						: ''}
+				</span>
 			</div>
-			<div class="flex flex-wrap gap-2">
-				{#each toolsArray.toSorted((a, b) => b.count - a.count) as tool}
-					<span
-						class="
-							inline-flex items-center gap-1.5
-							px-2.5 py-1.5 text-xs font-medium
-							rounded-md border
-							bg-[var(--bg-muted)] border-[var(--border)]
-							hover:border-[var(--border-hover)]
-							transition-colors
-						"
-					>
-						<span class="text-[var(--text-primary)]">{tool.tool_name}</span>
-						<span class="text-[var(--text-muted)] font-semibold tabular-nums"
-							>×{tool.count}</span
+			{#if sources.length > 1}
+				<p class="mt-1 text-xs text-[var(--text-muted)]">
+					{#each sources as group, i (group.source)}
+						{#if i > 0}{' · '}{/if}
+						<span class="whitespace-nowrap"
+							><span class="text-[var(--text-secondary)]">{group.source}</span>
+							{group.tools.length}
+							{group.tools.length === 1 ? 'tool' : 'tools'}, {group.calls}
+							{group.calls === 1 ? 'call' : 'calls'}</span
 						>
-					</span>
+					{/each}
+				</p>
+			{/if}
+			{#if showAllTools}
+				{#each sources as group (group.source)}
+					<h4 class="mt-4 text-xs font-medium text-[var(--text-secondary)]">
+						{group.source}
+						<span class="font-normal text-[var(--text-muted)]"
+							>· {group.calls} calls</span
+						>
+					</h4>
+					{@render toolBars(group.tools, most, false)}
 				{/each}
-			</div>
+			{:else}
+				{@render toolBars(rows.slice(0, TOP_TOOLS), most, sources.length > 1)}
+			{/if}
+			{#if rows.length > TOP_TOOLS}
+				<button
+					type="button"
+					class="mt-3 text-xs font-medium text-[var(--accent)] hover:underline"
+					onclick={() => (showAllTools = !showAllTools)}
+					aria-expanded={showAllTools}
+				>
+					{showAllTools ? `Show the top ${TOP_TOOLS}` : `Show all ${rows.length} tools`}
+				</button>
+			{/if}
 		</div>
 	{/if}
 </div>
