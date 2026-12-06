@@ -213,19 +213,9 @@
 
 	<!-- Continuation Session Indicator (sessions only) -->
 	{#if isMainSession(entity) && entity.is_continuation_marker}
-		<div
-			class="
-				p-4 pl-5
-				bg-[var(--nav-gray-subtle)]
-				border border-[var(--nav-gray)]/30
-				border-l-[3px] border-l-[var(--nav-gray)]
-				rounded-lg
-			"
-		>
+		<div class="rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-4">
 			<div class="flex items-center gap-3">
-				<div class="p-2 rounded-lg bg-[var(--nav-gray)]/10">
-					<Activity size={20} strokeWidth={2} class="text-[var(--nav-gray)]" />
-				</div>
+				<Activity size={16} strokeWidth={2} class="shrink-0 text-[var(--text-muted)]" />
 				<div>
 					<h3 class="text-sm font-medium text-[var(--text-primary)]">
 						Session Continuation Marker
@@ -290,19 +280,9 @@
 		{@const displayedSummaries = isContextExpanded
 			? entity.project_context_summaries
 			: entity.project_context_summaries.slice(0, MAX_CONTEXT_PREVIEW)}
-		<div
-			class="
-				p-4 pl-5
-				bg-[var(--bg-subtle)]
-				border border-[var(--border)]
-				border-l-[3px] border-l-[var(--accent)]
-				rounded-lg
-			"
-		>
+		<div class="rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-4">
 			<div class="flex items-center gap-2 mb-2">
-				<div class="p-1.5 rounded-md bg-[var(--accent)]/10">
-					<Sparkles size={14} strokeWidth={2} class="text-[var(--accent)]" />
-				</div>
+				<Sparkles size={15} strokeWidth={2} class="shrink-0 text-[var(--text-muted)]" />
 				<h3 class="text-sm font-medium text-[var(--text-primary)]">Project Context</h3>
 				<span class="text-xs text-[var(--text-muted)]"> (from previous sessions) </span>
 				{#if needsExpansion}
@@ -354,19 +334,9 @@
 
 	<!-- Additional Session Titles (only show if there are multiple titles beyond the header) -->
 	{#if isMainSession(entity) && entity.session_titles && entity.session_titles.length > 1}
-		<div
-			class="
-				p-4 pl-5
-				bg-[var(--nav-teal-subtle)]
-				border border-[var(--nav-teal)]/30
-				border-l-[3px] border-l-[var(--nav-teal)]
-				rounded-lg
-			"
-		>
+		<div class="rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-4">
 			<div class="flex items-center gap-2 mb-2">
-				<div class="p-1.5 rounded-md bg-[var(--nav-teal)]/10">
-					<Tag size={14} strokeWidth={2} class="text-[var(--nav-teal)]" />
-				</div>
+				<Tag size={15} strokeWidth={2} class="shrink-0 text-[var(--text-muted)]" />
 				<h3 class="text-sm font-medium text-[var(--text-primary)]">
 					Additional Titles ({entity.session_titles.length - 1})
 				</h3>
@@ -385,19 +355,10 @@
 	{#if isMainSession(entity) && entity.was_compacted}
 		{@const compactionEvents = entity.compaction_summaries || []}
 		{@const hasEvents = compactionEvents.length > 0}
-		<div
-			class="
-				p-4 pl-5
-				bg-[var(--nav-orange-subtle)]
-				border border-[var(--nav-orange)]/30
-				border-l-[3px] border-l-[var(--nav-orange)]
-				rounded-lg
-			"
-		>
+		<div class="rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-4">
 			<div class="flex items-center gap-2 mb-2">
-				<div class="p-1.5 rounded-md bg-[var(--nav-orange)]/10">
-					<Zap size={14} strokeWidth={2} class="text-[var(--nav-orange)]" />
-				</div>
+				<!-- Compaction is a state, so its marker keeps the compaction colour -->
+				<Zap size={15} strokeWidth={2} class="shrink-0 text-[var(--nav-orange)]" />
 				<h3 class="text-sm font-medium text-[var(--text-primary)]">Context Compacted</h3>
 				<span class="text-xs text-[var(--text-muted)]">
 					({entity.compaction_summary_count || 1} time{(entity.compaction_summary_count ||
@@ -412,12 +373,12 @@
 					{#each compactionEvents as event, i}
 						<div
 							class="flex flex-col gap-1.5 {i > 0
-								? 'border-t border-[var(--nav-orange)]/20 pt-3'
+								? 'border-t border-[var(--border)] pt-3'
 								: ''}"
 						>
 							<!-- Compaction metadata -->
 							<div class="flex items-center gap-3 text-xs">
-								<span class="text-[var(--nav-orange)]/60 shrink-0">#{i + 1}</span>
+								<span class="text-[var(--text-muted)] shrink-0">#{i + 1}</span>
 								{#if typeof event === 'object' && event.trigger}
 									<span
 										class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--nav-orange)]/10 text-[var(--nav-orange)]"
@@ -464,20 +425,9 @@
 
 	<!-- Working Directories -->
 	{#if entity.working_directories?.length}
-		<div
-			class="
-				p-4 pl-5
-				bg-[var(--bg-subtle)]
-				border border-[var(--border)]
-				border-l-[3px] border-l-[var(--nav-teal)]
-				rounded-lg
-				w-full
-			"
-		>
+		<div class="w-full rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-4">
 			<div class="flex items-center gap-2 mb-3">
-				<div class="p-1.5 rounded-md bg-[var(--nav-teal-subtle)]">
-					<Folder size={14} strokeWidth={2} class="text-[var(--nav-teal)]" />
-				</div>
+				<Folder size={15} strokeWidth={2} class="shrink-0 text-[var(--text-muted)]" />
 				<h3 class="text-sm font-medium text-[var(--text-primary)]">Working Directories</h3>
 			</div>
 			<div class="space-y-1.5">
@@ -491,7 +441,7 @@
 							group
 						"
 					>
-						<span class="text-[var(--nav-teal)]/60 text-xs">></span>
+						<span class="text-[var(--text-faint)] text-xs">></span>
 						<p
 							class="font-mono text-xs text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors break-all"
 							title={dir}
@@ -506,19 +456,9 @@
 
 	<!-- Tools Summary -->
 	{#if toolsArray.length > 0}
-		<div
-			class="
-				p-4 pl-5
-				bg-[var(--bg-subtle)]
-				border border-[var(--border)]
-				border-l-[3px] border-l-[var(--nav-green)]
-				rounded-lg
-			"
-		>
+		<div class="rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-4">
 			<div class="flex items-center gap-2 mb-3">
-				<div class="p-1.5 rounded-md bg-[var(--nav-green-subtle)]">
-					<Wrench size={14} strokeWidth={2} class="text-[var(--nav-green)]" />
-				</div>
+				<Wrench size={15} strokeWidth={2} class="shrink-0 text-[var(--text-muted)]" />
 				<h3 class="text-sm font-medium text-[var(--text-primary)]">
 					Tools Used
 					<span class="ml-1.5 text-xs font-normal text-[var(--text-muted)]">
@@ -536,12 +476,14 @@
 							px-2.5 py-1.5 text-xs font-medium
 							rounded-md border
 							bg-[var(--bg-muted)] border-[var(--border)]
-							hover:border-[var(--nav-green)]/40 hover:bg-[var(--nav-green-subtle)]
+							hover:border-[var(--border-hover)]
 							transition-colors
 						"
 					>
 						<span class="text-[var(--text-primary)]">{tool.tool_name}</span>
-						<span class="text-[var(--nav-green)] font-semibold">x{tool.count}</span>
+						<span class="text-[var(--text-muted)] font-semibold tabular-nums"
+							>×{tool.count}</span
+						>
 					</span>
 				{/each}
 			</div>
