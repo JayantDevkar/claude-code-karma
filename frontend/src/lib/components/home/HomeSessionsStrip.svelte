@@ -2,7 +2,11 @@
 	import { onMount, onDestroy } from 'svelte';
 	import type { LiveSessionSummary } from '$lib/api-types';
 	import { projectHrefFromSession } from '$lib/utils/project-url';
-	import { getProjectDisplayName as projectName } from '$lib/utils/live-session-display';
+	import {
+		getProjectDisplayName as projectName,
+		liveBreakdown,
+		visibleLiveSessions
+	} from '$lib/utils/live-session-display';
 	import { getSessionDisplayLabel } from '$lib/utils/sessionIdentifier';
 	import { statusConfig, liveStatusTitle } from '$lib/live-session-config';
 	import TerminalFocusButton from '$lib/components/TerminalFocusButton.svelte';
@@ -30,12 +34,8 @@
 			.slice(0, MAX_ROWS)
 	);
 
-	const counts = $derived({
-		active: sessions.filter(
-			(s) => s.status === 'active' || s.status === 'waiting' || s.status === 'starting'
-		).length,
-		stale: sessions.filter((s) => s.status === 'stale').length
-	});
+	// The same count and words as the header's live pill and the sessions page
+	const live = $derived(visibleLiveSessions(sessions));
 
 	async function fetchSessions() {
 		if (isFetching) return;
@@ -127,7 +127,7 @@
 					{:else if error}
 						[error]
 					{:else}
-						[{counts.active} active, {counts.stale} stale]
+						[{live.length} live{live.length ? `: ${liveBreakdown(live)}` : ''}]
 					{/if}
 				</span>
 				<a href="/sessions" class="view-all">view all →</a>

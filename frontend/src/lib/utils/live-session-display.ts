@@ -73,3 +73,23 @@ export function matchesRoute(pathname: string, session: LiveSessionSummary): boo
 	const routeIdentifier = parts[2];
 	return routeIdentifier === session.slug || routeIdentifier === session.session_id.slice(0, 8);
 }
+
+// Every list that counts live sessions names their states the same way, in this order
+const BREAKDOWN: [string, LiveSessionSummary['status'][]][] = [
+	['active', ['active', 'starting']],
+	['waiting', ['waiting']],
+	['idle', ['idle']],
+	['stopped', ['stopped']],
+	['stale', ['stale']],
+	['interrupted', ['interrupted']]
+];
+
+/** "2 active, 1 waiting, 3 stale": how many sessions are in each state, leaving out the empty ones */
+export function liveBreakdown(sessions: LiveSessionSummary[]): string {
+	return BREAKDOWN.map(([label, statuses]) => {
+		const n = sessions.filter((s) => statuses.includes(s.status)).length;
+		return n ? `${n} ${label}` : '';
+	})
+		.filter(Boolean)
+		.join(', ');
+}

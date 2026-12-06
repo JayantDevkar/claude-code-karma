@@ -14,6 +14,7 @@
 		canNavigate,
 		getDisplayName,
 		matchesRoute,
+		liveBreakdown,
 		visibleLiveSessions
 	} from '$lib/utils/live-session-display';
 
@@ -119,6 +120,7 @@
 					<span class="dock-panel-title">
 						<Radio size={15} strokeWidth={2} class="text-[var(--success)]" />
 						Live sessions
+						<span class="dock-panel-breakdown">{liveBreakdown(sessions)}</span>
 					</span>
 					<button class="dock-close" onclick={collapse} aria-label="Close live sessions">
 						<X size={17} strokeWidth={2} />
@@ -348,6 +350,15 @@
 		letter-spacing: 0.5px;
 		color: var(--text-secondary);
 		text-transform: uppercase;
+	}
+
+	/* The same words the sessions page and Home use for these states */
+	.dock-panel-breakdown {
+		font-size: 12px;
+		font-weight: 500;
+		letter-spacing: 0;
+		text-transform: none;
+		color: var(--text-muted);
 	}
 
 	.dock-close {
