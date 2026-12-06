@@ -36,6 +36,7 @@
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import StatsGrid from '$lib/components/StatsGrid.svelte';
 	import { TimelineRail, ConversationTurns } from '$lib/components/timeline/index';
+	import { setSessionUuid } from '$lib/context/session';
 	import FileActivityTable from '$lib/components/FileActivityTable.svelte';
 	import ToolUsageTable from '$lib/components/ToolUsageTable.svelte';
 	import { API_BASE } from '$lib/config';
@@ -340,6 +341,7 @@
 		}
 		return entity.uuid || null;
 	});
+	setSessionUuid(() => pollUuid);
 
 	// Poll live session status
 	async function pollLiveStatus(signal?: AbortSignal) {
