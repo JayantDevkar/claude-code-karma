@@ -141,7 +141,9 @@ def _subagent_tool_pending(state: LiveSessionState) -> bool:
         return False
     return any(
         s.status == SubagentStatus.RUNNING
-        and pending_tool_names(subagent_transcript_path(state.transcript_path, s.agent_id))
+        and pending_tool_names(
+            s.transcript_path or subagent_transcript_path(state.transcript_path, s.agent_id)
+        )
         for s in state.subagents.values()
     )
 
@@ -162,7 +164,8 @@ def determine_status(state: LiveSessionState) -> SessionStatus:
     - STOPPED + idle > 60s → stale (computed)
     - STOPPED state → stopped
     - LIVE + AskUserQuestion/ExitPlanMode pending in the transcript → waiting
-    - LIVE + idle > 30s + a tool call (or a running subagent's) still pending → active
+    - LIVE + idle > 30s + a tool call still pending (a running subagent's only while
+      idle <= BACKGROUND_WORK_GRACE) → active
     - LIVE + idle > 30s → idle
     - LIVE + idle < 30s → active
 
@@ -212,7 +215,11 @@ def determine_status(state: LiveSessionState) -> SessionStatus:
     if any(name in USER_INPUT_TOOLS for name in pending):
         return SessionStatus.WAITING_INPUT
 
-    if state.idle_seconds <= IDLE_THRESHOLD or pending or _subagent_tool_pending(state):
+    if (
+        state.idle_seconds <= IDLE_THRESHOLD
+        or pending
+        or (state.idle_seconds <= BACKGROUND_WORK_GRACE and _subagent_tool_pending(state))
+    ):
         return SessionStatus.ACTIVE
 
     return SessionStatus.IDLE
@@ -542,7 +549,7 @@ async def list_active_sessions(
     active_sessions: list[LiveSessionSummary] = []
 
     for state in states:
-        status = determine_status(state)
+        status = await asyncio.to_thread(determine_status, state)
 
         # Get stats from batch-loaded map
         message_count, subagent_count, slug = stats_map.get(state.session_id, (None, None, None))
@@ -608,7 +615,7 @@ async def list_project_live_sessions(
     project_sessions: list[LiveSessionSummary] = []
 
     for state in project_states:
-        status = determine_status(state)
+        status = await asyncio.to_thread(determine_status, state)
 
         # Get stats from batch-loaded map
         message_count, subagent_count, slug = stats_map.get(state.session_id, (None, None, None))
