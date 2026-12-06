@@ -159,7 +159,9 @@
 	/* Live Session Status Background Tints (subtle card backgrounds) */
 	--status-starting-bg: rgba(139, 92, 246, 0.05);
 	--status-active-bg: rgba(16, 185, 129, 0.05);
-	--status-idle-bg: rgba(245, 158, 11, 0.05);
+	--status-idle: #559b82; /* dimmed --success: reads as running, quieter than active */
+	--status-idle-text: #3a6f5c; /* AA text on light surfaces; --status-idle is 3.3:1 */
+	--status-idle-bg: rgba(85, 155, 130, 0.05);
 	--status-waiting-bg: rgba(59, 130, 246, 0.05);
 	--status-stopped-bg: rgba(100, 116, 139, 0.03);
 	--status-ended-bg: rgba(148, 163, 184, 0.03);
@@ -367,7 +369,9 @@
 	/* Live Session Status Background Tints (dark mode - slightly higher opacity) */
 	--status-starting-bg: rgba(167, 139, 250, 0.08);
 	--status-active-bg: rgba(52, 211, 153, 0.08);
-	--status-idle-bg: rgba(251, 191, 36, 0.08);
+	--status-idle: #5f9f87;
+	--status-idle-text: var(--status-idle);
+	--status-idle-bg: rgba(95, 159, 135, 0.08);
 	--status-waiting-bg: rgba(96, 165, 250, 0.08);
 	--status-stopped-bg: rgba(148, 163, 184, 0.05);
 	--status-ended-bg: rgba(148, 163, 184, 0.04);
@@ -512,7 +516,9 @@
 		/* Live Session Status Background Tints (dark mode) */
 		--status-starting-bg: rgba(167, 139, 250, 0.08);
 		--status-active-bg: rgba(52, 211, 153, 0.08);
-		--status-idle-bg: rgba(251, 191, 36, 0.08);
+		--status-idle: #5f9f87;
+		--status-idle-text: var(--status-idle);
+		--status-idle-bg: rgba(95, 159, 135, 0.08);
 		--status-waiting-bg: rgba(96, 165, 250, 0.08);
 		--status-stopped-bg: rgba(148, 163, 184, 0.05);
 		--status-ended-bg: rgba(148, 163, 184, 0.04);

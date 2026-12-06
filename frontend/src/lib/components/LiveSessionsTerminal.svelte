@@ -224,7 +224,9 @@
 							<span class="session-id"
 								>{getSessionDisplayLabel(session.session_id, session.slug)}</span
 							>
-							<span class="status-badge" style="color: {config.color}"
+							<span
+								class="status-badge"
+								style="color: {config.textColor ?? config.color}"
 								>{config.label}</span
 							>
 							{#if session.active_subagent_count > 0}
