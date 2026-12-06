@@ -109,7 +109,12 @@
 	> = {
 		starting: { color: 'var(--nav-purple)', label: 'starting', pulse: true },
 		active: { color: 'var(--success)', label: 'active', pulse: true },
-		idle: { color: 'var(--warning)', label: 'idle', pulse: false },
+		idle: {
+			color: 'var(--status-idle)',
+			textColor: 'var(--status-idle-text)',
+			label: 'idle',
+			pulse: false
+		},
 		waiting: { color: 'var(--info)', label: 'waiting', pulse: false },
 		stopped: { color: 'var(--text-muted)', label: 'stopped', pulse: false },
 		stale: { color: 'var(--error)', label: 'stale', pulse: false },
@@ -125,7 +130,7 @@
 	// Status configuration for subagents (independent from parent session)
 	const subagentStatusConfig: Record<
 		SubagentStatus,
-		{ color: string; label: string; pulse: boolean }
+		{ color: string; textColor?: string; label: string; pulse: boolean }
 	> = {
 		running: { color: 'var(--success)', label: 'running', pulse: true },
 		completed: { color: 'var(--info)', label: 'completed', pulse: false },
@@ -402,7 +407,7 @@
 								></span>
 								<span
 									class="text-xs font-medium uppercase tracking-wide"
-									style="color: {config.color}"
+									style="color: {config.textColor ?? config.color}"
 								>
 									{config.label}
 								</span>

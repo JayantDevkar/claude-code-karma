@@ -109,7 +109,7 @@
 						><span class="dot" style="background: var(--success)"></span>active</span
 					>
 					<span class="legend-item"
-						><span class="dot" style="background: var(--warning)"></span>idle</span
+						><span class="dot" style="background: var(--status-idle)"></span>idle</span
 					>
 					<span class="legend-item"
 						><span class="dot" style="background: var(--error)"></span>stale</span

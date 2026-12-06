@@ -35,7 +35,8 @@ export const statusConfig: Record<LiveSessionStatus, StatusConfig> = {
 		bgTint: 'var(--status-active-bg)'
 	},
 	idle: {
-		color: 'var(--warning)',
+		color: 'var(--status-idle)',
+		textColor: 'var(--status-idle-text)',
 		label: 'idle',
 		pulse: false,
 		bgTint: 'var(--status-idle-bg)'
