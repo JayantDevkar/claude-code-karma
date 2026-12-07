@@ -2194,6 +2194,19 @@ export interface WorkTicket {
 	karma_ticket: { provider: string; external_key: string } | null;
 }
 
+/** One of the seven steps every peer's work moves through: asked, look, change, test, push, prove, reply */
+export interface WorkStep {
+	name: string;
+	state: 'done' | 'skipped' | 'active' | 'waiting' | 'pending' | string;
+	/** Tool calls for this step; requests for asked, replies for reply */
+	count: number;
+	/** ISO time of the step's last call; may be empty */
+	at: string;
+	/** A waiting step: build | deploy | run | checks | timer, and since when; empty otherwise */
+	on?: string;
+	since?: string;
+}
+
 export interface WorkPeer {
 	repo: string;
 	name: string;
@@ -2210,6 +2223,22 @@ export interface WorkPeer {
 	/** First line of its reply; empty while it has not replied */
 	replied: string;
 	replied_at: string;
+	/** Claude Code's one-line note on the session */
+	doing?: string;
+	/** What its last reply left for the user; often numbered steps */
+	ready_for_you?: string;
+	/** Requests still unanswered besides the one shown */
+	waiting?: number;
+	/** null from a local-agent older than 0.14; empty when the peer has no request */
+	steps?: WorkStep[] | null;
+	/** Requests in its current stretch, and how many it has answered */
+	tasks?: number;
+	answered?: number;
+	/** ISO time it entered its current state; may be empty */
+	since?: string;
+	/** Whole text of the request shown and of its reply, up to 8,000 characters each; empty before local-agent 0.14 */
+	request?: string;
+	reply?: string;
 	session: WorkSessionRef | null;
 }
 
@@ -2226,6 +2255,8 @@ export interface Work {
 	closed: string;
 	tickets: WorkTicket[];
 	peers: WorkPeer[];
+	/** What local-agent could not read for this Work */
+	problems?: string[];
 	lead_session_ref: WorkSessionRef | null;
 }
 

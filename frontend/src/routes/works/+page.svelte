@@ -1,53 +1,55 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import {
+		Check,
+		ChevronRight,
+		Clock,
 		ExternalLink,
-		RefreshCw,
-		GitBranch,
-		GitPullRequest,
-		FolderGit2,
 		Info,
-		Link2,
+		Minus,
 		TriangleAlert
 	} from 'lucide-svelte';
-	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
-	import type { Work, WorkSessionRef, WorksResponse } from '$lib/api-types';
+	import type { Work, WorkPeer, WorkStep, WorksResponse } from '$lib/api-types';
 	import { API_BASE } from '$lib/config';
 	import {
+		STEP_NAMES,
 		branchMark,
+		elapsed,
+		exchangeTime,
+		handBack,
 		isMissingBranch,
-		isWorktreePath,
-		peerExchange,
-		shortWhere,
-		ticketBranches
+		leadStatus,
+		peerStatus,
+		replyText,
+		requestText,
+		stepMark,
+		stepTitle,
+		ticketBranches,
+		trackRows,
+		type Tone
 	} from '$lib/utils/works';
 
 	let { data } = $props();
 
-	// A refreshed answer replaces the streamed one
+	// A polled answer replaces the streamed one
 	let latest = $state<WorksResponse | null>(null);
-	let refreshing = $state(false);
 	let now = $state(Date.now());
+	// Open rows and ticket lists, keyed "<work>/<repo>" and "<work>/tickets"
+	let open = $state<Record<string, boolean>>({});
 
-	async function reload(force: boolean) {
-		refreshing = force;
+	async function reload() {
 		try {
-			const params = new URLSearchParams();
-			if (data.showClosed) params.set('all', 'true');
-			if (force) params.set('refresh', 'true');
-			const res = await fetch(`${API_BASE}/works${params.size ? `?${params}` : ''}`);
+			const res = await fetch(`${API_BASE}/works${data.showClosed ? '?all=true' : ''}`);
 			if (res.ok) latest = await res.json();
 		} catch {
 			// Keep what is on screen; the next poll tries again
-		} finally {
-			refreshing = false;
 		}
 	}
 
 	onMount(() => {
-		// Peers change state while you watch; the API caches local-agent, so polling is cheap
-		const poll = setInterval(() => reload(false), 60_000);
+		// Peers move between steps while you watch; the API caches local-agent, so polling is cheap
+		const poll = setInterval(reload, 60_000);
 		const tick = setInterval(() => (now = Date.now()), 15_000);
 		return () => {
 			clearInterval(poll);
@@ -55,15 +57,9 @@
 		};
 	});
 
-	function ago(iso: string): string {
-		const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
-		if (s < 60) return 'just now';
-		if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-		return `${Math.floor(s / 3600)}h ago`;
-	}
+	const toggle = (id: string) => (open[id] = !open[id]);
 
 	function day(date: string): string {
-		if (!date) return '';
 		const d = new Date(`${date}T00:00:00`);
 		return Number.isNaN(d.getTime())
 			? date
@@ -76,356 +72,269 @@
 		return base ? `${base}${key}` : null;
 	}
 
-	const STATE_TONE: Record<string, { dot: string; text: string; pulse?: boolean }> = {
-		busy: { dot: 'var(--success)', text: 'working', pulse: true },
-		idle: { dot: 'var(--warning)', text: 'idle' },
-		blocked: { dot: 'var(--warning)', text: 'blocked' },
-		'not running': { dot: 'var(--text-faint)', text: 'not running' }
-	};
-
-	function tone(state: string | null | undefined) {
-		if (!state) return null;
-		return STATE_TONE[state] ?? { dot: 'var(--text-faint)', text: state };
+	function stepsSummary(peer: WorkPeer): string {
+		return (peer.steps ?? [])
+			.map((s) => stepTitle(s, stepMark(s, peer)).split(' · ')[0])
+			.join(', ');
 	}
+
+	const canOpen = (peer: WorkPeer | null) =>
+		!!(peer?.asked || peer?.ready_for_you || peer?.needs);
 </script>
 
-{#snippet stateDot(state: string | null | undefined)}
-	{@const t = tone(state)}
-	{#if t}
-		<span class="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-			<span
-				class="h-2 w-2 shrink-0 rounded-full {t.pulse ? 'animate-pulse' : ''}"
-				style="background: {t.dot}"
-			></span>
-			{t.text}
+{#snippet chip(tone: Tone, label: string)}
+	<span class="chip chip-{tone}">{label}</span>
+{/snippet}
+
+{#snippet mark(step: WorkStep | undefined, peer: WorkPeer)}
+	{#if step}
+		{@const kind = stepMark(step, peer)}
+		<span class="stp" title={stepTitle(step, kind)} aria-hidden="true">
+			<span class="mk mk-{kind}">
+				{#if kind === 'done'}<Check size={14} strokeWidth={2.5} />
+				{:else if kind === 'waiting'}<Clock size={16} strokeWidth={2.25} />
+				{:else if kind === 'skipped'}<Minus size={14} />
+				{:else if kind === 'needs'}?{/if}
+			</span>
 		</span>
-	{/if}
-{/snippet}
-
-{#snippet sessionLink(name: string, uuid: string, ref: WorkSessionRef | null)}
-	{#if ref}
-		<a
-			href="/s/{uuid}"
-			class="font-medium text-[var(--accent)] hover:underline"
-			title={ref.title ? `${name}: ${ref.title}` : name}
-			>{name || ref.title || uuid.slice(0, 8)}</a
-		>
-	{:else if name}
-		<span
-			class="font-medium text-[var(--text-primary)]"
-			title="This session is not in karma yet">{name}</span
-		>
 	{:else}
-		<span class="text-[var(--text-muted)]">unknown</span>
+		<span class="stp" aria-hidden="true"></span>
 	{/if}
 {/snippet}
 
-{#snippet workCard(work: Work, joined: boolean)}
-	<section
-		class="rounded-lg border border-[var(--border)] bg-[var(--bg-base)] {work.closed
-			? 'opacity-70'
-			: ''}"
-		data-work={work.key}
+{#snippet rowCells(repo: string, peer: WorkPeer | null, openable: boolean)}
+	{@const st = peer ? peerStatus(peer, now) : null}
+	<span class="chev"
+		>{#if openable}<ChevronRight size={16} />{/if}</span
 	>
-		<header
-			class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border)] px-5 py-4"
-		>
-			<div class="min-w-0">
-				<div class="flex flex-wrap items-center gap-2 text-xs">
-					{#if work.url}
-						<a
-							href={work.url}
-							target="_blank"
-							rel="noopener noreferrer"
-							class="inline-flex items-center gap-1 font-mono font-medium text-[var(--accent)] hover:underline"
-							>{work.key}<ExternalLink size={12} /></a
-						>
-					{:else}
-						<span class="font-mono font-medium">{work.key}</span>
-					{/if}
-					<span class="text-[var(--text-muted)]">
-						{work.closed ? `closed ${day(work.closed)}` : `opened ${day(work.opened)}`}
-					</span>
-				</div>
-				<h2
-					class="mt-1 text-lg font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]"
-				>
-					{work.title || work.key}
-				</h2>
-			</div>
-			<div class="flex flex-col items-start gap-1 text-sm sm:items-end">
-				<span class="text-xs uppercase tracking-wide text-[var(--text-muted)]">Led by</span>
-				<span class="flex items-center gap-2">
-					{@render sessionLink(work.lead, work.lead_session, work.lead_session_ref)}
-					{@render stateDot(work.lead_state)}
-				</span>
-				{#if work.lead_session_ref?.title && work.lead_session_ref.title !== work.lead}
-					<span class="max-w-[22rem] truncate text-xs text-[var(--text-muted)]"
-						>{work.lead_session_ref.title}</span
-					>
-				{/if}
-			</div>
-		</header>
+	<span class="repo" title={peer?.name ? `${repo}: ${peer.name}` : repo}>{repo || 'no repo'}</span
+	>
+	<span class="steps">
+		{#if peer?.steps?.length}
+			{#each STEP_NAMES as name (name)}
+				{@render mark(
+					peer.steps.find((s) => s.name === name),
+					peer
+				)}
+			{/each}
+			<span class="sr-only">{stepsSummary(peer)}</span>
+		{:else if peer?.steps}
+			<span class="lbl none">no request yet</span>
+		{/if}
+	</span>
+	<span class="status">
+		{#if st}
+			{@render chip(st.tone, st.label)}
+			{#if st.note}<span class="lbl">{st.note}</span>{/if}
+			{#if st.text}<span class="txt" title={st.text}>{st.text}</span>{/if}
+		{:else}
+			<span class="sec">No peer</span>
+		{/if}
+	</span>
+{/snippet}
 
-		<!-- Tickets -->
-		<div class="overflow-x-auto">
-			<table class="w-full min-w-[52rem] table-fixed text-sm">
-				<colgroup>
-					<col class="w-[36%]" />
-					<col class="w-[8.5rem]" />
-					<col class="w-[9.5rem]" />
-					<col />
-				</colgroup>
-				<thead>
-					<tr
-						class="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]"
-					>
-						<th class="px-5 py-2 font-medium">Ticket</th>
-						<th class="px-3 py-2 font-medium">Repo</th>
-						<th class="px-3 py-2 font-medium">Status</th>
-						<th class="px-3 py-2 font-medium">Branch, PR and worktree</th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each work.tickets as ticket (ticket.key)}
+{#snippet detail(peer: WorkPeer)}
+	{@const back = handBack(peer.ready_for_you)}
+	<dl class="detail">
+		{#if peer.needs}
+			<dt class="lbl">Asks you</dt>
+			<dd>{peer.needs}</dd>
+		{/if}
+		{#if peer.asked}
+			{@const reply = replyText(peer)}
+			<dt class="lbl">Request</dt>
+			<dd>
+				<span class="lbl"
+					>{exchangeTime(peer.asked_at)}{peer.asked_by
+						? ` · from ${peer.asked_by}`
+						: ''}</span
+				>
+				<p class="text">{requestText(peer)}</p>
+			</dd>
+			<dt class="lbl">Reply</dt>
+			<dd>
+				{#if reply}
+					<span class="lbl">{exchangeTime(peer.replied_at)}</span>
+					<p class="text">{reply}</p>
+				{:else}
+					<span class="sec">No reply yet</span>
+				{/if}
+			</dd>
+		{/if}
+		{#if back}
+			<dt class="lbl">For you</dt>
+			<dd>
+				{#if back.intro}<p class="intro">{back.intro}</p>{/if}
+				<ol>
+					{#each back.steps as step, i (i)}<li>{step}</li>{/each}
+				</ol>
+			</dd>
+		{/if}
+		{#if peer.session}
+			<dt class="lbl">Session</dt>
+			<dd>
+				<a href="/s/{peer.session_id}" class="link">{peer.name || peer.session.title}</a>
+			</dd>
+		{/if}
+	</dl>
+{/snippet}
+
+{#snippet tickets(work: Work, joined: boolean)}
+	{@const tid = `${work.key}/tickets`}
+	<button type="button" class="fold" aria-expanded={!!open[tid]} onclick={() => toggle(tid)}>
+		<span class="chev"><ChevronRight size={16} /></span>
+		<span class="cap">Tickets</span><span class="lbl">{work.tickets.length}</span>
+	</button>
+	{#if open[tid]}
+		<div class="card tk">
+			{#each trackRows(work).filter((r) => r.tickets.length) as row (row.repo)}
+				<div class="tk-group">
+					<div class="tk-repo">{row.repo || 'no repo'}</div>
+					{#each row.tickets as ticket (ticket.key)}
 						{@const external = linearUrl(work, ticket.key)}
 						{@const branches = ticketBranches(ticket, joined)}
-						<tr class="border-b border-[var(--border)] align-top last:border-0">
-							<td class="px-5 py-3">
+						<div class="tk-row">
+							<span class="mono">
 								{#if ticket.karma_ticket}
 									<a
+										class="link"
 										href="/tickets/{ticket.karma_ticket
 											.provider}/{encodeURIComponent(
 											ticket.karma_ticket.external_key
-										)}"
-										class="font-mono text-xs font-medium text-[var(--accent)] hover:underline"
-										>{ticket.key}</a
+										)}">{ticket.key}</a
 									>
 								{:else if external}
 									<a
+										class="link"
 										href={external}
 										target="_blank"
-										rel="noopener noreferrer"
-										class="font-mono text-xs font-medium text-[var(--accent)] hover:underline"
-										>{ticket.key}</a
+										rel="noopener noreferrer">{ticket.key}</a
 									>
-								{:else}
-									<span class="font-mono text-xs font-medium">{ticket.key}</span>
-								{/if}
-								<div
-									class="mt-0.5 text-[var(--text-primary)] [overflow-wrap:anywhere]"
-								>
-									{ticket.title}
-								</div>
-							</td>
-							<td class="px-3 py-3 font-mono text-xs text-[var(--text-secondary)]"
-								>{ticket.repo}</td
-							>
-							<td class="px-3 py-3">
-								{#if ticket.status}
-									<span
-										class="whitespace-nowrap rounded-full bg-[var(--bg-muted)] px-2 py-0.5 text-xs text-[var(--text-secondary)]"
-										>{ticket.status}</span
-									>
-								{/if}
-							</td>
-							<td class="px-3 py-3">
-								{#if branches.length}
-									<ul class="space-y-1.5">
-										{#each branches as branch, i (i)}
-											{@const mark = branchMark(branch, ticket.repo)}
-											<li class="min-w-0 text-xs">
-												<div
-													class="flex flex-wrap items-center gap-x-3 gap-y-1"
-												>
-													<span
-														class="inline-flex items-center gap-1 font-mono text-[var(--text-primary)]"
-													>
-														<GitBranch
-															size={12}
-															class="shrink-0 text-[var(--text-muted)]"
-														/>
-														{branch.name}
-													</span>
-													{#if mark}
-														<span
-															class="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-1.5 text-[11px] leading-[18px] text-[var(--text-secondary)]"
-															title={branch.linked
-																? `Linked to ${ticket.key} by hand; the branch is in ${branch.repo || ticket.repo}`
-																: `The branch is in ${branch.repo}`}
-														>
-															{#if branch.linked}<Link2
-																	size={11}
-																	class="shrink-0"
-																/>{/if}
-															{mark}
-														</span>
-													{/if}
-													{#if branch.pr}
-														<span
-															class="inline-flex items-center gap-1 text-[var(--text-secondary)]"
-														>
-															<GitPullRequest
-																size={12}
-																class="shrink-0 text-[var(--text-muted)]"
-															/>
-															{branch.pr}
-														</span>
-													{/if}
-												</div>
-												{#if branch.where && isWorktreePath(branch.where)}
-													<div
-														class="mt-0.5 flex min-w-0 items-center gap-1 text-[var(--text-muted)]"
-														title={branch.where}
-													>
-														<FolderGit2 size={12} class="shrink-0" />
-														<span class="truncate font-mono"
-															>{shortWhere(branch.where)}</span
-														>
-													</div>
-												{:else if branch.where && isMissingBranch(branch.where)}
-													<div
-														class="mt-0.5 flex min-w-0 items-center gap-1 text-[var(--warning)]"
-													>
-														<TriangleAlert size={12} class="shrink-0" />
-														<span>{branch.where}</span>
-													</div>
-												{:else if branch.where}
-													<div class="mt-0.5 text-[var(--text-muted)]">
-														{branch.where}
-													</div>
-												{/if}
-											</li>
-										{/each}
-									</ul>
-								{:else}
-									<span class="text-xs text-[var(--text-muted)]">
-										{joined ? 'No branch names this ticket yet' : '—'}
+								{:else}{ticket.key}{/if}
+							</span>
+							<span class="tk-title">{ticket.title}</span>
+							<span class="sec">{ticket.status}</span>
+							<span class="tk-br">
+								{#each branches as branch, i (i)}
+									{@const where = branchMark(branch, ticket.repo)}
+									<span>
+										<span class="mono">{branch.name}</span>
+										{#if branch.pr}<span class="sec">{branch.pr}</span>{/if}
+										{#if where}<span class="lbl">{where}</span>{/if}
+										{#if isMissingBranch(branch.where)}<span class="sec"
+												>{branch.where}</span
+											>{/if}
 									</span>
-								{/if}
-							</td>
-						</tr>
+								{:else}
+									<span class="lbl">{joined ? 'no branch' : '—'}</span>
+								{/each}
+							</span>
+						</div>
 					{/each}
-				</tbody>
-			</table>
+				</div>
+			{/each}
 		</div>
+	{/if}
+{/snippet}
 
-		<!-- Peers -->
-		<footer class="border-t border-[var(--border)] px-5 py-3">
-			<div class="mb-2 text-xs uppercase tracking-wide text-[var(--text-muted)]">Peers</div>
-			{#if work.peers.length}
-				<ul class="grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
-					{#each work.peers as peer (peer.session_id || peer.name)}
-						{@const talk = peerExchange(peer)}
-						<li class="min-w-0 text-sm">
-							<div class="flex flex-wrap items-center gap-2">
-								<span class="font-mono text-xs text-[var(--text-secondary)]"
-									>{peer.repo}</span
-								>
-								{@render sessionLink(peer.name, peer.session_id, peer.session)}
-								{@render stateDot(peer.state)}
-							</div>
-							{#if peer.needs}
-								<div class="mt-0.5 text-xs text-[var(--warning)]">
-									Waiting on {peer.needs}
-								</div>
-							{/if}
-							{#if talk}
-								<div
-									class="mt-1 space-y-0.5 text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]"
-								>
-									<p class="line-clamp-2" title={talk.asked.text}>
-										<span class="text-[var(--text-muted)]"
-											>asked{talk.asked.when
-												? ` ${talk.asked.when}`
-												: ''}{talk.asked.by
-												? ` by ${talk.asked.by}`
-												: ''}:</span
-										>
-										{talk.asked.text}
-									</p>
-									{#if talk.replied}
-										<p class="line-clamp-2" title={talk.replied.text}>
-											<span class="text-[var(--text-muted)]"
-												>replied{talk.replied.when
-													? ` ${talk.replied.when}`
-													: ''}:</span
-											>
-											{talk.replied.text}
-										</p>
-									{:else}
-										<p class="text-[var(--text-muted)] italic">no reply yet</p>
-									{/if}
-								</div>
-							{/if}
-						</li>
-					{/each}
-				</ul>
+{#snippet workBlock(work: Work, joined: boolean)}
+	{@const lead = leadStatus(work.lead_state)}
+	{@const rows = trackRows(work)}
+	<section class="work" class:closed={!!work.closed} data-work={work.key}>
+		<h2 class="title">
+			{#if work.url}
+				<a class="key" href={work.url} target="_blank" rel="noopener noreferrer"
+					>{work.key}<ExternalLink size={14} /></a
+				>
 			{:else}
-				<p class="text-xs text-[var(--text-muted)]">
-					{joined
-						? 'No peers recorded yet.'
-						: 'Peers show here once local-agent can print them.'}
-				</p>
+				<span class="key">{work.key}</span>
 			{/if}
-		</footer>
+			{work.title || work.key}
+			{#if work.closed}<span class="lbl">closed {day(work.closed)}</span>{/if}
+		</h2>
+		{#if work.lead}
+			<div class="lead">
+				<span class="lbl">Lead</span>
+				{#if work.lead_session_ref}
+					<a class="who link" href="/s/{work.lead_session}">{work.lead}</a>
+				{:else}
+					<span class="who">{work.lead}</span>
+				{/if}
+				{#if lead}{@render chip(lead.tone, lead.label)}{/if}
+			</div>
+		{/if}
+
+		{#if rows.length}
+			<div class="card tracks">
+				<div class="trk hd" aria-hidden="true">
+					<span></span>
+					<span class="lbl">Repo</span>
+					<span class="steps"
+						>{#each STEP_NAMES as name (name)}<span class="lbl">{name}</span
+							>{/each}</span
+					>
+					<span class="lbl">Status</span>
+				</div>
+				{#each rows as row (row.repo)}
+					{@const id = `${work.key}/${row.repo}`}
+					{@const openable = canOpen(row.peer)}
+					<div class="item">
+						{#if openable && row.peer}
+							<button
+								type="button"
+								class="trk row"
+								aria-expanded={!!open[id]}
+								onclick={() => toggle(id)}
+							>
+								{@render rowCells(row.repo, row.peer, true)}
+							</button>
+							{#if open[id]}{@render detail(row.peer)}{/if}
+						{:else}
+							<div class="trk">{@render rowCells(row.repo, row.peer, false)}</div>
+						{/if}
+					</div>
+				{/each}
+				{#each work.problems ?? [] as problem, i (i)}
+					<div class="problem"><TriangleAlert size={16} />{problem}</div>
+				{/each}
+			</div>
+		{/if}
+
+		{#if work.tickets.length}{@render tickets(work, joined)}{/if}
 	</section>
 {/snippet}
 
-<div class="space-y-6">
-	<PageHeader
-		title="Works"
-		subtitle="Each Work: the goal, the session leading it, and who is working on what."
-		iconName="works"
-		iconColor="--nav-indigo"
-		breadcrumbs={[{ label: 'Home', href: '/' }, { label: 'Works' }]}
-	>
-		{#snippet headerRight()}
-			<div class="flex items-center gap-3 text-xs text-[var(--text-muted)]">
-				<a
-					href={data.showClosed ? '/works' : '/works?closed=1'}
-					class="rounded-md border border-[var(--border)] px-2.5 py-1.5 hover:text-[var(--text-primary)]"
-					data-sveltekit-replacestate
-				>
-					{data.showClosed ? 'Hide closed' : 'Show closed'}
-				</a>
-				<button
-					type="button"
-					onclick={() => reload(true)}
-					disabled={refreshing}
-					class="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] px-2.5 py-1.5 hover:text-[var(--text-primary)] disabled:opacity-60"
-					title="Ask local-agent again for branches, PRs and peer states"
-				>
-					<RefreshCw size={13} class={refreshing ? 'animate-spin' : ''} />
-					Refresh
-				</button>
-			</div>
-		{/snippet}
-	</PageHeader>
-
+<div class="works">
 	{#await data.works}
-		<div class="space-y-4" aria-busy="true" aria-label="Loading Works">
-			{#each [0, 1] as i (i)}
-				<div
-					class="h-48 animate-pulse rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)]"
-				></div>
-			{/each}
-		</div>
+		<div class="pagebar"><h1 class="cap">Works</h1></div>
+		<div class="skeleton" aria-busy="true" aria-label="Loading Works"></div>
 	{:then streamed}
 		{@const res = latest ?? streamed}
+		{@const read = res ? elapsed(res.fetched_at, now) : ''}
+		<div class="pagebar">
+			<h1 class="cap">Works</h1>
+			{#if res}
+				<span class="lbl"
+					>{res.works.filter((w) => !w.closed).length} open · read {read &&
+					read !== 'just now'
+						? `${read} ago`
+						: 'just now'}</span
+				>
+			{/if}
+			<a
+				class="lbl link toggle"
+				href={data.showClosed ? '/works' : '/works?closed=1'}
+				data-sveltekit-replacestate>{data.showClosed ? 'Hide closed' : 'Show closed'}</a
+			>
+		</div>
 		{#if !res}
 			<EmptyState
 				title="Could not load Works"
-				description="Karma's API did not answer. Check that it is running, then refresh."
+				description="Karma's API did not answer. Check that it is running, then reload the page."
 			/>
 		{:else}
 			{#if res.source === 'records' && res.detail}
-				<div
-					class="flex items-start gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] px-4 py-3 text-sm text-[var(--text-secondary)]"
-				>
-					<Info size={16} class="mt-0.5 shrink-0 text-[var(--text-muted)]" />
-					<span>{res.detail}</span>
-				</div>
+				<div class="notice"><Info size={16} /><span>{res.detail}</span></div>
 			{/if}
 			{#if res.works.length === 0}
 				<EmptyState
@@ -433,15 +342,400 @@
 					description="local-agent records a Work with `local-agent work sync`; it shows here once recorded."
 				/>
 			{:else}
-				<div class="space-y-5">
-					{#each res.works as work (work.key)}
-						{@render workCard(work, res.source === 'local-agent')}
-					{/each}
-				</div>
+				{#each res.works as work (work.key)}
+					{@render workBlock(work, res.source === 'local-agent')}
+				{/each}
 			{/if}
-			<p class="text-xs text-[var(--text-muted)]">
-				Read from local-agent {ago(res.fetched_at)}. Karma never changes a Work.
-			</p>
 		{/if}
 	{/await}
 </div>
+
+<style>
+	/* Three sizes (18 title, 14 text, 12 times and labels), three text colours, colour only on state */
+	.works {
+		font-size: 14px;
+		line-height: 20px;
+		color: var(--text-primary);
+	}
+	.cap {
+		margin: 0;
+		font-size: 12px;
+		line-height: 16px;
+		font-weight: 600;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--text-muted);
+	}
+	.lbl {
+		font-size: 12px;
+		line-height: 16px;
+		color: var(--text-muted);
+		white-space: nowrap;
+	}
+	.sec {
+		color: var(--text-secondary);
+	}
+	.mono {
+		font-family: var(--font-mono);
+	}
+	.link {
+		color: inherit;
+		text-decoration: underline;
+		text-decoration-color: var(--border-hover);
+		text-underline-offset: 3px;
+	}
+	.link:hover {
+		text-decoration-color: currentColor;
+	}
+	.pagebar {
+		display: flex;
+		align-items: baseline;
+		gap: 10px;
+		margin-bottom: 12px;
+	}
+	.pagebar .toggle {
+		margin-left: auto;
+	}
+	.skeleton {
+		height: 320px;
+		border-radius: 10px;
+		background: var(--bg-subtle);
+		animation: pulse 1.5s ease-in-out infinite;
+	}
+	.notice {
+		display: flex;
+		gap: 8px;
+		align-items: flex-start;
+		margin-bottom: 12px;
+		padding: 10px 14px;
+		border: 1px solid var(--border);
+		border-radius: 10px;
+		color: var(--text-secondary);
+	}
+
+	.work {
+		border-top: 1px solid var(--border);
+		padding: 14px 0 20px;
+	}
+	.work.closed {
+		opacity: 0.7;
+	}
+	.title {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 4px 10px;
+		margin: 0;
+		font-size: 18px;
+		line-height: 26px;
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+	.title .key {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		font-family: var(--font-mono);
+		font-weight: 500;
+		color: var(--text-secondary);
+		text-decoration: none;
+	}
+	.lead {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		margin-top: 6px;
+	}
+	.lead .who {
+		font-weight: 600;
+	}
+
+	.card {
+		border: 1px solid var(--border);
+		border-radius: 10px;
+		background: var(--bg-base);
+		overflow: hidden;
+	}
+	.tracks {
+		margin-top: 14px;
+	}
+
+	/* State chip */
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		height: 22px;
+		padding: 0 9px;
+		border-radius: 999px;
+		font-size: 12px;
+		line-height: 16px;
+		font-weight: 500;
+		white-space: nowrap;
+		flex: none;
+	}
+	.chip::before {
+		content: '';
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		background: currentColor;
+	}
+	.chip-idle {
+		color: var(--text-secondary);
+		background: var(--bg-muted);
+	}
+	.chip-working {
+		color: var(--success);
+		background: var(--success-subtle);
+	}
+	.chip-waiting {
+		color: var(--info);
+		background: var(--info-subtle);
+	}
+	.chip-needs {
+		color: var(--accent);
+		background: var(--accent-subtle);
+	}
+
+	/* One row per repo: the seven steps under one header, then the status */
+	.trk {
+		display: grid;
+		grid-template-columns: 16px 150px 392px minmax(0, 1fr);
+		column-gap: 12px;
+		align-items: center;
+		width: 100%;
+		min-height: 44px;
+		padding: 0 16px;
+		border: 0;
+		background: none;
+		text-align: left;
+		font: inherit;
+		color: inherit;
+	}
+	.trk.hd {
+		min-height: 32px;
+		border-bottom: 1px solid var(--border);
+	}
+	.trk.row {
+		cursor: pointer;
+	}
+	.trk.row:hover,
+	.trk.row[aria-expanded='true'] {
+		background: var(--bg-subtle);
+	}
+	.trk.row:focus-visible,
+	.fold:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
+	}
+	.item + .item {
+		border-top: 1px solid var(--border);
+	}
+	.chev {
+		display: flex;
+		color: var(--text-muted);
+		transition: transform 0.12s;
+	}
+	[aria-expanded='true'] > .chev {
+		transform: rotate(90deg);
+	}
+	.repo {
+		font-weight: 600;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.steps {
+		display: grid;
+		grid-template-columns: repeat(7, 1fr);
+		align-items: center;
+		justify-items: center;
+		height: 100%;
+	}
+	.steps .none {
+		grid-column: 1 / -1;
+		justify-self: start;
+		padding-left: 14px;
+	}
+	.status {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+	}
+	.status .txt {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		min-width: 0;
+		color: var(--text-secondary);
+	}
+
+	/* A step: the line joins the marks; done and pending stay quiet, only state gets colour */
+	.stp {
+		position: relative;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		height: 44px;
+	}
+	.stp:not(:nth-child(7))::after {
+		content: '';
+		position: absolute;
+		top: 50%;
+		left: calc(50% + 12px);
+		right: calc(-50% + 12px);
+		border-top: 1px solid var(--border-hover);
+	}
+	.mk {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 20px;
+		height: 20px;
+		border-radius: 50%;
+	}
+	.mk-done {
+		color: var(--text-secondary);
+	}
+	.mk-skipped {
+		color: var(--text-muted);
+	}
+	.mk-pending::before {
+		content: '';
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		background: var(--text-muted);
+		opacity: 0.6;
+	}
+	.mk-active::before {
+		content: '';
+		width: 12px;
+		height: 12px;
+		border-radius: 50%;
+		background: var(--success);
+	}
+	.mk-waiting {
+		color: var(--info);
+		background: var(--info-subtle);
+	}
+	.mk-needs {
+		background: var(--accent);
+		color: var(--bg-base);
+		font-size: 12px;
+		font-weight: 700;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.mk-active {
+			animation: beat 1.6s ease-out infinite;
+		}
+	}
+	@keyframes beat {
+		0% {
+			box-shadow: 0 0 0 0 var(--success-subtle);
+		}
+		70% {
+			box-shadow: 0 0 0 8px transparent;
+		}
+		100% {
+			box-shadow: 0 0 0 0 transparent;
+		}
+	}
+
+	/* An open row: its request, its reply, and what it hands back */
+	.detail {
+		display: grid;
+		grid-template-columns: 90px minmax(0, 1fr);
+		gap: 8px 16px;
+		margin: 0;
+		padding: 12px 16px 16px 44px;
+		background: var(--bg-subtle);
+		border-top: 1px solid var(--border);
+	}
+	.detail dt {
+		padding-top: 2px;
+	}
+	.detail dd {
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+	.detail .text {
+		max-width: 100ch;
+		margin: 2px 0 0;
+		white-space: pre-wrap;
+	}
+	.detail .intro {
+		margin: 0 0 4px;
+	}
+	.detail ol {
+		margin: 0;
+		padding-left: 20px;
+		list-style: decimal;
+	}
+	.detail li::marker {
+		color: var(--text-secondary);
+	}
+	.problem {
+		display: flex;
+		gap: 8px;
+		align-items: center;
+		padding: 10px 16px;
+		border-top: 1px solid var(--border);
+		color: var(--text-secondary);
+	}
+
+	/* Tickets, folded shut */
+	.fold {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-top: 14px;
+		padding: 2px 0;
+		border: 0;
+		background: none;
+		font: inherit;
+		cursor: pointer;
+	}
+	.tk {
+		margin-top: 8px;
+	}
+	.tk-group + .tk-group {
+		border-top: 1px solid var(--border);
+	}
+	.tk-repo {
+		padding: 10px 16px 2px;
+		font-weight: 600;
+	}
+	.tk-row {
+		display: grid;
+		grid-template-columns: 90px minmax(0, 1.2fr) 130px minmax(0, 1fr);
+		column-gap: 16px;
+		padding: 4px 16px;
+	}
+	.tk-row:last-child {
+		padding-bottom: 10px;
+	}
+	.tk-title {
+		overflow-wrap: anywhere;
+	}
+	.tk-br {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+	}
+	.tk-br > span {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 2px 10px;
+		align-items: baseline;
+	}
+	@keyframes pulse {
+		50% {
+			opacity: 0.5;
+		}
+	}
+</style>

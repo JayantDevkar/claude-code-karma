@@ -1,0 +1,622 @@
+[
+ {
+  "key": "SHIP-214",
+  "title": "Ship invoice exports to the ledger",
+  "url": "https://linear.app/example/issue/SHIP-214",
+  "lead": "invoice-export-lead",
+  "lead_session": "00000000-0000-4000-8000-000000000100",
+  "lead_state": "busy",
+  "opened": "2026-12-06",
+  "closed": "",
+  "problems": [
+   "could not read the pull requests of scheduler-dags: gh timed out after 10 s"
+  ],
+  "tickets": [
+   {
+    "key": "SHIP-201",
+    "repo": "export-worker",
+    "title": "Stop re-reading accounts on retry",
+    "status": "In Review",
+    "branches": [
+     {
+      "name": "ship-201-retry-loop",
+      "repo": "export-worker",
+      "where": "~/src/ship-201-retry-loop (clean)",
+      "pr": "PR #212 open",
+      "linked": false
+     }
+    ],
+    "links": []
+   },
+   {
+    "key": "SHIP-202",
+    "repo": "export-worker",
+    "title": "End-to-end export test",
+    "status": "In Progress",
+    "branches": [
+     {
+      "name": "ship-202-export-test",
+      "repo": "export-worker",
+      "where": "~/src/ship-202-export-test (clean)",
+      "pr": "",
+      "linked": false
+     }
+    ],
+    "links": []
+   },
+   {
+    "key": "SHIP-203",
+    "repo": "scheduler-dags",
+    "title": "Nightly export schedule",
+    "status": "In Progress",
+    "branches": [
+     {
+      "name": "ship-203-nightly-export",
+      "repo": "scheduler-dags",
+      "where": "~/src/ship-203-nightly-export (clean)",
+      "pr": "PR #88 open",
+      "linked": false
+     }
+    ],
+    "links": []
+   },
+   {
+    "key": "SHIP-204",
+    "repo": "platform",
+    "title": "Bucket access for exports",
+    "status": "In Review",
+    "branches": [
+     {
+      "name": "ship-204-bucket-policy",
+      "repo": "platform",
+      "where": "~/src/ship-204-bucket-policy (clean)",
+      "pr": "PR #33 open",
+      "linked": false
+     }
+    ],
+    "links": []
+   },
+   {
+    "key": "SHIP-205",
+    "repo": "ledger-api",
+    "title": "Export endpoint for the worker",
+    "status": "In Review",
+    "branches": [
+     {
+      "name": "ship-205-exports",
+      "repo": "ledger-api",
+      "where": "~/src/ship-205-exports (clean)",
+      "pr": "PR #58 open",
+      "linked": false
+     }
+    ],
+    "links": []
+   },
+   {
+    "key": "SHIP-206",
+    "repo": "ledger-api",
+    "title": "Tests for the export endpoint",
+    "status": "In Review",
+    "branches": [
+     {
+      "name": "ship-205-exports",
+      "repo": "ledger-api",
+      "where": "~/src/ship-205-exports (clean)",
+      "pr": "PR #58 open",
+      "linked": false
+     }
+    ],
+    "links": []
+   },
+   {
+    "key": "SHIP-207",
+    "repo": "ledger-api",
+    "title": "Paginate GET /exports",
+    "status": "In Progress",
+    "branches": [
+     {
+      "name": "ship-207-paginate",
+      "repo": "ledger-api",
+      "where": "~/src/ship-207-paginate (clean)",
+      "pr": "",
+      "linked": false
+     }
+    ],
+    "links": []
+   },
+   {
+    "key": "SHIP-208",
+    "repo": "billing-ui",
+    "title": "Invoice list filters",
+    "status": "In Progress",
+    "branches": [],
+    "links": []
+   },
+   {
+    "key": "SHIP-209",
+    "repo": "billing-ui",
+    "title": "Invoice PDF preview",
+    "status": "Todo",
+    "branches": [],
+    "links": []
+   },
+   {
+    "key": "SHIP-210",
+    "repo": "billing-ui",
+    "title": "Empty invoice list",
+    "status": "Todo",
+    "branches": [],
+    "links": []
+   },
+   {
+    "key": "SHIP-211",
+    "repo": "billing-ui",
+    "title": "Invoice search",
+    "status": "Todo",
+    "branches": [],
+    "links": []
+   }
+  ],
+  "peers": [
+   {
+    "repo": "export-worker",
+    "name": "ship-214-export-worker",
+    "bg_id": "b1",
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "state": "busy",
+    "needs": "",
+    "doing": "waiting on the dev image build",
+    "asked": "[TASK] Run the export test against dev once the new worker image is built.",
+    "asked_by": "invoice-export-lead",
+    "asked_at": "2026-12-06T16:32:00.000Z",
+    "replied": "",
+    "replied_at": "",
+    "ready_for_you": "",
+    "waiting": 0,
+    "exchanges": [
+     {
+      "asked": "[TASK] Run the export test against dev once the new worker image is built.",
+      "asked_by": "invoice-export-lead",
+      "asked_at": "2026-12-06T16:32:00.000Z",
+      "replied": "",
+      "replied_at": "",
+      "ready_for_you": "",
+      "request": "[TASK] Run the export test against dev once the new worker image is built.\nchain: invoice-export-lead\nbranch: current\nThe worker now writes one file per account. Once the dev image with commit 7d2e4b1 is built and deployed, run the export test against dev and check that every account in the test set gets its file.\nNeed back: the build id, the test result, and the file count against the account count.",
+      "reply": ""
+     }
+    ],
+    "steps": [
+     {
+      "name": "asked",
+      "state": "done",
+      "count": 1,
+      "at": "2026-12-06T16:32:00.000Z"
+     },
+     {
+      "name": "look",
+      "state": "done",
+      "count": 24,
+      "at": "2026-12-06T16:55:00.000Z"
+     },
+     {
+      "name": "change",
+      "state": "done",
+      "count": 9,
+      "at": "2026-12-06T16:50:00.000Z"
+     },
+     {
+      "name": "test",
+      "state": "done",
+      "count": 4,
+      "at": "2026-12-06T16:53:00.000Z"
+     },
+     {
+      "name": "push",
+      "state": "done",
+      "count": 1,
+      "at": "2026-12-06T16:57:00.000Z"
+     },
+     {
+      "name": "prove",
+      "state": "waiting",
+      "count": 3,
+      "at": "2026-12-06T17:29:00.000Z",
+      "on": "build",
+      "since": "2026-12-06T16:59:00.000Z"
+     },
+     {
+      "name": "reply",
+      "state": "pending",
+      "count": 0,
+      "at": ""
+     }
+    ],
+    "tasks": 1,
+    "answered": 0,
+    "since": "2026-12-06T16:59:00.000Z"
+   },
+   {
+    "repo": "scheduler-dags",
+    "name": "ship-214-scheduler-dags",
+    "bg_id": "b2",
+    "session_id": "00000000-0000-4000-8000-000000000002",
+    "state": "busy",
+    "needs": "",
+    "doing": "nightly export DAG triggered on dev",
+    "asked": "[TASK] Add a nightly DAG that starts the export worker, with one retry on failure.",
+    "asked_by": "invoice-export-lead",
+    "asked_at": "2026-12-06T16:44:00.000Z",
+    "replied": "",
+    "replied_at": "",
+    "ready_for_you": "",
+    "waiting": 0,
+    "exchanges": [
+     {
+      "asked": "[TASK] Add a nightly DAG that starts the export worker, with one retry on failure.",
+      "asked_by": "invoice-export-lead",
+      "asked_at": "2026-12-06T16:44:00.000Z",
+      "replied": "",
+      "replied_at": "",
+      "ready_for_you": "",
+      "request": "[TASK] Add a nightly DAG that starts the export worker, with one retry on failure.\nchain: invoice-export-lead\nbranch: new feat/nightly-export from origin/main\nRun it at 02:00 UTC with one retry after 10 minutes, and post to the export channel on a second failure.\nNeed back: the DAG id, a manual run's result in dev, and anything to set before prod.",
+      "reply": ""
+     }
+    ],
+    "steps": [
+     {
+      "name": "asked",
+      "state": "done",
+      "count": 1,
+      "at": "2026-12-06T16:44:00.000Z"
+     },
+     {
+      "name": "look",
+      "state": "done",
+      "count": 15,
+      "at": "2026-12-06T17:00:00.000Z"
+     },
+     {
+      "name": "change",
+      "state": "done",
+      "count": 6,
+      "at": "2026-12-06T17:06:00.000Z"
+     },
+     {
+      "name": "test",
+      "state": "done",
+      "count": 2,
+      "at": "2026-12-06T17:10:00.000Z"
+     },
+     {
+      "name": "push",
+      "state": "done",
+      "count": 1,
+      "at": "2026-12-06T17:14:00.000Z"
+     },
+     {
+      "name": "prove",
+      "state": "waiting",
+      "count": 2,
+      "at": "2026-12-06T17:28:00.000Z",
+      "on": "run",
+      "since": "2026-12-06T17:17:00.000Z"
+     },
+     {
+      "name": "reply",
+      "state": "pending",
+      "count": 0,
+      "at": ""
+     }
+    ],
+    "tasks": 1,
+    "answered": 0,
+    "since": "2026-12-06T17:17:00.000Z"
+   },
+   {
+    "repo": "platform",
+    "name": "ship-214-platform",
+    "bg_id": "b3",
+    "session_id": "00000000-0000-4000-8000-000000000003",
+    "state": "idle",
+    "needs": "",
+    "doing": "bucket policy ready; dev apply is yours",
+    "asked": "[TASK] Give the export worker write access to the ledger bucket.",
+    "asked_by": "invoice-export-lead",
+    "asked_at": "2026-12-06T16:20:00.000Z",
+    "replied": "DONE: The export worker can write to the ledger bucket; PR #33 is open.",
+    "replied_at": "2026-12-06T17:22:00.000Z",
+    "ready_for_you": "Dev is behind main by one commit. 1. On dev, cherry-pick 3f9a1c2. 2. Run terraform apply in envs/dev.",
+    "waiting": 0,
+    "exchanges": [
+     {
+      "asked": "[ASK] Which role does the export worker run as in dev?",
+      "asked_by": "invoice-export-lead",
+      "asked_at": "2026-12-06T16:30:00.000Z",
+      "replied": "ANSWER: It runs as export-worker-dev.",
+      "replied_at": "2026-12-06T16:45:00.000Z",
+      "ready_for_you": "",
+      "request": "[ASK] Which role does the export worker run as in dev?\nchain: invoice-export-lead\nI need the role name to grant it the bucket.",
+      "reply": "ANSWER: It runs as export-worker-dev.\nGrounding: envs/dev/roles.tf:8 · main@2e6a9f0 · dirty=no\nNot verified: none"
+     },
+     {
+      "asked": "[TASK] Give the export worker write access to the ledger bucket.",
+      "asked_by": "invoice-export-lead",
+      "asked_at": "2026-12-06T16:20:00.000Z",
+      "replied": "DONE: The export worker can write to the ledger bucket; PR #33 is open.",
+      "replied_at": "2026-12-06T17:22:00.000Z",
+      "ready_for_you": "Dev is behind main by one commit. 1. On dev, cherry-pick 3f9a1c2. 2. Run terraform apply in envs/dev.",
+      "request": "[TASK] Give the export worker write access to the ledger bucket.\nchain: invoice-export-lead\nbranch: new feat/export-writer from origin/main\nThe worker needs to put files under exports/ in the ledger bucket, in dev and prod. Read access is there already.\nNeed back: the policy change, the plan output, and anything I must apply myself.",
+      "reply": "DONE: The export worker can write to the ledger bucket; PR #33 is open.\nGrounding: envs/dev/ledger.tf:14 · feat/export-writer@5b81c0e · dirty=no\nNot verified: the apply itself; this session cannot run it.\nChanged: envs/dev/ledger.tf +18/-0, envs/prod/ledger.tf +18/-0\nTests: terraform validate → ok; terraform plan in envs/dev → 1 to add, 0 to change\nCommitted: 5b81c0e\nReady for you: Dev is behind main by one commit. 1. On dev, cherry-pick 3f9a1c2. 2. Run terraform apply in envs/dev."
+     }
+    ],
+    "steps": [
+     {
+      "name": "asked",
+      "state": "done",
+      "count": 2,
+      "at": "2026-12-06T16:20:00.000Z"
+     },
+     {
+      "name": "look",
+      "state": "done",
+      "count": 30,
+      "at": "2026-12-06T16:50:00.000Z"
+     },
+     {
+      "name": "change",
+      "state": "done",
+      "count": 5,
+      "at": "2026-12-06T17:00:00.000Z"
+     },
+     {
+      "name": "test",
+      "state": "done",
+      "count": 3,
+      "at": "2026-12-06T17:10:00.000Z"
+     },
+     {
+      "name": "push",
+      "state": "done",
+      "count": 1,
+      "at": "2026-12-06T17:15:00.000Z"
+     },
+     {
+      "name": "prove",
+      "state": "skipped",
+      "count": 0,
+      "at": ""
+     },
+     {
+      "name": "reply",
+      "state": "done",
+      "count": 2,
+      "at": "2026-12-06T17:22:00.000Z"
+     }
+    ],
+    "tasks": 2,
+    "answered": 2,
+    "since": "2026-12-06T17:22:00.000Z"
+   },
+   {
+    "repo": "ledger-api",
+    "name": "ship-214-ledger-api",
+    "bg_id": "b4",
+    "session_id": "00000000-0000-4000-8000-000000000004",
+    "state": "busy",
+    "needs": "",
+    "doing": "running the export tests against dev",
+    "asked": "[TASK] Paginate GET /exports: 100 rows a page, with a test for the last page.",
+    "asked_by": "invoice-export-lead",
+    "asked_at": "2026-12-06T16:50:00.000Z",
+    "replied": "",
+    "replied_at": "",
+    "ready_for_you": "",
+    "waiting": 0,
+    "exchanges": [
+     {
+      "asked": "[TASK] Paginate GET /exports: 100 rows a page, with a test for the last page.",
+      "asked_by": "invoice-export-lead",
+      "asked_at": "2026-12-06T16:50:00.000Z",
+      "replied": "",
+      "replied_at": "",
+      "ready_for_you": "",
+      "request": "[TASK] Paginate GET /exports: 100 rows a page, with a test for the last page.\nchain: invoice-export-lead\nbranch: feat/export-pages\nGET /exports returns every row today, about 40,000 in dev. Return 100 a page with a cursor, keep the old shape when no cursor is given, and add a test for a last page that is not full.\nNeed back: the response shape, the test result, and the timing against dev.",
+      "reply": ""
+     },
+     {
+      "asked": "[ASK] Does GET /exports sort by created time or by id?",
+      "asked_by": "invoice-export-lead",
+      "asked_at": "2026-12-06T16:05:00.000Z",
+      "replied": "ANSWER: By id, ascending; created times can repeat.",
+      "replied_at": "2026-12-06T16:30:00.000Z",
+      "ready_for_you": "",
+      "request": "[ASK] Does GET /exports sort by created time or by id?\nchain: invoice-export-lead",
+      "reply": "ANSWER: By id, ascending; created times can repeat.\nGrounding: app/exports/routes.py:42 · main@9c3d0aa · dirty=no\nNot verified: none"
+     }
+    ],
+    "steps": [
+     {
+      "name": "asked",
+      "state": "done",
+      "count": 2,
+      "at": "2026-12-06T16:32:00.000Z"
+     },
+     {
+      "name": "look",
+      "state": "done",
+      "count": 41,
+      "at": "2026-12-06T17:27:00.000Z"
+     },
+     {
+      "name": "change",
+      "state": "done",
+      "count": 17,
+      "at": "2026-12-06T17:21:00.000Z"
+     },
+     {
+      "name": "test",
+      "state": "done",
+      "count": 8,
+      "at": "2026-12-06T17:23:00.000Z"
+     },
+     {
+      "name": "push",
+      "state": "done",
+      "count": 2,
+      "at": "2026-12-06T17:24:00.000Z"
+     },
+     {
+      "name": "prove",
+      "state": "active",
+      "count": 5,
+      "at": "2026-12-06T17:29:00.000Z"
+     },
+     {
+      "name": "reply",
+      "state": "pending",
+      "count": 1,
+      "at": "2026-12-06T16:59:00.000Z"
+     }
+    ],
+    "tasks": 2,
+    "answered": 1,
+    "since": "2026-12-06T17:24:00.000Z"
+   }
+  ]
+ },
+ {
+  "key": "SHIP-230",
+  "title": "Move receipts to the new store",
+  "url": "https://linear.app/example/issue/SHIP-230",
+  "lead": "receipts-lead",
+  "lead_session": "00000000-0000-4000-8000-000000000200",
+  "lead_state": "idle",
+  "opened": "2026-12-05",
+  "closed": "",
+  "problems": [],
+  "tickets": [
+   {
+    "key": "SHIP-231",
+    "repo": "receipts-store",
+    "title": "Copy receipts to the new store",
+    "status": "In Progress",
+    "branches": [
+     {
+      "name": "ship-231-copy",
+      "repo": "receipts-store",
+      "where": "~/src/ship-231-copy (clean)",
+      "pr": "",
+      "linked": false
+     }
+    ],
+    "links": []
+   },
+   {
+    "key": "SHIP-232",
+    "repo": "receipts-api",
+    "title": "Read receipts from the new store",
+    "status": "Todo",
+    "branches": [],
+    "links": []
+   }
+  ],
+  "peers": [
+   {
+    "repo": "receipts-store",
+    "name": "ship-230-receipts-store",
+    "bg_id": "b5",
+    "session_id": "00000000-0000-4000-8000-000000000005",
+    "state": "blocked",
+    "needs": "Which bucket should the old receipts go to, archive or cold?",
+    "doing": "copying the March receipts",
+    "asked": "[TASK] Copy every receipt from before 2026 into the new store.",
+    "asked_by": "receipts-lead",
+    "asked_at": "2026-12-06T16:38:00.000Z",
+    "replied": "",
+    "replied_at": "",
+    "ready_for_you": "",
+    "waiting": 0,
+    "exchanges": [
+     {
+      "asked": "[TASK] Copy every receipt from before 2026 into the new store.",
+      "asked_by": "receipts-lead",
+      "asked_at": "2026-12-06T16:38:00.000Z",
+      "replied": "",
+      "replied_at": "",
+      "ready_for_you": "",
+      "request": "[TASK] Copy every receipt from before 2026 into the new store.\nchain: receipts-lead\nbranch: current\nAbout 1.2 million receipts sit in the old table. Copy them month by month, keep their ids, and skip any that are already in the new store.\nNeed back: the count copied per month and any receipt that failed.",
+      "reply": ""
+     }
+    ],
+    "steps": [
+     {
+      "name": "asked",
+      "state": "done",
+      "count": 1,
+      "at": "2026-12-06T16:38:00.000Z"
+     },
+     {
+      "name": "look",
+      "state": "done",
+      "count": 12,
+      "at": "2026-12-06T17:05:00.000Z"
+     },
+     {
+      "name": "change",
+      "state": "active",
+      "count": 4,
+      "at": "2026-12-06T17:11:00.000Z"
+     },
+     {
+      "name": "test",
+      "state": "pending",
+      "count": 0,
+      "at": ""
+     },
+     {
+      "name": "push",
+      "state": "pending",
+      "count": 0,
+      "at": ""
+     },
+     {
+      "name": "prove",
+      "state": "pending",
+      "count": 0,
+      "at": ""
+     },
+     {
+      "name": "reply",
+      "state": "pending",
+      "count": 0,
+      "at": ""
+     }
+    ],
+    "tasks": 1,
+    "answered": 0,
+    "since": "2026-12-06T17:11:00.000Z"
+   },
+   {
+    "repo": "receipts-api",
+    "name": "ship-230-receipts-api",
+    "bg_id": "b6",
+    "session_id": "00000000-0000-4000-8000-000000000006",
+    "state": "idle",
+    "needs": "",
+    "doing": "",
+    "asked": "",
+    "asked_by": "",
+    "asked_at": "",
+    "replied": "",
+    "replied_at": "",
+    "ready_for_you": "",
+    "waiting": 0,
+    "exchanges": [],
+    "steps": [],
+    "tasks": 0,
+    "answered": 0,
+    "since": "2026-12-06T15:55:00.000Z"
+   }
+  ]
+ }
+]

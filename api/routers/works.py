@@ -28,10 +28,10 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Annotated, Any, Callable, Optional
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
 from config import settings
 
@@ -85,6 +85,24 @@ class WorkTicket(BaseModel):
     karma_ticket: Optional[TicketRef] = None
 
 
+# Fields added in later local-agent versions; a null reads as empty
+Count = Annotated[int, BeforeValidator(lambda v: v or 0)]
+Text = Annotated[str, BeforeValidator(lambda v: v or "")]
+
+
+class WorkStep(BaseModel):
+    """One of the seven steps every peer's work moves through: asked, look, change, test, push, prove, reply."""
+
+    name: Text = ""
+    # done | skipped | active | waiting | pending
+    state: Text = ""
+    count: Count = 0
+    at: Text = ""
+    # A waiting step: what it waits on (build, deploy, run, checks or timer) and since when
+    on: Text = ""
+    since: Text = ""
+
+
 class WorkPeer(BaseModel):
     repo: str = ""
     name: str = ""
@@ -98,7 +116,41 @@ class WorkPeer(BaseModel):
     asked_at: str = ""
     replied: str = ""
     replied_at: str = ""
+    # Claude Code's one-line note on the session, and what its last reply left for the user
+    doing: Text = ""
+    ready_for_you: Text = ""
+    # Requests still unanswered besides the one shown
+    waiting: Count = 0
+    # None from a local-agent older than 0.14; empty when the peer has no request
+    steps: Optional[list[WorkStep]] = None
+    tasks: Count = 0
+    answered: Count = 0
+    # When the peer entered its current state
+    since: Text = ""
+    # The whole text of the request shown and of its reply; `asked` and `replied` are their first lines
+    request: Text = ""
+    reply: Text = ""
     session: Optional[SessionRef] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _whole_text(cls, data: Any) -> Any:
+        """local-agent 0.14 sends whole texts only in `exchanges`, a peer's recent requests; take the shown one's."""
+        if not isinstance(data, dict) or data.get("request") or not data.get("asked"):
+            return data
+        shown = next(
+            (
+                e
+                for e in data.get("exchanges") or []
+                if isinstance(e, dict)
+                and e.get("asked_at") == data.get("asked_at")
+                and e.get("asked") == data.get("asked")
+            ),
+            None,
+        )
+        if shown is None:
+            return data
+        return {**data, "request": shown.get("request"), "reply": shown.get("reply")}
 
 
 class Work(BaseModel):
@@ -112,6 +164,8 @@ class Work(BaseModel):
     closed: str = ""
     tickets: list[WorkTicket] = Field(default_factory=list)
     peers: list[WorkPeer] = Field(default_factory=list)
+    # What local-agent could not read for this Work, one line each
+    problems: list[str] = Field(default_factory=list)
     lead_session_ref: Optional[SessionRef] = None
 
 
