@@ -43,8 +43,34 @@ function chain(handoff = false): Work {
 	};
 }
 
-describe('map geometry: labels', () => {
-	it('draws two feeds between one pair as one arrow with both labels joined', () => {
+/** north feeds sink and hands off to it; south, a row below, feeds three repos */
+function fanOut(): Work {
+	const base = WORK.steps.find((s) => s.id === 's2')!;
+	return {
+		...WORK,
+		tickets: [],
+		peers: [],
+		steps: [{ ...base, id: 'h1', repo: 'north', to_repo: 'sink', ticket: '' }],
+		parts: [
+			{ repo: 'north', part: 'Finds', feeds: [{ repo: 'sink', label: 'row files' }] },
+			{
+				repo: 'south',
+				part: 'Refills',
+				feeds: [
+					{ repo: 'sink', label: 'late-data file' },
+					{ repo: 'relay', label: 'refill messages' },
+					{ repo: 'store', label: 'functions and queues' }
+				]
+			},
+			{ repo: 'sink', part: 'Counts', feeds: [] },
+			{ repo: 'relay', part: 'Sends', feeds: [] },
+			{ repo: 'store', part: 'Keeps', feeds: [] }
+		]
+	};
+}
+
+describe('map geometry: arrows', () => {
+	it('draws two feeds between one pair as one arrow', () => {
 		const work = {
 			...WORK,
 			parts: WORK.parts.map((p) =>
@@ -59,39 +85,48 @@ describe('map geometry: labels', () => {
 					: p
 			)
 		};
-		const flows = geometry(work).flows.filter((f) => f.from === 'collector');
-		expect(flows).toHaveLength(1);
-		expect(flows[0].label).toBe('row files · row counts');
+		expect(geometry(work).flows.filter((f) => f.from === 'collector')).toHaveLength(1);
 	});
 
-	it('keeps every line of the fixture out of every label, and the labels apart, at full size', () => {
-		const g = geometry(WORK);
-		const boxes = g.flows.map((f) => f.box).filter((b): b is Box => b !== null);
-		expect(boxes).toHaveLength(3);
-		for (const line of [...g.flows, ...g.routes]) {
-			const points = samplePath(line.path, 24);
-			expect(points.length).toBeGreaterThanOrEqual(24);
-			for (const p of points) for (const b of boxes) expect(inside(p, b)).toBe(false);
-		}
-		for (const [i, a] of boxes.entries()) {
-			for (const b of boxes.slice(i + 1)) expect(overlap(a, b)).toBe(false);
+	it('draws no labels on the lines, at either size', () => {
+		for (const size of [FULL, COMPACT]) {
+			const g = geometry(WORK, size);
+			expect(g.flows).toHaveLength(3);
+			for (const f of g.flows) {
+				expect(Object.keys(f).sort()).toEqual(['d', 'from', 'head', 'path', 'to']);
+			}
 		}
 	});
 
-	it('puts each label next to the node it leaves, inside the gap', () => {
-		const g = geometry(WORK);
-		for (const f of g.flows) {
-			const from = g.nodes.get(f.from)!;
-			expect(f.box!.x).toBeGreaterThan(from.x + from.w);
-			expect(f.box!.x + f.box!.w).toBeLessThan(from.x + from.w + FULL.colGap);
-			expect(f.box!.y + f.box!.h).toBeLessThan(from.y + from.h / 2);
-		}
+	it('gives a full node room for its feeds', () => {
+		expect([FULL.w, FULL.h, FULL.colGap, FULL.rowGap]).toEqual([210, 136, 93, 40]);
+		expect([COMPACT.w, COMPACT.h, COMPACT.colGap]).toEqual([132, 56, 24]);
 	});
 
-	it('has no label boxes in compact size, and still one arrow per pair', () => {
-		const g = geometry(WORK, COMPACT);
-		expect(g.flows.every((f) => f.box === null)).toBe(true);
-		expect(g.flows).toHaveLength(3);
+	it('keeps every line and number out of every node when a lower repo fans out', () => {
+		for (const size of [FULL, COMPACT]) {
+			const g = geometry(fanOut(), size);
+			const nodes = [...g.nodes.values()];
+			expect(g.flows).toHaveLength(4);
+			for (const line of [...g.flows, ...g.routes]) {
+				const points = samplePath(line.path, 24);
+				expect(points.length).toBeGreaterThanOrEqual(24);
+				for (const p of points) for (const n of nodes) expect(inside(p, n)).toBe(false);
+			}
+			for (const { mark } of g.routes) {
+				const circle = {
+					x: mark[0] - size.r,
+					y: mark[1] - size.r,
+					w: 2 * size.r,
+					h: 2 * size.r
+				};
+				for (const n of nodes) expect(overlap(circle, n)).toBe(false);
+				expect(mark[0]).toBeGreaterThan(0);
+				expect(mark[0]).toBeLessThan(g.width);
+				expect(mark[1]).toBeGreaterThan(0);
+				expect(mark[1]).toBeLessThan(g.height);
+			}
+		}
 	});
 });
 

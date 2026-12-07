@@ -11,11 +11,11 @@ export interface MapSize {
 	reach: number;
 	/** Radius of a hand-off's number */
 	r: number;
-	/** Length of each arrow's straight start, which carries its label; 0 draws no labels */
+	/** Length of each arrow's straight start, before it bends to its target */
 	run: number;
 }
 
-export const FULL: MapSize = { w: 210, h: 112, colGap: 93, rowGap: 40, reach: 18, r: 10, run: 60 };
+export const FULL: MapSize = { w: 210, h: 136, colGap: 93, rowGap: 40, reach: 18, r: 10, run: 60 };
 export const COMPACT: MapSize = { w: 132, h: 56, colGap: 24, rowGap: 40, reach: 16, r: 8, run: 0 };
 
 const GUTTER = 28;
@@ -24,9 +24,6 @@ const PAD = 4;
 const DROP = 14;
 const LANE_DEPTH = 24;
 const LANE_STEP = 22;
-/** Label width estimate: 11 px text at a generous 6.2 px a character, 14 px a line */
-const CHAR = 6.2;
-const LINE = 14;
 
 export type Point = [number, number];
 
@@ -49,13 +46,10 @@ export interface MapPath {
 	segments: Segment[];
 }
 
+/** One arrow per pair of repos, however many feeds run between them */
 export interface DrawnFlow {
 	from: string;
 	to: string;
-	/** Every feed between the pair, in record order */
-	label: string;
-	/** Where the label sits; null when labels are not drawn */
-	box: Box | null;
 	path: MapPath;
 	d: string;
 	head: string;
@@ -134,33 +128,13 @@ function pointAtX(path: MapPath, x: number): Point {
 	return from;
 }
 
-/** The height of a label `width` px wide, wrapped word by word */
-export function labelHeight(text: string, width: number): number {
-	const perLine = Math.max(1, Math.floor(width / CHAR));
-	let lines = 1;
-	let used = 0;
-	for (const word of text.split(/\s+/).filter(Boolean)) {
-		let rest = word.length;
-		if (used && used + 1 + rest > perLine) {
-			lines++;
-			used = 0;
-		} else if (used) used += 1;
-		while (rest > perLine - used) {
-			rest -= perLine - used;
-			lines++;
-			used = 0;
-		}
-		used += rest;
-	}
-	return lines * LINE + 2;
-}
-
 const line = (to: Point): Segment => ({ to });
 
-function draw(work: Work, layout: MapLayout, size: MapSize, offset: number): MapGeometry {
+/** Where every node, arrow and hand-off of the map goes, in px */
+export function mapGeometry(work: Work, layout: MapLayout, size: MapSize): MapGeometry {
 	const { w, h, colGap, rowGap, reach, run } = size;
 	const left = (col: number) => GUTTER + col * (w + colGap);
-	const top = (row: number) => PAD + offset + row * (h + rowGap);
+	const top = (row: number) => PAD + row * (h + rowGap);
 	const colOf = new Map(layout.nodes.map((n) => [n.repo, n.col]));
 	const nodes = new Map<string, Box>(
 		layout.nodes.map((n) => [n.repo, { x: left(n.col), y: top(n.row), w, h }])
@@ -199,35 +173,15 @@ function draw(work: Work, layout: MapLayout, size: MapSize, offset: number): Map
 		return { path: { start, segments }, under: null };
 	}
 
-	const pairs = new Map<string, { from: string; to: string; labels: string[] }>();
-	for (const f of layout.flows) {
-		const key = JSON.stringify([f.from, f.to]);
-		const pair = pairs.get(key) ?? { from: f.from, to: f.to, labels: [] };
-		if (f.label.trim()) pair.labels.push(f.label.trim());
-		pairs.set(key, pair);
-	}
-	const outgoing = new Map<string, number>();
-	for (const { from } of pairs.values()) outgoing.set(from, (outgoing.get(from) ?? 0) + 1);
+	const pairs = new Map<string, { from: string; to: string }>();
+	for (const { from, to } of layout.flows) pairs.set(JSON.stringify([from, to]), { from, to });
 
-	const stacked = new Map<string, number>();
-	const flows: DrawnFlow[] = [...pairs.values()].map(({ from, to, labels }) => {
+	const flows: DrawnFlow[] = [...pairs.values()].map(({ from, to }) => {
 		const { path } = across(from, to, 0, 1);
 		const end = path.segments[path.segments.length - 1].to;
-		const joined = labels.join(' · ');
-		const label = joined && (outgoing.get(from) ?? 0) > 1 ? `${to}: ${joined}` : joined;
-		let box: Box | null = null;
-		if (run && label) {
-			const bw = run - 6;
-			const bh = labelHeight(label, bw);
-			const below = stacked.get(from) ?? 0;
-			box = { x: path.start[0] + 4, y: path.start[1] - 3 - below - bh, w: bw, h: bh };
-			stacked.set(from, below + bh + 2);
-		}
 		return {
 			from,
 			to,
-			label,
-			box,
 			path,
 			d: pathD(path),
 			head: `M ${end[0] - 7} ${end[1] - 4} L ${end[0]} ${end[1]} L ${end[0] - 7} ${end[1] + 4} Z`
@@ -299,15 +253,4 @@ function draw(work: Work, layout: MapLayout, size: MapSize, offset: number): Map
 		width: left(layout.cols - 1) + w + PAD,
 		height: bottom + PAD
 	};
-}
-
-/** Where every node, arrow, label and hand-off of the map goes, in px */
-export function mapGeometry(work: Work, layout: MapLayout, size: MapSize): MapGeometry {
-	const first = draw(work, layout, size, 0);
-	const highest = Math.min(
-		PAD,
-		...first.flows.flatMap((f) => (f.box ? [f.box.y] : [])),
-		...first.routes.map((r) => r.mark[1] - size.r)
-	);
-	return highest < PAD ? draw(work, layout, size, PAD - highest) : first;
 }

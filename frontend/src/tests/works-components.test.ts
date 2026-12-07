@@ -385,32 +385,64 @@ describe('WorkMap', () => {
 			props: { work: { ...WORK, steps: [...WORK.steps, back] }, joined: true }
 		});
 		expect(container.querySelectorAll('[data-handoff-n]')).toHaveLength(3);
-		expect(container.querySelector('[data-route="3"]')?.getAttribute('d')).toMatch(/L 28 74$/);
+		expect(container.querySelector('[data-route="3"]')?.getAttribute('d')).toMatch(/L 28 86$/);
 	});
-	it('draws two feeds between one pair as one arrow and one label holding both', () => {
-		const parts = WORK.parts.map((p) =>
-			p.repo === 'collector'
-				? {
-						...p,
-						feeds: [
-							{ repo: 'exporter', label: 'row files' },
-							{ repo: 'exporter', label: 'row counts' }
-						]
-					}
-				: p
-		);
-		const { container } = render(WorkMap, {
-			props: { work: { ...WORK, parts }, joined: true }
-		});
+	const feeding = (feeds: { repo: string; label: string }[]) => ({
+		...WORK,
+		parts: WORK.parts.map((p) => (p.repo === 'collector' ? { ...p, feeds } : p))
+	});
+	const feedLines = (container: HTMLElement, repo: string) =>
+		[...container.querySelectorAll(`a[data-repo="${repo}"] [data-feed]`)].map((l) => ({
+			text: l.textContent?.trim(),
+			title: l.getAttribute('title')
+		}));
+	it('says what a repo feeds inside its node, as text a screen reader reads', () => {
+		const { container } = render(WorkMap, { props: { work: WORK, joined: true } });
+		expect(feedLines(container, 'collector')).toEqual([
+			{ text: '→ exporter: row files', title: '→ exporter: row files' }
+		]);
+		expect(feedLines(container, 'exporter')).toEqual([]);
+		const line = container.querySelector('a[data-repo="collector"] [data-feed]')!;
+		expect(line.closest('[aria-hidden="true"]')).toBeNull();
+		expect(line.className).toContain('truncate');
+	});
+	it('draws two feeds between one pair as one arrow, and says both on one line', () => {
+		const work = feeding([
+			{ repo: 'exporter', label: 'row files' },
+			{ repo: 'exporter', label: 'row counts' }
+		]);
+		const { container } = render(WorkMap, { props: { work, joined: true } });
 		expect(container.querySelectorAll('[data-flow]')).toHaveLength(3);
-		const labels = [...container.querySelectorAll('[data-flow-label]')].map((l) =>
-			l.textContent?.trim()
+		expect(feedLines(container, 'collector').map((l) => l.text)).toEqual([
+			'→ exporter: row files · row counts'
+		]);
+	});
+	it('says the first target of three and how many more, with the rest in the title', () => {
+		const work = feeding([
+			{ repo: 'exporter', label: 'row files' },
+			{ repo: 'scheduler', label: 'run times' },
+			{ repo: 'infra', label: 'bucket names' }
+		]);
+		const { container } = render(WorkMap, { props: { work, joined: true } });
+		expect(feedLines(container, 'collector')).toEqual([
+			{ text: '→ exporter: row files', title: '→ exporter: row files' },
+			{ text: '→ and 2 more', title: '→ scheduler: run times\n→ infra: bucket names' }
+		]);
+	});
+	it('draws no labels on the lines and no feed lines when compact', () => {
+		const full = render(WorkMap, { props: { work: WORK, joined: true } });
+		expect(full.container.querySelectorAll('[data-flow-label]')).toHaveLength(0);
+		expect(full.container.querySelectorAll('svg[data-map] text')).toHaveLength(
+			full.container.querySelectorAll('[data-handoff-n] text').length
 		);
-		expect(labels).toHaveLength(3);
-		expect(labels).toContain('row files · row counts');
-		for (const l of container.querySelectorAll('[data-flow-label]')) {
-			expect(l.className).toContain('bg-[var(--bg-base)]');
-		}
+		expect(full.container.querySelectorAll('[data-map-box] > div > span')).toHaveLength(0);
+		cleanup();
+		const { container } = render(WorkMap, {
+			props: { work: WORK, joined: true, compact: true }
+		});
+		expect(container.querySelectorAll('[data-flow-label]')).toHaveLength(0);
+		expect(container.querySelectorAll('[data-feed]')).toHaveLength(0);
+		expect(container.querySelector('a[data-repo="collector"]')?.textContent).not.toMatch(/→/);
 	});
 	it('takes every colour from a token', () => {
 		const { container } = render(WorkMap, { props: { work: WORK, joined: true } });
