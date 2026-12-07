@@ -2,7 +2,13 @@
 	import type { Work } from '$lib/api-types';
 	import { mapLayout } from '$lib/utils/works-map';
 	import { COMPACT, FULL, mapGeometry } from '$lib/utils/works-map-geometry';
-	import { needItems, repoHref, repoTone, workRepos, type ViewTone } from '$lib/utils/works-view';
+	import {
+		needItems,
+		repoHref,
+		repoState,
+		workRepos,
+		type ViewTone
+	} from '$lib/utils/works-view';
 	import RepoMark from './RepoMark.svelte';
 	import StateChip from './StateChip.svelte';
 
@@ -16,14 +22,6 @@
 	}
 
 	let { work, joined, activeRepo, compact = false }: Props = $props();
-
-	const WORDS: Record<ViewTone, string> = {
-		needs: 'Needs you',
-		working: 'Working',
-		waiting: 'Waiting',
-		idle: 'Idle',
-		open: 'Not confirmed'
-	};
 
 	interface Card {
 		repo: string;
@@ -66,12 +64,10 @@
 			}
 		}
 		const tickets = work.tickets.filter((t) => t.repo === repo).length;
-		const tone = repoTone(work, repo);
 		return {
 			repo,
 			part: work.parts.find((p) => p.repo === repo)?.part ?? '',
-			tone,
-			label: work.closed ? 'Closed' : WORDS[tone],
+			...repoState(work, repo),
 			needs: needItems(work, { repo }).length,
 			counts: `${plural(tickets, 'ticket')} · ${joined ? plural(prs.size, 'PR') : 'PRs not read'}`,
 			href: repoHref(work, repo),
@@ -89,14 +85,16 @@
 	const drawing = $derived(layout ? mapGeometry(work, layout, size) : null);
 </script>
 
-{#snippet node(c: Card)}
+{#snippet node(c: Card, fixed: boolean)}
 	{@const active = c.repo === activeRepo}
 	<a
 		href={c.href}
 		data-repo={c.repo}
 		data-sveltekit-noscroll
 		aria-current={active ? 'true' : undefined}
-		class="flex h-full w-full flex-col overflow-hidden rounded-xl border bg-[var(--bg-base)] hover:bg-[var(--bg-subtle)] {active
+		class="flex w-full flex-col overflow-hidden rounded-xl border bg-[var(--bg-base)] hover:bg-[var(--bg-subtle)] {fixed
+			? 'h-full'
+			: ''} {active
 			? 'border-[var(--text-primary)] shadow-[0_0_0_1px_var(--text-primary)]'
 			: 'border-[var(--border-hover)] hover:border-[var(--text-faint)]'} {compact
 			? 'justify-center px-2.5'
@@ -104,10 +102,10 @@
 	>
 		{#if compact}
 			<span class="flex min-w-0 items-center gap-2">
-				<RepoMark tone={c.tone} repo={c.repo} />
+				<RepoMark tone={c.tone} repo={c.repo} label={c.label} />
 				<span
 					aria-hidden="true"
-					class="truncate text-sm font-semibold text-[var(--text-primary)]"
+					class="line-clamp-2 min-w-0 text-sm leading-tight font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]"
 					title={c.repo}>{c.repo}</span
 				>
 			</span>
@@ -166,16 +164,16 @@
 						fill="none"
 						stroke-width="1.5"
 						stroke-linejoin="round"
-						style:stroke="var(--text-faint)"
+						style:stroke="var(--text-muted)"
 					/>
-					<path d={f.head} style:fill="var(--text-faint)" />
+					<path data-flow-head d={f.head} style:fill="var(--text-muted)" />
 				{/each}
 				{#each drawing.routes as r (r.n)}
 					<path
 						data-route={r.n}
 						d={r.d}
 						fill="none"
-						stroke-width="1.5"
+						stroke-width="2"
 						stroke-linejoin="round"
 						stroke-dasharray={r.open ? '5 4' : undefined}
 						style:stroke={r.open ? 'var(--warning)' : 'var(--text-muted)'}
@@ -215,16 +213,20 @@
 						style:width="{spot.w}px"
 						style:height="{spot.h}px"
 					>
-						{@render node(cardOf.get(n.repo)!)}
+						{@render node(cardOf.get(n.repo)!, true)}
 					</li>
 				{/each}
 			</ul>
 		</div>
 	{:else}
-		<ul aria-label="Repos" class="flex flex-wrap gap-3 p-1">
+		<ul aria-label="Repos" class="flex flex-wrap items-start gap-3 p-1">
 			{#each cards as c (c.repo)}
-				<li class="shrink-0" style:width="{size.w}px" style:height="{size.h}px">
-					{@render node(c)}
+				<li
+					class="shrink-0"
+					style:width="{size.w}px"
+					style:height={compact ? `${size.h}px` : undefined}
+				>
+					{@render node(c, compact)}
 				</li>
 			{/each}
 		</ul>

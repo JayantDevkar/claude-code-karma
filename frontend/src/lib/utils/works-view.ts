@@ -15,6 +15,10 @@ export interface NeedItem {
 	href: string;
 	/** The repo the item belongs to; empty when it belongs to no one repo */
 	repo: string;
+	/** The ticket the item belongs to; empty when it belongs to none */
+	ticket: string;
+	/** A recorded step, an agent's question, or a line lifted from a task's reply */
+	from: 'step' | 'agent' | 'reply';
 	step?: WorkStepRec;
 }
 
@@ -178,6 +182,8 @@ export function needItems(work: Work, scope?: Scope): NeedItem[] {
 		at: step.at,
 		href: stepHref(work, step),
 		repo: step.repo,
+		ticket: step.ticket,
+		from: 'step',
 		step
 	}));
 	for (const peer of work.peers) {
@@ -187,39 +193,35 @@ export function needItems(work: Work, scope?: Scope): NeedItem[] {
 			word: 'Answer',
 			text: peer.needs,
 			at: peer.since,
-			href: repoHref(work, peer.repo),
-			repo: peer.repo
+			href: peer.repo ? repoHref(work, peer.repo) : workHref(work),
+			repo: peer.repo,
+			ticket: '',
+			from: 'agent'
 		});
 	}
 	if (hasActionSteps(work)) return items;
+	const fromReply = (task: WorkTask, word: string, text: string): NeedItem => ({
+		work,
+		word,
+		text,
+		at: task.answered_at,
+		href: repoHref(work, task.repo, task.ticket || undefined),
+		repo: task.repo,
+		ticket: task.ticket,
+		from: 'reply'
+	});
 	const latest = new Map<string, WorkTask>();
 	for (const task of work.tasks) {
 		const prior = latest.get(task.repo);
 		if (!prior || askedTime(task) >= askedTime(prior)) latest.set(task.repo, task);
 	}
 	for (const task of latest.values()) {
-		if (!task.ready_for_you || !inScope(task.repo, task.ticket, scope)) continue;
-		items.push({
-			work,
-			word: 'Do',
-			text: task.ready_for_you,
-			at: task.answered_at,
-			href: repoHref(work, task.repo, task.ticket || undefined),
-			repo: task.repo
-		});
+		if (task.ready_for_you && inScope(task.repo, task.ticket, scope))
+			items.push(fromReply(task, 'Handed back', task.ready_for_you));
 	}
 	for (const task of work.tasks) {
 		if (!inScope(task.repo, task.ticket, scope)) continue;
-		for (const line of task.open) {
-			items.push({
-				work,
-				word: 'Decide',
-				text: line,
-				at: task.answered_at,
-				href: repoHref(work, task.repo, task.ticket || undefined),
-				repo: task.repo
-			});
-		}
+		for (const line of task.open) items.push(fromReply(task, 'Left to you', line));
 	}
 	return items;
 }
@@ -228,19 +230,32 @@ export function allNeeds(works: Work[]): NeedItem[] {
 	return works.flatMap((w) => needItems(w)).sort(byAt);
 }
 
-/** Repos in the order of the record's parts, then its peers, then its tickets */
+/** Repos in the order of the record's parts, peers and tickets, then those only a step or task names */
 export function workRepos(work: Work): string[] {
-	const repos = [...work.parts, ...work.peers, ...work.tickets].map((x) => x.repo);
+	const repos = [
+		...[...work.parts, ...work.peers, ...work.tickets].map((x) => x.repo),
+		...work.steps.flatMap((s) => [s.repo, s.to_repo]),
+		...work.tasks.map((t) => t.repo)
+	];
 	return [...new Set(repos.filter(Boolean))];
 }
 
-export function repoTone(work: Work, repo: string): ViewTone {
-	if (work.closed) return 'idle';
-	if (needItems(work, { repo }).length) return 'needs';
+/** The one rule for a repo's state, in tone and words; the first rule that holds wins */
+export function repoState(work: Work, repo: string): { tone: ViewTone; label: string } {
+	if (work.closed) return { tone: 'idle', label: 'Closed' };
+	if (needItems(work, { repo }).length) return { tone: 'needs', label: 'Needs you' };
 	const peers = work.peers.filter((p) => p.repo === repo);
-	if (peers.some((p) => p.state === 'busy')) return 'working';
-	if (peers.some((p) => p.routine.some((r) => r.state === 'waiting'))) return 'waiting';
-	return 'idle';
+	if (peers.some((p) => p.state === 'busy')) return { tone: 'working', label: 'Working' };
+	if (peers.some((p) => p.routine.some((r) => r.state === 'waiting')))
+		return { tone: 'waiting', label: 'Waiting' };
+	if (peers.some((p) => p.state === 'idle')) return { tone: 'idle', label: 'Idle' };
+	if (!peers.length) return { tone: 'idle', label: 'No agent' };
+	const word = peers[0].state.trim() || 'state unknown';
+	return { tone: 'idle', label: word[0].toUpperCase() + word.slice(1) };
+}
+
+export function repoTone(work: Work, repo: string): ViewTone {
+	return repoState(work, repo).tone;
 }
 
 export function handoffs(work: Work): WorkStepRec[] {
@@ -257,7 +272,7 @@ export function workCounts(
 ): {
 	prsOpen: number;
 	prsMerged: number;
-	ticketsNotStarted: number;
+	ticketsNoBranch: number;
 	checks: number;
 	checksProven: number;
 	needs: number;
@@ -274,7 +289,7 @@ export function workCounts(
 	return {
 		prsOpen: states.filter((s) => s === 'open').length,
 		prsMerged: states.filter((s) => s === 'merged').length,
-		ticketsNotStarted: joined ? work.tickets.filter((t) => !t.branches.length).length : 0,
+		ticketsNoBranch: joined ? work.tickets.filter((t) => !t.branches.length).length : 0,
 		checks: all.length,
 		checksProven: all.filter(isProven).length,
 		needs: needItems(work).length

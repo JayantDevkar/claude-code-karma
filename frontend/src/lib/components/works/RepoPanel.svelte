@@ -12,8 +12,8 @@
 		needItems,
 		nextUnknown,
 		repoHref,
-		workRepos,
-		type ViewTone
+		repoState,
+		workRepos
 	} from '$lib/utils/works-view';
 	import DecisionList from './DecisionList.svelte';
 	import NeedsYou from './NeedsYou.svelte';
@@ -59,12 +59,7 @@
 		].filter(Boolean)
 	);
 
-	function chip(peer: WorkPeer): { tone: ViewTone; label: string } {
-		const label = peer.state === 'busy' ? 'working' : peer.state || 'state unknown';
-		if (peer.needs && !work.closed) return { tone: 'needs', label };
-		if (peer.state === 'busy') return { tone: 'working', label };
-		return { tone: peer.state === 'blocked' ? 'open' : 'idle', label };
-	}
+	const state = $derived(repoState(work, repo));
 
 	const routineLine = (peer: WorkPeer) =>
 		peer.routine.map((r) => `${r.name} ${r.count}`).join(' · ');
@@ -116,6 +111,7 @@
 				{now}
 				nextKnown={nextUnknown(work) ? false : undefined}
 				expanded
+				here={repoHref(work, repo)}
 			/>
 		</div>
 
@@ -158,26 +154,34 @@
 				<ul class="divide-y divide-[var(--border)]">
 					{#each tickets as ticket (ticket.key)}
 						<li class="space-y-1 py-1.5">
-							<a
-								data-ticket
-								data-sveltekit-noscroll
-								href={repoHref(work, repo, ticket.key)}
-								class="inline-flex min-h-11 w-full min-w-0 items-center gap-2 rounded-md hover:underline"
-							>
-								<span
-									class="font-mono text-xs font-medium text-[var(--text-secondary)]"
-									>{ticket.key}</span
+							<div data-ticket-row class="flex items-start gap-2">
+								<a
+									data-ticket
+									data-sveltekit-noscroll
+									href={repoHref(work, repo, ticket.key)}
+									class="flex min-h-11 min-w-0 flex-1 items-baseline gap-2 rounded-md py-3 hover:underline"
 								>
-								<span
-									class="min-w-0 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]"
-									>{ticket.title}</span
-								>
-								<ChevronRight
-									size={14}
-									class="shrink-0 text-[var(--text-muted)]"
-									aria-hidden="true"
-								/>
-							</a>
+									<span
+										data-ticket-key
+										class="shrink-0 font-mono text-xs font-medium whitespace-nowrap text-[var(--text-secondary)]"
+										>{ticket.key}</span
+									>
+									<span
+										class="min-w-0 flex-1 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]"
+										>{ticket.title}</span
+									>
+									<ChevronRight
+										size={14}
+										class="shrink-0 self-center text-[var(--text-muted)]"
+										aria-hidden="true"
+									/>
+								</a>
+								{#if ticket.status}
+									<span class="mt-3 shrink-0"
+										><StateChip tone="idle" label={ticket.status} /></span
+									>
+								{/if}
+							</div>
 							<TicketBranches {work} {ticket} {joined} />
 						</li>
 					{/each}
@@ -248,7 +252,17 @@
 								>{peer.name || 'unnamed agent'}</span
 							>
 						{/if}
-						<StateChip {...chip(peer)} />
+						<StateChip tone={state.tone} label={state.label} />
+						{#if peer.doing || peer.since}
+							<span
+								class="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+							>
+								{#if peer.doing}<span data-agent-doing>{peer.doing}</span>{/if}
+								{#if peer.since}<span data-agent-since
+										>· {age(peer.since, now) || 'age unknown'}</span
+									>{/if}
+							</span>
+						{/if}
 					</div>
 					{#if peer.routine.length}
 						<p class="text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]">

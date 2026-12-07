@@ -1,10 +1,11 @@
 <script lang="ts">
+	import { TriangleAlert } from 'lucide-svelte';
 	import type { Work } from '$lib/api-types';
 	import {
 		ago,
 		changedSince,
 		nextUnknown,
-		repoTone,
+		repoState,
 		workCounts,
 		workHref,
 		workRepos,
@@ -26,7 +27,7 @@
 	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 	const counts = $derived(workCounts(work, joined));
-	const repos = $derived(workRepos(work).map((repo) => ({ repo, tone: repoTone(work, repo) })));
+	const repos = $derived(workRepos(work).map((repo) => ({ repo, ...repoState(work, repo) })));
 	const MAX_REPOS = 5;
 	const shown = $derived(repos.length > MAX_REPOS ? repos.slice(0, MAX_REPOS - 1) : repos);
 	const hidden = $derived(repos.slice(shown.length));
@@ -47,8 +48,8 @@
 	const prLine = $derived.by(() => {
 		if (!joined) return 'PRs not read';
 		const line = `${plural(counts.prsOpen, 'PR')} open, ${counts.prsMerged} merged`;
-		return counts.ticketsNotStarted
-			? `${line} · ${plural(counts.ticketsNotStarted, 'ticket')} not started`
+		return counts.ticketsNoBranch
+			? `${line} · ${plural(counts.ticketsNoBranch, 'ticket')} with no branch yet`
 			: line;
 	});
 
@@ -124,11 +125,11 @@
 								class="absolute top-[11px] right-0 h-0.5 w-1/2 bg-[var(--border)]"
 							></span>
 						{/if}
-						<RepoMark tone={r.tone} repo={r.repo} />
+						<RepoMark tone={r.tone} repo={r.repo} label={r.label} />
 						<span
 							aria-hidden="true"
 							title={r.repo}
-							class="max-w-full truncate text-[11px] leading-tight text-[var(--text-secondary)]"
+							class="line-clamp-2 max-w-full text-[11px] leading-tight text-[var(--text-secondary)] [overflow-wrap:anywhere]"
 							>{r.repo}</span
 						>
 					</li>
@@ -152,6 +153,12 @@
 
 		<div class="min-w-0 space-y-1 text-xs text-[var(--text-secondary)]">
 			<StateChip tone={chip.tone} label={chip.label} />
+			{#if work.problems.length}
+				<p class="flex items-center gap-1 text-[var(--warning)]">
+					<TriangleAlert size={12} class="shrink-0" aria-hidden="true" />
+					Record partly unreadable ({work.problems.length})
+				</p>
+			{/if}
 			<p>{prLine}</p>
 			{#if checksLine}
 				<p>{checksLine}</p>

@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { ago, type NeedItem } from '$lib/utils/works-view';
+	import { ago, repoHref, workHref, type NeedItem } from '$lib/utils/works-view';
+	import ClampText from './ClampText.svelte';
 	import CopyLine from './CopyLine.svelte';
 
 	interface Props {
@@ -12,6 +13,8 @@
 		unknownFor?: string[];
 		/** Full text with the command and draft; collapsed, each item is a link */
 		expanded?: boolean;
+		/** The path of the page this list is on */
+		here?: string;
 	}
 
 	let {
@@ -20,7 +23,8 @@
 		now,
 		nextKnown = true,
 		unknownFor = [],
-		expanded = false
+		expanded = false,
+		here
 	}: Props = $props();
 
 	const NOT_SAID = 'local-agent did not say which steps are next';
@@ -40,30 +44,35 @@
 			: `${NOT_SAID}, so ${items.length ? 'some steps may be missing from this list' : 'nothing is listed here'}.`
 	);
 
-	const where = (item: NeedItem) =>
-		(expanded
-			? [item.work.key, item.step?.repo, item.step?.ticket]
-			: [item.work.key, item.repo]
-		)
+	const fromReplies = $derived(items.some((item) => item.from === 'reply'));
+
+	const within = (path: string) => !!here && (here === path || here.startsWith(`${path}/`));
+
+	/** "ENG-100 · infra · ENG-104 · 3 h ago", without what is empty or what this page already names */
+	function where(item: NeedItem): string {
+		const { work, repo, ticket } = item;
+		return [
+			within(workHref(work)) ? '' : work.key,
+			repo && within(repoHref(work, repo)) ? '' : repo,
+			ticket && here === repoHref(work, repo, ticket) ? '' : ticket,
+			ago(item.at, now) || 'age unknown'
+		]
 			.filter(Boolean)
 			.join(' · ');
+	}
 </script>
 
-{#snippet summary(item: NeedItem)}
-	<span
-		data-need-word
-		class="inline-flex min-h-6 items-center rounded-full border border-[var(--accent)]/40 bg-[var(--accent-subtle)] px-2.5 text-xs font-semibold text-[var(--accent)]"
-		>{item.word}</span
-	>
-	<span
-		data-need-text
-		class="min-w-0 flex-1 basis-56 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere] {expanded
-			? 'whitespace-pre-line'
-			: 'line-clamp-2'}">{item.text}</span
-	>
-	<span data-need-where class="text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]"
-		>{where(item)} · {ago(item.at, now) || 'age unknown'}</span
-	>
+{#snippet head(item: NeedItem)}
+	<span data-need-head class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+		<span
+			data-need-word
+			class="inline-flex min-h-6 items-center rounded-full border border-[var(--accent)]/40 bg-[var(--accent-subtle)] px-2.5 text-xs font-semibold text-[var(--accent)]"
+			>{item.word}</span
+		>
+		<span data-need-where class="text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]"
+			>{where(item)}</span
+		>
+	</span>
 {/snippet}
 
 {#if items.length || nextNote || unknownNote}
@@ -76,13 +85,25 @@
 			<p class="mt-0.5 text-xs text-[var(--text-secondary)]">
 				{items.length} in {scopeLabel}, oldest first
 			</p>
+			{#if fromReplies}
+				<p class="mt-0.5 text-xs text-[var(--text-muted)]">
+					Handed back and Left to you come from agents' replies. They stay listed until
+					steps are recorded.
+				</p>
+			{/if}
 			<ul class="mt-3 space-y-2">
 				{#each items as item, i (i)}
 					<li class="rounded-md border border-[var(--border)] bg-[var(--bg-base)]">
 						{#if expanded}
 							<div class="space-y-2 px-3 py-2.5">
-								<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
-									{@render summary(item)}
+								{@render head(item)}
+								<div>
+									<ClampText
+										data-need-text
+										text={item.text}
+										lines={6}
+										class="text-sm text-[var(--text-primary)]"
+									/>
 								</div>
 								{#if item.step?.command}
 									<div class="space-y-1">
@@ -107,13 +128,27 @@
 										{/if}
 									</div>
 								{/if}
+								{#if item.href !== here}
+									<a
+										data-need-open
+										href={item.href}
+										class="inline-flex min-h-11 items-center text-sm font-medium text-[var(--text-primary)] underline underline-offset-2 [overflow-wrap:anywhere]"
+									>
+										Open {item.ticket || item.repo || item.work.key}
+									</a>
+								{/if}
 							</div>
 						{:else}
 							<a
 								href={item.href}
-								class="flex min-h-11 flex-wrap items-baseline gap-x-3 gap-y-1.5 rounded-md px-3 py-2.5 hover:bg-[var(--accent-subtle)]"
+								class="flex min-h-11 flex-col gap-1.5 rounded-md px-3 py-2.5 hover:bg-[var(--accent-subtle)]"
 							>
-								{@render summary(item)}
+								{@render head(item)}
+								<span
+									data-need-text
+									class="line-clamp-2 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]"
+									>{item.text}</span
+								>
 							</a>
 						{/if}
 					</li>

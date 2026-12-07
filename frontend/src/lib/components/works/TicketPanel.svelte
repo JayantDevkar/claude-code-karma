@@ -2,9 +2,10 @@
 	import { ExternalLink, GitPullRequest } from 'lucide-svelte';
 	import type { Work } from '$lib/api-types';
 	import { linearUrl, ticketBranches } from '$lib/utils/works';
-	import { latestFirst, needItems, nextUnknown } from '$lib/utils/works-view';
+	import { latestFirst, needItems, nextUnknown, repoHref } from '$lib/utils/works-view';
 	import DecisionList from './DecisionList.svelte';
 	import NeedsYou from './NeedsYou.svelte';
+	import StateChip from './StateChip.svelte';
 	import TaskDigest from './TaskDigest.svelte';
 	import TicketBranches from './TicketBranches.svelte';
 
@@ -73,6 +74,9 @@
 			>
 				{ticket.title}
 			</h2>
+			{#if ticket.status}
+				<div><StateChip tone="idle" label={ticket.status} /></div>
+			{/if}
 			<TicketBranches {work} {ticket} {joined} />
 		</header>
 
@@ -83,6 +87,7 @@
 				{now}
 				nextKnown={nextUnknown(work) ? false : undefined}
 				expanded
+				here={repoHref(work, repo, key)}
 			/>
 		</div>
 

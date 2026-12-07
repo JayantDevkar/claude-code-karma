@@ -45,7 +45,7 @@ describe('works repo page', () => {
 		const { container } = render(Harness, {
 			props: { res: answer('records'), status: 'ready', now: NOW }
 		});
-		expect(container.textContent).not.toMatch(/Not started/);
+		expect(container.textContent).not.toMatch(/No branch yet/);
 		expect(container.textContent).toMatch(/Branches not read/);
 	});
 

@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
+import ClampText from '$lib/components/works/ClampText.svelte';
 import CopyLine from '$lib/components/works/CopyLine.svelte';
 import DecisionList from '$lib/components/works/DecisionList.svelte';
 import NeedsYou from '$lib/components/works/NeedsYou.svelte';
@@ -171,19 +172,153 @@ describe('NeedsYou', () => {
 		expect(text.textContent).toBe(long.text);
 		expect(getByRole('link', { name: (name) => name.includes(long.text) })).toBeTruthy();
 	});
-	it('a collapsed item says its Work and repo beside its age', () => {
+	it('a collapsed item says its Work, repo, ticket and age', () => {
 		const { container } = render(NeedsYou, {
 			props: { items, scopeLabel: 'all Works', now: NOW }
 		});
 		expect(
 			[...container.querySelectorAll('[data-need-where]')].map((e) => e.textContent)
-		).toEqual(['ENG-100 · collector · 3 h ago', 'ENG-100 · infra · 1 h ago']);
+		).toEqual([
+			'ENG-100 · collector · ENG-101 · 3 h ago',
+			'ENG-100 · infra · ENG-104 · 1 h ago'
+		]);
 	});
-	it('a collapsed item leaves the repo out when it has none', () => {
+	it('a collapsed item leaves the repo and ticket out when it has none', () => {
 		const { container } = render(NeedsYou, {
-			props: { items: [{ ...items[1], repo: '' }], scopeLabel: 'this Work', now: NOW }
+			props: {
+				items: [{ ...items[1], repo: '', ticket: '' }],
+				scopeLabel: 'this Work',
+				now: NOW
+			}
 		});
 		expect(container.querySelector('[data-need-where]')?.textContent).toBe('ENG-100 · 1 h ago');
+	});
+	it('puts the word and where on the first line and the text under them, in both forms', () => {
+		for (const expanded of [false, true]) {
+			const { container } = render(NeedsYou, {
+				props: { items: [items[1]], scopeLabel: 'this Work', now: NOW, expanded }
+			});
+			const word = container.querySelector('[data-need-word]')!;
+			const where = container.querySelector('[data-need-where]')!;
+			const text = container.querySelector('[data-need-text]')!;
+			expect(word.parentElement).toBe(where.parentElement);
+			expect(
+				word.compareDocumentPosition(where) & Node.DOCUMENT_POSITION_FOLLOWING
+			).toBeTruthy();
+			expect(
+				where.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING
+			).toBeTruthy();
+			expect(text.closest('[data-need-head]')).toBeNull();
+			cleanup();
+		}
+	});
+	it('leaves out of the where line what the panel already says', () => {
+		const answer = { ...items[1], word: 'Answer', ticket: '', from: 'agent' as const };
+		const repo = render(NeedsYou, {
+			props: {
+				items: [items[1], answer],
+				scopeLabel: 'infra',
+				now: NOW,
+				expanded: true,
+				here: '/works/ENG-100/infra'
+			}
+		});
+		expect(
+			[...repo.container.querySelectorAll('[data-need-where]')].map((e) => e.textContent)
+		).toEqual(['ENG-104 · 1 h ago', '1 h ago']);
+		cleanup();
+		const ticket = render(NeedsYou, {
+			props: {
+				items: [items[1]],
+				scopeLabel: 'this ticket',
+				now: NOW,
+				expanded: true,
+				here: '/works/ENG-100/infra/ENG-104'
+			}
+		});
+		expect(ticket.container.querySelector('[data-need-where]')?.textContent).toBe('1 h ago');
+	});
+	it('offers a link to the ticket or repo an expanded item belongs to, unless the page is it', () => {
+		const answer = {
+			...items[1],
+			word: 'Answer',
+			ticket: '',
+			href: '/works/ENG-100/infra',
+			from: 'agent' as const
+		};
+		const repo = render(NeedsYou, {
+			props: {
+				items: [items[1], answer],
+				scopeLabel: 'infra',
+				now: NOW,
+				expanded: true,
+				here: '/works/ENG-100/infra'
+			}
+		});
+		const links = [...repo.container.querySelectorAll('a[data-need-open]')];
+		expect(links.map((a) => [a.textContent?.trim(), a.getAttribute('href')])).toEqual([
+			['Open ENG-104', '/works/ENG-100/infra/ENG-104']
+		]);
+		expect(links[0].classList).toContain('min-h-11');
+		cleanup();
+		const work = render(NeedsYou, {
+			props: {
+				items: [answer],
+				scopeLabel: 'this Work',
+				now: NOW,
+				expanded: true,
+				here: '/works/ENG-100/scheduler'
+			}
+		});
+		expect(work.container.querySelector('a[data-need-open]')?.textContent?.trim()).toBe(
+			'Open infra'
+		);
+		cleanup();
+		const ticket = render(NeedsYou, {
+			props: {
+				items: [items[1]],
+				scopeLabel: 'this ticket',
+				now: NOW,
+				expanded: true,
+				here: '/works/ENG-100/infra/ENG-104'
+			}
+		});
+		expect(ticket.container.querySelector('a[data-need-open]')).toBeNull();
+	});
+	it('says once that hand-backs and choices come from replies, and only when one is listed', () => {
+		const w = unrecorded();
+		w.tasks = [{ ...WORK.tasks[0], ready_for_you: 'Apply the change in dev.' }];
+		const replies = allNeeds([w]);
+		const { getByText, container } = render(NeedsYou, {
+			props: { items: replies, scopeLabel: 'all Works', now: NOW }
+		});
+		const note = getByText(
+			"Handed back and Left to you come from agents' replies. They stay listed until steps are recorded."
+		);
+		expect(note.className).toContain('--text-muted');
+		expect(
+			[...container.querySelectorAll('[data-need-word]')].map((e) => e.textContent)
+		).toEqual(['Handed back', 'Left to you']);
+		for (const pill of container.querySelectorAll('[data-need-word]')) {
+			expect(pill.className).toContain('--accent');
+		}
+		cleanup();
+		const steps = render(NeedsYou, { props: { items, scopeLabel: 'all Works', now: NOW } });
+		expect(steps.queryByText(/come from agents' replies/)).toBeNull();
+	});
+	it('folds a long expanded text to six lines, with the whole text kept', async () => {
+		const long = { ...items[0], text: 'Apply the change in dev. '.repeat(30).trim() };
+		const { container, getByRole } = render(NeedsYou, {
+			props: { items: [long], scopeLabel: 'this ticket', now: NOW, expanded: true }
+		});
+		const text = container.querySelector('[data-need-text]')!;
+		expect(text.textContent).toBe(long.text);
+		expect(text.getAttribute('style')).toContain('--lines: 6');
+		expect(text.classList).toContain('clamp');
+		const more = getByRole('button', { name: 'Show all' });
+		await fireEvent.click(more);
+		expect(more.getAttribute('aria-expanded')).toBe('true');
+		expect(text.classList).not.toContain('clamp');
 	});
 	it('an expanded item keeps its line breaks and is not clamped', () => {
 		const { container } = render(NeedsYou, {
@@ -245,7 +380,7 @@ describe('WorkRow', () => {
 		});
 		expect(container.querySelector('a')?.getAttribute('href')).toBe('/works/ENG-100');
 		expect(getByText('2 need you')).toBeTruthy();
-		expect(getByText('3 PRs open, 1 merged · 1 ticket not started')).toBeTruthy();
+		expect(getByText('3 PRs open, 1 merged · 1 ticket with no branch yet')).toBeTruthy();
 		expect(getByText('1 of 2 checks proven')).toBeTruthy();
 		expect(getByText('Since you last looked: 1 task, 1 decision, 4 steps')).toBeTruthy();
 		expect(
@@ -268,7 +403,32 @@ describe('WorkRow', () => {
 		});
 		expect(getByText('collector: needs you')).toBeTruthy();
 		expect(getByText('exporter: working')).toBeTruthy();
-		expect(getByText('scheduler: idle')).toBeTruthy();
+		expect(getByText('scheduler: stopped')).toBeTruthy();
+	});
+	it('says when part of the record could not be read, in amber words', () => {
+		const { getByText } = render(WorkRow, {
+			props: {
+				work: { ...WORK, problems: ['1 step in the record could not be read', 'x'] },
+				joined: true,
+				now: NOW,
+				seen: ''
+			}
+		});
+		const line = getByText('Record partly unreadable (2)');
+		expect(line.className).toContain('--warning');
+	});
+	it('says nothing about the record when all of it was read', () => {
+		const { queryByText } = render(WorkRow, {
+			props: { work: WORK, joined: true, now: NOW, seen: '' }
+		});
+		expect(queryByText(/Record partly unreadable/)).toBeNull();
+	});
+	it('counts tickets with no branch only when branches were read', () => {
+		const tickets = WORK.tickets.map((t) => ({ ...t, branches: [] }));
+		const { getByText } = render(WorkRow, {
+			props: { work: { ...WORK, tickets }, joined: true, now: NOW, seen: '' }
+		});
+		expect(getByText('0 PRs open, 0 merged · 5 tickets with no branch yet')).toBeTruthy();
 	});
 	it('does not claim PR counts when local-agent was not read', () => {
 		const { getByText, queryByText } = render(WorkRow, {
@@ -371,13 +531,14 @@ describe('WorkRow', () => {
 		expect(container.querySelectorAll('[data-repo-dot]')).toHaveLength(4);
 		expect(getByText('+2')).toBeTruthy();
 	});
-	it('keeps the strip on one line, with the full name of a repo in its title', () => {
+	it('keeps the strip on one line; a name may take two lines, with the full name in its title', () => {
 		const { container } = strip(WORK);
 		const list = container.querySelector('[data-repo-strip]')!;
 		expect(list.classList).toContain('flex-nowrap');
 		expect(list.classList).not.toContain('flex-wrap');
 		const name = list.querySelector('[title="collector"]')!;
-		expect(name.classList).toContain('truncate');
+		expect(name.classList).toContain('line-clamp-2');
+		expect(name.classList).not.toContain('truncate');
 		expect(name.textContent).toBe('collector');
 	});
 	it('draws a line only between two repo marks that are both shown', () => {
@@ -569,6 +730,53 @@ describe('WorkMap', () => {
 			/2 tickets · PRs not read/
 		);
 	});
+	it("reads a stopped agent's repo as Stopped, at both sizes", () => {
+		const full = render(WorkMap, { props: { work: WORK, joined: true } });
+		const node = full.container.querySelector('a[data-repo="scheduler"]')!;
+		expect(node.querySelector('[data-tone]')?.textContent).toBe('Stopped');
+		cleanup();
+		const compact = render(WorkMap, { props: { work: WORK, joined: true, compact: true } });
+		expect(compact.container.querySelector('a[data-repo="scheduler"]')?.textContent).toMatch(
+			/scheduler: stopped/
+		);
+	});
+	it('draws flow arrows in a token that stands out from the page, thinner than hand-offs', () => {
+		const { container } = render(WorkMap, { props: { work: WORK, joined: true } });
+		const flows = [...container.querySelectorAll('path[data-flow]')];
+		const heads = [...container.querySelectorAll('path[data-flow-head]')];
+		expect([flows.length, heads.length]).toEqual([3, 3]);
+		for (const f of flows) {
+			expect(f.getAttribute('style')).toMatch(/stroke: var\(--text-muted\)/);
+			expect(f.getAttribute('stroke-width')).toBe('1.5');
+		}
+		for (const head of heads) {
+			expect(head.getAttribute('style')).toMatch(/fill: var\(--text-muted\)/);
+		}
+		for (const r of container.querySelectorAll('path[data-route]')) {
+			expect(r.getAttribute('stroke-width')).toBe('2');
+		}
+	});
+	it('sizes full cards to their content in a list, and fixes their height only on the map', () => {
+		const list = render(WorkMap, { props: { work: unrecorded(), joined: true } });
+		for (const li of list.container.querySelectorAll('ul[aria-label="Repos"] > li')) {
+			expect((li as HTMLElement).style.height).toBe('');
+			expect(li.querySelector('a[data-repo]')?.classList).not.toContain('h-full');
+		}
+		cleanup();
+		const map = render(WorkMap, { props: { work: WORK, joined: true } });
+		for (const li of map.container.querySelectorAll('ul[aria-label="Repos"] > li')) {
+			expect((li as HTMLElement).style.height).toBe('136px');
+		}
+	});
+	it('lets a compact repo name take two lines before it is cut, with the whole name in its title', () => {
+		const { container } = render(WorkMap, {
+			props: { work: WORK, joined: true, compact: true }
+		});
+		const name = container.querySelector('a[data-repo="collector"] [title="collector"]')!;
+		expect(name.classList).toContain('line-clamp-2');
+		expect(name.classList).not.toContain('truncate');
+		expect(name.textContent).toBe('collector');
+	});
 });
 
 describe('StepList', () => {
@@ -624,6 +832,26 @@ describe('DecisionList', () => {
 		expect(container.querySelector('[data-decision="d3"]')?.textContent).not.toContain(
 			'read from the transcript'
 		);
+		expect(
+			[...container.querySelectorAll('[data-decision-derived]')].map((e) =>
+				e.closest('[data-decision]')?.getAttribute('data-decision')
+			)
+		).toEqual(['d1']);
+		expect(container.textContent).not.toContain('All read from the transcripts');
+	});
+	it('says once, above the rows, when every decision was read from a transcript', () => {
+		const derived = WORK.decisions.map((d) => ({ ...d, derived: true }));
+		const { container, getByText } = render(DecisionList, {
+			props: { decisions: derived, all: derived, now: NOW }
+		});
+		const once = getByText('All read from the transcripts');
+		expect(once.className).toContain('--text-muted');
+		expect(
+			once.compareDocumentPosition(container.querySelector('[data-decision]')!) &
+				Node.DOCUMENT_POSITION_FOLLOWING
+		).toBeTruthy();
+		expect(container.querySelectorAll('[data-decision-derived]')).toHaveLength(0);
+		expect(container.querySelectorAll('[data-decision]')).toHaveLength(4);
 	});
 });
 
@@ -794,7 +1022,8 @@ describe('RepoPanel', () => {
 			[...container.querySelectorAll('a[data-ticket]')].map((a) => a.getAttribute('href'))
 		).toEqual(['/works/ENG-100/infra/ENG-104', '/works/ENG-100/infra/ENG-105']);
 		expect(container.textContent).toMatch(/PR #230 open/);
-		expect(container.textContent).toMatch(/Not started/);
+		expect(container.textContent).toMatch(/No branch yet/);
+		expect(container.textContent).not.toMatch(/Not started/);
 		expect(getByText('local-agent work approve ENG-100 s4')).toBeTruthy();
 		expect(getByText('The job is renamed export-large')).toBeTruthy();
 		expect(container.querySelector('a[data-session]')?.getAttribute('href')).toBe(
@@ -830,8 +1059,8 @@ describe('RepoPanel', () => {
 			/waiting on build · 20 min/
 		);
 	});
-	it('does not call a ticket "not started" without the joined view', () => {
-		expect(panel('infra', WORK, false).container.textContent).not.toMatch(/Not started/);
+	it('does not say a ticket has no branch without the joined view', () => {
+		expect(panel('infra', WORK, false).container.textContent).not.toMatch(/No branch yet/);
 	});
 	it('falls back to what the agent last said when no steps are recorded', () => {
 		const w = unrecorded();
@@ -1061,6 +1290,57 @@ describe('RepoPanel, layout and rules', () => {
 	it('does not say a routine waits when none does', () => {
 		expect(panel('exporter').container.textContent).not.toMatch(/waiting on/);
 	});
+	const agentChip = (el: HTMLElement) =>
+		el.querySelector('[aria-labelledby="repo-agent-heading"] [data-tone]')!;
+	it('reads a stopped agent as Stopped, the word the row and the map use', () => {
+		const chip = agentChip(panel('scheduler').container);
+		expect([chip.textContent, chip.getAttribute('data-tone')]).toEqual(['Stopped', 'idle']);
+	});
+	it('reads a blocked agent as needing you, in purple, never amber', () => {
+		const w = unrecorded();
+		w.peers = w.peers.map((p) =>
+			p.repo === 'collector'
+				? { ...p, state: 'blocked', needs: 'Which bucket do I read?' }
+				: p
+		);
+		const chip = agentChip(panel('collector', w).container);
+		expect([chip.textContent, chip.getAttribute('data-tone')]).toEqual(['Needs you', 'needs']);
+	});
+	it('says what the agent is doing and for how long, after its state', () => {
+		const { container } = panel('exporter');
+		const section = container.querySelector('[aria-labelledby="repo-agent-heading"]')!;
+		expect(section.querySelector('[data-agent-doing]')?.textContent).toBe('reading row files');
+		expect(section.querySelector('[data-agent-since]')?.textContent).toBe('· 50 min');
+		const chip = section.querySelector('[data-tone]')!;
+		expect(
+			chip.compareDocumentPosition(section.querySelector('[data-agent-doing]')!) &
+				Node.DOCUMENT_POSITION_FOLLOWING
+		).toBeTruthy();
+	});
+	it('says nothing about doing or since when the agent did not say', () => {
+		const section = panel('collector').container.querySelector(
+			'[aria-labelledby="repo-agent-heading"]'
+		)!;
+		expect(section.querySelector('[data-agent-doing]')).toBeNull();
+		expect(section.querySelector('[data-agent-since]')).toBeNull();
+	});
+	it('keeps a ticket key on one line, with its title and status on the same line', () => {
+		const { container } = panel('infra');
+		const link = container.querySelector('a[data-ticket]')!;
+		const key = link.querySelector('[data-ticket-key]')!;
+		expect(key.textContent).toBe('ENG-104');
+		expect(key.classList).toContain('whitespace-nowrap');
+		const row = link.closest('[data-ticket-row]')!;
+		expect(row.querySelector('[data-tone]')?.textContent).toBe('In Review');
+		expect(row.textContent).toMatch(/Infra: export bucket and job role/);
+		expect(row.textContent).not.toMatch(/sam\/eng-104-bucket/);
+	});
+	it('offers a link from an item to its ticket, inside the part that keeps the window still', () => {
+		const { container } = panel('infra');
+		const open = container.querySelector('a[data-need-open]')!;
+		expect(open.textContent?.trim()).toBe('Open ENG-104');
+		expect(open.closest('[data-sveltekit-noscroll]')).not.toBeNull();
+	});
 });
 
 describe('TaskDigest', () => {
@@ -1152,7 +1432,7 @@ describe('TaskDigest', () => {
 		expect(container.querySelector('details b')).toBeNull();
 		expect(request.classList).toContain('whitespace-pre-wrap');
 	});
-	it('keeps the line breaks of its long fields and never cuts them', () => {
+	it('keeps the line breaks of its free-text fields and folds each by CSS to four lines', () => {
 		const task = { ...t1, ready_for_you: 'Apply in dev.\nThen tell Sam.' };
 		const { container } = render(TaskDigest, {
 			props: { task, workKey: 'ENG-100', now: NOW }
@@ -1160,10 +1440,39 @@ describe('TaskDigest', () => {
 		const dd = (label: string) =>
 			[...container.querySelectorAll('dt')].find((d) => d.textContent === label)!
 				.nextElementSibling!;
-		for (const label of ['Handed back to you', 'Dev evidence', 'Outcome']) {
-			expect(dd(label).classList).toContain('whitespace-pre-line');
-			expect(dd(label).className).not.toMatch(/line-clamp|truncate/);
+		const fields: [string, string][] = [
+			['Why', t1.goal],
+			['Asked for', t1.need],
+			['Outcome', t1.outcome],
+			['Not verified', t1.not_verified],
+			['Handed back to you', task.ready_for_you],
+			['Dev evidence', t1.extra[0].text]
+		];
+		for (const [label, text] of fields) {
+			const block = dd(label).querySelector('[data-clamp-text]')!;
+			expect(block.textContent).toBe(text);
+			expect(block.classList).toContain('whitespace-pre-line');
+			expect(block.getAttribute('style')).toContain('--lines: 4');
+			expect(block.className).not.toMatch(/truncate/);
 		}
+		const evidence = [...dd('Evidence').querySelectorAll('[data-clamp-text]')];
+		expect(evidence.map((e) => e.textContent)).toEqual([t1.committed, t1.tests, t1.changed]);
+		expect(dd('Grounding').querySelector('[data-clamp-text]')).toBeNull();
+		expect(dd('Left for you to decide').querySelector('[data-clamp-text]')).toBeNull();
+	});
+	it('offers the whole of a long field, and keeps it in the page while folded', async () => {
+		const goal = 'A large account runs out of memory. '.repeat(12).trim();
+		const { container, getByRole } = render(TaskDigest, {
+			props: { task: { ...t1, goal }, workKey: 'ENG-100', now: NOW }
+		});
+		const block = container.querySelector('dd [data-clamp-text]')!;
+		expect(block.textContent).toBe(goal);
+		expect(block.classList).toContain('clamp');
+		const more = getByRole('button', { name: 'Show all' });
+		expect(more.getAttribute('aria-expanded')).toBe('false');
+		await fireEvent.click(more);
+		expect(more.textContent?.trim()).toBe('Show less');
+		expect(block.classList).not.toContain('clamp');
 	});
 	it('links the session only when karma has indexed it', () => {
 		const { container } = render(TaskDigest, {
@@ -1506,5 +1815,59 @@ describe('panels, and keeping the window still', () => {
 			props: { work: WORK, repo: 'exporter', ticket: 'ENG-102', joined: true, now: NOW }
 		});
 		expect(keeps(container.querySelector('a[data-task-session]'))).toBe(false);
+	});
+});
+
+describe('ClampText', () => {
+	const block = (container: HTMLElement) => container.querySelector('[data-clamp-text]')!;
+	it('shows short text whole, with its line breaks and no button', () => {
+		const { container, queryByRole } = render(ClampText, {
+			props: { text: 'Apply in dev.\nThen tell Sam.' }
+		});
+		expect(block(container).textContent).toBe('Apply in dev.\nThen tell Sam.');
+		expect(block(container).classList).toContain('whitespace-pre-line');
+		expect(block(container).classList).not.toContain('clamp');
+		expect(queryByRole('button')).toBeNull();
+	});
+	it('folds text with more lines than it shows, and unfolds it on a tall plain button', async () => {
+		const text = ['one', 'two', 'three', 'four', 'five'].join('\n');
+		const { container, getByRole } = render(ClampText, { props: { text } });
+		expect(block(container).getAttribute('style')).toContain('--lines: 4');
+		expect(block(container).classList).toContain('clamp');
+		const button = getByRole('button', { name: 'Show all' });
+		expect(button.getAttribute('aria-expanded')).toBe('false');
+		expect(button.classList).toContain('min-h-11');
+		await fireEvent.click(button);
+		expect(button.getAttribute('aria-expanded')).toBe('true');
+		expect(button.textContent?.trim()).toBe('Show less');
+		expect(block(container).textContent).toBe(text);
+		await fireEvent.click(button);
+		expect(block(container).classList).toContain('clamp');
+	});
+	it('folds text longer than its lines times 80 characters, and takes its lines from a prop', () => {
+		const folds = (length: number, lines?: number) => {
+			const { queryByRole } = render(ClampText, {
+				props: { text: 'x'.repeat(length), lines }
+			});
+			const found = queryByRole('button', { name: 'Show all' }) !== null;
+			cleanup();
+			return found;
+		};
+		expect([folds(320), folds(321), folds(480, 6), folds(481, 6)]).toEqual([
+			false,
+			true,
+			false,
+			true
+		]);
+	});
+	it('does nothing on Esc, which the page uses to go up a layer', async () => {
+		const { getByRole } = render(ClampText, { props: { text: 'x'.repeat(400) } });
+		const button = getByRole('button', { name: 'Show all' });
+		const seen = vi.fn((e: KeyboardEvent) => e.defaultPrevented);
+		window.addEventListener('keydown', seen);
+		await fireEvent.keyDown(button, { key: 'Escape' });
+		window.removeEventListener('keydown', seen);
+		expect(seen).toHaveReturnedWith(false);
+		expect(button.getAttribute('aria-expanded')).toBe('false');
 	});
 });

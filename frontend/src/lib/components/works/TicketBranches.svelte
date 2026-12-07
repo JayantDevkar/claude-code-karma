@@ -8,7 +8,6 @@
 		shortWhere,
 		ticketBranches
 	} from '$lib/utils/works';
-	import StateChip from './StateChip.svelte';
 
 	interface Props {
 		work: Work;
@@ -23,9 +22,6 @@
 </script>
 
 <div class="space-y-1.5">
-	{#if ticket.status}
-		<div><StateChip tone="idle" label={ticket.status} /></div>
-	{/if}
 	{#if branches.length}
 		<ul class="space-y-1.5">
 			{#each branches as branch, j (j)}
@@ -89,7 +85,7 @@
 		</ul>
 	{:else}
 		<p class="text-xs text-[var(--text-muted)]">
-			{joined ? 'Not started' : 'Branches not read'}
+			{joined ? 'No branch yet' : 'Branches not read'}
 		</p>
 	{/if}
 </div>

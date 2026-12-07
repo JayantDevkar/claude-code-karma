@@ -63,12 +63,22 @@ describe('mapLayout', () => {
 		expect(mapLayout(bare([part('a', ['b']), part('b', ['a'])]))).toBeNull();
 	});
 
-	it('ignores a feed or a hand-off to a repo that is not in the Work', () => {
+	it('ignores a feed to a repo that is not in the Work, and a hand-off that names no repo', () => {
 		expect(mapLayout(bare([part('a', ['b', 'ghost']), part('b', [])]))!.flows).toHaveLength(1);
 		const lost = {
 			...WORK,
-			steps: WORK.steps.map((s) => (s.id === 's3' ? { ...s, to_repo: 'ghost' } : s))
+			steps: WORK.steps.map((s) => (s.id === 's3' ? { ...s, to_repo: '' } : s))
 		};
 		expect(mapLayout(lost)!.routes.map((r) => r.id)).toEqual(['s2']);
+	});
+
+	it('draws a repo that only a hand-off names, so its number has somewhere to go', () => {
+		const named = {
+			...WORK,
+			steps: WORK.steps.map((s) => (s.id === 's3' ? { ...s, to_repo: 'billing' } : s))
+		};
+		const m = mapLayout(named)!;
+		expect(m.nodes.map((n) => n.repo)).toContain('billing');
+		expect(m.routes.map((r) => r.id)).toEqual(['s2', 's3']);
 	});
 });

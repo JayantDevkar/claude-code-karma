@@ -46,6 +46,8 @@
 			})
 			.map((d) => ({ d, newer: all.find((n) => n.replaces === d.id && n.id !== d.id) }));
 
+	/** Said once above the rows instead of on each */
+	const allDerived = $derived(decisions.length > 0 && decisions.every((d) => d.derived));
 	const main = $derived(rowsOf(decisions.filter((d) => d.kind !== 'rule')));
 	const rules = $derived(rowsOf(decisions.filter((d) => d.kind === 'rule')));
 	const rows = $derived(showAll ? main : main.slice(0, limit));
@@ -88,8 +90,9 @@
 						<span aria-hidden="true">·</span>
 						<span class="font-mono">{d.files.join(', ')}</span>
 					{/if}
-					{#if d.derived}
+					{#if d.derived && !allDerived}
 						<span
+							data-decision-derived
 							class="rounded-full border border-[var(--border)] bg-[var(--bg-muted)] px-1.5 text-[11px] text-[var(--text-secondary)]"
 							>read from the transcript</span
 						>
@@ -112,6 +115,9 @@
 	</button>
 {/snippet}
 
+{#if allDerived}
+	<p class="text-xs text-[var(--text-muted)]">All read from the transcripts</p>
+{/if}
 {#if rows.length}
 	{@render list(rows)}
 {/if}

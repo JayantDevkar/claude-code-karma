@@ -4,6 +4,7 @@
 	import { API_BASE } from '$lib/config';
 	import { exchangeTime } from '$lib/utils/works';
 	import { age, ago } from '$lib/utils/works-view';
+	import ClampText from './ClampText.svelte';
 
 	interface Props {
 		task: WorkTask;
@@ -23,6 +24,7 @@
 
 	const LABEL = 'text-xs font-medium text-[var(--text-muted)]';
 	const VALUE = 'text-sm text-[var(--text-primary)] whitespace-pre-line [overflow-wrap:anywhere]';
+	const TEXT = 'text-sm text-[var(--text-primary)]';
 
 	let open = $state(false);
 	let fetched = $state<RawText | null>(null);
@@ -96,6 +98,13 @@
 	);
 </script>
 
+{#snippet field(label: string, text: string)}
+	<div>
+		<dt class={LABEL}>{label}</dt>
+		<dd><ClampText {text} class={TEXT} /></dd>
+	</div>
+{/snippet}
+
 {#snippet rawText(label: string, text: string)}
 	<div class="space-y-1">
 		<p class={LABEL}>{label}</p>
@@ -137,53 +146,39 @@
 	{#if hasRows}
 		<dl class="space-y-2">
 			{#if task.goal}
-				<div>
-					<dt class={LABEL}>Why</dt>
-					<dd class={VALUE}>{task.goal}</dd>
-				</div>
+				{@render field('Why', task.goal)}
 			{/if}
 			{#if task.need}
-				<div>
-					<dt class={LABEL}>Asked for</dt>
-					<dd class={VALUE}>{task.need}</dd>
-				</div>
+				{@render field('Asked for', task.need)}
 			{/if}
 			{#if task.outcome}
-				<div>
-					<dt class={LABEL}>Outcome</dt>
-					<dd class={VALUE}>{task.outcome}</dd>
-				</div>
+				{@render field('Outcome', task.outcome)}
 			{/if}
 			{#if evidence.length}
 				<div>
 					<dt class={LABEL}>Evidence</dt>
 					<dd class="space-y-0.5">
 						{#each evidence as [label, value] (label)}
-							<p class={VALUE}>
-								<span class="text-[var(--text-muted)]">{label}</span>
-								{value}
-							</p>
+							<div class="flex items-baseline gap-1.5">
+								<span class="shrink-0 text-sm text-[var(--text-muted)]"
+									>{label}</span
+								>
+								<div class="min-w-0 flex-1">
+									<ClampText text={value} class={TEXT} />
+								</div>
+							</div>
 						{/each}
 					</dd>
 				</div>
 			{/if}
 			{#if task.not_verified}
-				<div>
-					<dt class={LABEL}>Not verified</dt>
-					<dd class={VALUE}>{task.not_verified}</dd>
-				</div>
+				{@render field('Not verified', task.not_verified)}
 			{/if}
 			{#if task.ready_for_you}
-				<div>
-					<dt class={LABEL}>Handed back to you</dt>
-					<dd class={VALUE}>{task.ready_for_you}</dd>
-				</div>
+				{@render field('Handed back to you', task.ready_for_you)}
 			{/if}
 			{#each extra as part, i (i)}
-				<div>
-					<dt class={LABEL}>{part.label || 'Other'}</dt>
-					<dd class={VALUE}>{part.text}</dd>
-				</div>
+				{@render field(part.label || 'Other', part.text)}
 			{/each}
 			{#if task.open.length}
 				<div>

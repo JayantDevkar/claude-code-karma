@@ -5,19 +5,18 @@
 	interface Props {
 		tone: ViewTone;
 		repo: string;
+		/** The state in words, from repoState */
+		label: string;
 	}
 
-	let { tone, repo }: Props = $props();
+	let { tone, repo, label }: Props = $props();
 
-	const MARKS: Record<ViewTone, { shape: string; words: string }> = {
-		needs: { shape: 'bg-[var(--accent)] text-[var(--bg-base)]', words: 'needs you' },
-		working: { shape: 'bg-[var(--success)]', words: 'working' },
-		waiting: {
-			shape: 'border-2 border-[var(--info)] bg-[var(--bg-base)] text-[var(--info)]',
-			words: 'waiting'
-		},
-		idle: { shape: 'border-2 border-[var(--text-muted)] bg-[var(--bg-base)]', words: 'idle' },
-		open: { shape: 'border-2 border-[var(--text-muted)] bg-[var(--bg-base)]', words: 'idle' }
+	const SHAPES: Record<ViewTone, string> = {
+		needs: 'bg-[var(--accent)] text-[var(--bg-base)]',
+		working: 'bg-[var(--success)]',
+		waiting: 'border-2 border-[var(--info)] bg-[var(--bg-base)] text-[var(--info)]',
+		idle: 'border-2 border-[var(--text-muted)] bg-[var(--bg-base)]',
+		open: 'border-2 border-[var(--text-muted)] bg-[var(--bg-base)]'
 	};
 </script>
 
@@ -25,8 +24,7 @@
 	data-repo-dot
 	data-state={tone}
 	aria-hidden="true"
-	class="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full {MARKS[tone]
-		.shape}"
+	class="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full {SHAPES[tone]}"
 >
 	{#if tone === 'needs'}
 		<span class="text-xs leading-none font-bold">!</span>
@@ -34,4 +32,4 @@
 		<Clock size={12} strokeWidth={2.5} />
 	{/if}
 </span>
-<span class="sr-only">{repo}: {MARKS[tone].words}</span>
+<span class="sr-only">{repo}: {label.toLowerCase()}</span>

@@ -16,6 +16,7 @@ import {
 	ownerWords,
 	parentPath,
 	repoHref,
+	repoState,
 	repoTone,
 	stepHref,
 	stepStatus,
@@ -156,12 +157,13 @@ describe('works view', () => {
 	it('a task handed back to you needs you until steps are recorded', () => {
 		const w = unrecorded();
 		w.tasks = [{ ...WORK.tasks[0], open: [], ready_for_you: 'Apply the change in dev.' }];
-		expect(needItems(w).map((n) => [n.word, n.text, n.at, n.href])).toEqual([
+		expect(needItems(w).map((n) => [n.word, n.text, n.at, n.href, n.from])).toEqual([
 			[
-				'Do',
+				'Handed back',
 				'Apply the change in dev.',
 				'2026-12-01T09:40:00Z',
-				'/works/ENG-100/exporter/ENG-102'
+				'/works/ENG-100/exporter/ENG-102',
+				'reply'
 			]
 		]);
 		expect(needItems({ ...WORK, tasks: w.tasks }).map((n) => n.step?.id)).toEqual(['s6', 's4']);
@@ -169,12 +171,13 @@ describe('works view', () => {
 
 	it('a choice a reply left with you needs you until steps are recorded', () => {
 		const w = { ...unrecorded(), tasks: WORK.tasks };
-		expect(needItems(w).map((n) => [n.word, n.text, n.at, n.href])).toEqual([
+		expect(needItems(w).map((n) => [n.word, n.text, n.at, n.href, n.from])).toEqual([
 			[
-				'Decide',
+				'Left to you',
 				'Keep the old reader behind a flag, or delete it? That is your call.',
 				'2026-12-01T09:40:00Z',
-				'/works/ENG-100/exporter/ENG-102'
+				'/works/ENG-100/exporter/ENG-102',
+				'reply'
 			]
 		]);
 		expect(needItems(WORK).map((n) => n.step?.id)).toEqual(['s6', 's4']);
@@ -186,7 +189,7 @@ describe('works view', () => {
 		w.next_known = true;
 		w.tasks = [{ ...WORK.tasks[0], ready_for_you: 'Apply the change in dev.' }];
 		expect(hasActionSteps(w)).toBe(false);
-		expect(needItems(w).map((n) => n.word)).toEqual(['Do', 'Decide']);
+		expect(needItems(w).map((n) => n.word)).toEqual(['Handed back', 'Left to you']);
 		expect(hasActionSteps(WORK)).toBe(true);
 	});
 
@@ -203,14 +206,35 @@ describe('works view', () => {
 		expect(needItems(peer).map((n) => n.repo)).toEqual(['collector']);
 		const task = { ...unrecorded(), tasks: [{ ...WORK.tasks[0], ready_for_you: 'Apply it.' }] };
 		expect(needItems(task).map((n) => [n.word, n.repo])).toEqual([
-			['Do', 'exporter'],
-			['Decide', 'exporter']
+			['Handed back', 'exporter'],
+			['Left to you', 'exporter']
 		]);
 		const lead = {
 			...WORK,
 			steps: WORK.steps.map((s) => (s.id === 's4' ? { ...s, repo: '' } : s))
 		};
 		expect(needItems(lead).map((n) => n.repo)).toEqual(['collector', '']);
+	});
+
+	it('says where each item came from, and its ticket', () => {
+		const peer = { ...unrecorded(), tasks: WORK.tasks };
+		peer.peers = peer.peers.map((p) =>
+			p.repo === 'collector' ? { ...p, needs: 'Which bucket do I read?' } : p
+		);
+		expect(needItems(peer).map((n) => [n.word, n.from, n.ticket])).toEqual([
+			['Answer', 'agent', ''],
+			['Left to you', 'reply', 'ENG-102']
+		]);
+		expect(needItems(WORK).map((n) => [n.word, n.from, n.ticket])).toEqual([
+			['Decide', 'step', 'ENG-101'],
+			['Approve', 'step', 'ENG-104']
+		]);
+	});
+
+	it('links an agent question with no repo to its Work', () => {
+		const w = unrecorded();
+		w.peers = [{ ...w.peers[0], repo: '', needs: 'Which bucket?' }];
+		expect(needItems(w).map((n) => n.href)).toEqual(['/works/ENG-100']);
 	});
 
 	it('an agent question carries its age', () => {
@@ -244,16 +268,34 @@ describe('works view', () => {
 		expect(repoTone({ ...WORK, peers }, 'scheduler')).toBe('waiting');
 	});
 
+	it('also names the repos that only a step or a task names, once each', () => {
+		const steps = [
+			...WORK.steps,
+			{ ...step('s2'), id: 's11', repo: 'billing', to_repo: 'search' },
+			{ ...step('s1'), id: 's12', repo: 'billing', to_repo: '' }
+		];
+		const tasks = [...WORK.tasks, { ...WORK.tasks[1], id: 't3', repo: 'mailer' }];
+		expect(workRepos({ ...WORK, steps, tasks })).toEqual([
+			'collector',
+			'scheduler',
+			'infra',
+			'exporter',
+			'billing',
+			'search',
+			'mailer'
+		]);
+	});
+
 	it('counts', () => {
 		expect(workCounts(WORK, true)).toEqual({
 			prsOpen: 3,
 			prsMerged: 1,
-			ticketsNotStarted: 1,
+			ticketsNoBranch: 1,
 			checks: 2,
 			checksProven: 1,
 			needs: 2
 		});
-		expect(workCounts(WORK, false).ticketsNotStarted).toBe(0); // without the joined view, no branch means unknown
+		expect(workCounts(WORK, false).ticketsNoBranch).toBe(0); // without the joined view, no branch means unknown
 	});
 
 	it('a PR closed without merging is neither open nor merged', () => {
@@ -322,6 +364,53 @@ describe('works view', () => {
 		expect(latestTask({ ...WORK, tasks: [t1, t2] }, 'exporter')?.id).toBe('t1');
 		expect(latestTask(WORK, 'collector')).toBeNull();
 		expect(latestTask(unrecorded(), 'exporter')).toBeNull();
+	});
+});
+
+describe('works view: one rule for a repo state', () => {
+	const withPeer = (repo: string, over: Partial<(typeof WORK.peers)[number]>) => ({
+		...WORK,
+		peers: WORK.peers.map((p) => (p.repo === repo ? { ...p, ...over } : p))
+	});
+	const waiting = [{ name: 'prove', state: 'waiting', count: 1, at: '', on: '', since: '' }];
+
+	it('reads a closed Work as closed before anything else', () => {
+		expect(repoState({ ...WORK, closed: '2026-12-02' }, 'collector')).toEqual({
+			tone: 'idle',
+			label: 'Closed'
+		});
+	});
+	it('says a repo with something for you needs you', () => {
+		expect(repoState(WORK, 'collector')).toEqual({ tone: 'needs', label: 'Needs you' });
+		const blocked = withPeer('scheduler', { state: 'blocked', needs: 'Which bucket?' });
+		expect(repoState(blocked, 'scheduler')).toEqual({ tone: 'needs', label: 'Needs you' });
+	});
+	it('says a busy agent is working', () => {
+		expect(repoState(WORK, 'exporter')).toEqual({ tone: 'working', label: 'Working' });
+	});
+	it('says an agent whose routine waits is waiting', () => {
+		const w = withPeer('scheduler', { state: 'idle', routine: waiting });
+		expect(repoState(w, 'scheduler')).toEqual({ tone: 'waiting', label: 'Waiting' });
+	});
+	it('says an idle agent is idle', () => {
+		const w = withPeer('scheduler', { state: 'idle' });
+		expect(repoState(w, 'scheduler')).toEqual({ tone: 'idle', label: 'Idle' });
+	});
+	it("gives any other state the agent's own word", () => {
+		expect(repoState(WORK, 'scheduler')).toEqual({ tone: 'idle', label: 'Stopped' });
+		const unknown = withPeer('scheduler', { state: 'state unknown' });
+		expect(repoState(unknown, 'scheduler')).toEqual({ tone: 'idle', label: 'State unknown' });
+		const empty = withPeer('scheduler', { state: '' });
+		expect(repoState(empty, 'scheduler')).toEqual({ tone: 'idle', label: 'State unknown' });
+	});
+	it('says a repo with no agent has none', () => {
+		const w = { ...WORK, peers: WORK.peers.filter((p) => p.repo !== 'scheduler') };
+		expect(repoState(w, 'scheduler')).toEqual({ tone: 'idle', label: 'No agent' });
+	});
+	it('gives repoTone the same tone', () => {
+		for (const repo of ['collector', 'exporter', 'scheduler', 'infra']) {
+			expect(repoTone(WORK, repo)).toBe(repoState(WORK, repo).tone);
+		}
 	});
 });
 
