@@ -69,6 +69,10 @@ def _entries(schema: dict[str, Callable[[Any], Any]]) -> Callable[[Any], list[di
     return coerce
 
 
+def _raw(value: Any) -> Any:
+    return value
+
+
 def _of_text(names: str) -> dict[str, Callable[[Any], Any]]:
     return dict.fromkeys(names.split(), _text)
 
@@ -96,6 +100,15 @@ _STEP = {
 }
 _DEV_LOG = _of_text("at repo text step tool")
 _ROUTINE = {**_of_text("name state at on since"), "count": _number}
+_BRANCH = {**_of_text("name repo where pr"), "linked": _flag}
+_LINK = _of_text("repo branch")
+# A ticket's branches and links, and a peer's routine, are read per entry by _ticket and _peer
+_TICKET = {**_of_text("key repo title status"), "branches": _raw, "links": _raw}
+_PEER = {
+    **_of_text("repo name bg_id session_id state needs asked asked_by asked_at replied replied_at"),
+    "routine": _raw,
+    "steps": _raw,
+}
 
 
 def _word(value: str, vocabulary: frozenset[str]) -> tuple[str, str]:
@@ -142,9 +155,9 @@ def _read_list(
     schema: dict[str, Callable[[Any], Any]],
     problems: list[str],
     shape: Callable[[dict[str, Any]], dict[str, Any]] = lambda entry: entry,
-    keyed: bool = False,
+    id_field: str = "",
 ) -> list[dict[str, Any]]:
-    """The readable entries of a list; `keyed` entries need an id, and a repeated id is dropped."""
+    """The readable entries of a list; with `id_field` they need it, and a repeated one is dropped."""
     if value is None:
         return []
     if not isinstance(value, list):
@@ -156,16 +169,16 @@ def _read_list(
     for item in value:
         try:
             entry = _entry(item, schema)
-            if keyed and not entry["id"]:
+            if id_field and not entry[id_field]:
                 raise _Unreadable
         except _Unreadable:
             unreadable += 1
             continue
-        if keyed:
-            if entry["id"] in seen:
+        if id_field:
+            if entry[id_field] in seen:
                 repeats += 1
                 continue
-            seen.add(entry["id"])
+            seen.add(entry[id_field])
         kept.append(shape(entry))
     if unreadable:
         problems.append(f"{_plural(unreadable, noun)} in the record could not be read")
@@ -185,17 +198,28 @@ def _brief(value: Any, problems: list[str]) -> dict[str, str] | None:
         return None
 
 
-def _peer(peer: dict[str, Any], problems: list[str]) -> dict[str, Any]:
+def _ticket(entry: dict[str, Any], problems: list[str]) -> dict[str, Any]:
+    """A ticket with its branches and links read entry by entry."""
+    key = entry["key"]
+    branches = (f"branch of {key}", f"branches of {key}")
+    links = (f"link of {key}", f"links of {key}")
+    entry["branches"] = _read_list(
+        entry["branches"], f"the branches of {key}", branches, _BRANCH, problems
+    )
+    entry["links"] = _read_list(entry["links"], f"the links of {key}", links, _LINK, problems)
+    return entry
+
+
+def _peer(entry: dict[str, Any], problems: list[str]) -> dict[str, Any]:
     """A peer with its routine read from `routine`, else from the older `steps`."""
-    routine = peer.get("routine")
-    if routine is None:
-        routine = peer.get("steps")
-    repo = peer.get("repo")
-    name = repo if isinstance(repo, str) and repo else "a peer"
+    routine = entry.pop("routine")
+    older = entry.pop("steps")
+    name = entry["repo"] or "a peer"
     noun = (f"routine step of {name}", f"routine steps of {name}")
-    shaped = {key: item for key, item in peer.items() if key != "steps"}
-    shaped["routine"] = _read_list(routine, f"the routine of {name}", noun, _ROUTINE, problems)
-    return shaped
+    entry["routine"] = _read_list(
+        older if routine is None else routine, f"the routine of {name}", noun, _ROUTINE, problems
+    )
+    return entry
 
 
 def normalize(raw: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
@@ -208,10 +232,27 @@ def normalize(raw: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     url = work.get("url")
     work["url"] = url if isinstance(url, str) and url.startswith(("http://", "https://")) else ""
 
+    work["tickets"] = _read_list(
+        raw.get("tickets"),
+        "tickets",
+        ("ticket", "tickets"),
+        _TICKET,
+        problems,
+        lambda entry: _ticket(entry, problems),
+        id_field="key",
+    )
+    work["peers"] = _read_list(
+        raw.get("peers"),
+        "peers",
+        ("peer", "peers"),
+        _PEER,
+        problems,
+        lambda entry: _peer(entry, problems),
+    )
     work["brief"] = _brief(raw.get("brief"), problems)
     work["parts"] = _read_list(raw.get("parts"), "parts", ("part", "parts"), _PART, problems)
     work["tasks"] = _read_list(
-        raw.get("tasks"), "tasks", ("task", "tasks"), _TASK, problems, _task, keyed=True
+        raw.get("tasks"), "tasks", ("task", "tasks"), _TASK, problems, _task, id_field="id"
     )
     work["decisions"] = _read_list(
         raw.get("decisions"),
@@ -220,18 +261,14 @@ def normalize(raw: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
         _DECISION,
         problems,
         _decision,
-        keyed=True,
+        id_field="id",
     )
     steps = _read_list(
-        raw.get("steps"), "steps", ("step", "steps"), _STEP, problems, _step, keyed=True
+        raw.get("steps"), "steps", ("step", "steps"), _STEP, problems, _step, id_field="id"
     )
     work["dev_log"] = _read_list(
         raw.get("dev_log"), "the dev log", ("dev log entry", "dev log entries"), _DEV_LOG, problems
     )
-    if isinstance(work.get("peers"), list):
-        work["peers"] = [
-            _peer(peer, problems) if isinstance(peer, dict) else peer for peer in work["peers"]
-        ]
 
     ahead = raw.get("next")
     known = isinstance(ahead, list)

@@ -340,9 +340,40 @@ def test_nulls_and_wrong_shapes_do_not_fail():
     assert any("parts" in p for p in w.problems)
 
 
+def test_nulls_in_peers_and_tickets_do_not_drop_the_work():
+    raw = fixture_work()
+    raw["peers"][0]["name"] = None
+    raw["tickets"][0]["title"] = None
+    raw["tickets"][1]["branches"] = None
+    w = built(raw)
+    assert (w.brief is not None, len(w.steps), len(w.peers), len(w.tickets)) == (True, 10, 4, 5)
+    assert (w.peers[0].name, w.tickets[0].title, w.tickets[1].branches) == ("", "", [])
+    assert w.problems == []
+
+
+def test_wrong_shapes_for_peers_and_tickets_are_said():
+    w = built(fixture_work(tickets="oops", peers={"a": 1}))
+    assert (w.brief is not None, len(w.steps)) == (True, 10)
+    assert (w.tickets, w.peers) == ([], [])
+    assert any("tickets in the record could not be read" in p for p in w.problems)
+    assert any("peers in the record could not be read" in p for p in w.problems)
+
+
+def test_bad_ticket_and_peer_entries_are_skipped():
+    raw = fixture_work()
+    raw["tickets"] += ["not a ticket", {"title": "no key"}, {"key": "ENG-106", "branches": ["x"]}]
+    raw["peers"] += [None, {"repo": 5}]
+    w = built(raw)
+    assert (len(w.tickets), len(w.peers)) == (6, 4)
+    assert w.tickets[5].branches == []
+    assert any("2 tickets in the record could not be read" in p for p in w.problems)
+    assert any("2 peers in the record could not be read" in p for p in w.problems)
+    assert any("1 branch of ENG-106 in the record could not be read" in p for p in w.problems)
+
+
 def test_one_bad_work_does_not_hide_the_others():
     both = works.build_works(
-        [{"key": "ENG-200", "title": "Broken", "tickets": "oops"}, fixture_work()]
+        [{"key": "ENG-200", "title": "Broken", "lead_state": 5}, fixture_work()]
     )
     assert sorted(w.key for w in both) == ["ENG-100", "ENG-200"]
     broken = next(w for w in both if w.key == "ENG-200")
