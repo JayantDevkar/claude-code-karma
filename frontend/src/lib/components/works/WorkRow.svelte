@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { Clock } from 'lucide-svelte';
 	import type { Work } from '$lib/api-types';
 	import {
 		ago,
@@ -10,6 +9,7 @@
 		workRepos,
 		type ViewTone
 	} from '$lib/utils/works-view';
+	import RepoMark from './RepoMark.svelte';
 	import StateChip from './StateChip.svelte';
 
 	interface Props {
@@ -24,24 +24,8 @@
 
 	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-	const MARKS: Record<ViewTone, { shape: string; words: string }> = {
-		needs: { shape: 'bg-[var(--accent)] text-[var(--bg-base)]', words: 'needs you' },
-		working: { shape: 'bg-[var(--success)]', words: 'working' },
-		waiting: {
-			shape: 'border-2 border-[var(--info)] bg-[var(--bg-base)] text-[var(--info)]',
-			words: 'waiting'
-		},
-		idle: { shape: 'border-2 border-[var(--text-muted)] bg-[var(--bg-base)]', words: 'idle' },
-		open: { shape: 'border-2 border-[var(--text-muted)] bg-[var(--bg-base)]', words: 'idle' }
-	};
-
 	const counts = $derived(workCounts(work, joined));
-	const repos = $derived(
-		workRepos(work).map((repo) => {
-			const tone = repoTone(work, repo);
-			return { repo, tone, label: `${repo}: ${MARKS[tone].words}` };
-		})
-	);
+	const repos = $derived(workRepos(work).map((repo) => ({ repo, tone: repoTone(work, repo) })));
 
 	const chip = $derived.by((): { tone: ViewTone; label: string } => {
 		if (work.closed) return { tone: 'idle', label: 'Closed' };
@@ -132,21 +116,7 @@
 								class="absolute top-[11px] right-0 h-0.5 w-1/2 bg-[var(--border)]"
 							></span>
 						{/if}
-						<span
-							data-repo-dot
-							data-state={r.tone}
-							aria-hidden="true"
-							class="relative flex h-6 w-6 items-center justify-center rounded-full {MARKS[
-								r.tone
-							].shape}"
-						>
-							{#if r.tone === 'needs'}
-								<span class="text-xs leading-none font-bold">!</span>
-							{:else if r.tone === 'waiting'}
-								<Clock size={12} strokeWidth={2.5} />
-							{/if}
-						</span>
-						<span class="sr-only">{r.label}</span>
+						<RepoMark tone={r.tone} repo={r.repo} />
 						<span
 							aria-hidden="true"
 							class="text-[11px] leading-tight text-[var(--text-secondary)] [overflow-wrap:anywhere]"

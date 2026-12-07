@@ -1,11 +1,16 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, fireEvent } from '@testing-library/svelte';
 import CopyLine from '$lib/components/works/CopyLine.svelte';
+import DecisionList from '$lib/components/works/DecisionList.svelte';
 import NeedsYou from '$lib/components/works/NeedsYou.svelte';
+import StepList from '$lib/components/works/StepList.svelte';
+import WorkBrief from '$lib/components/works/WorkBrief.svelte';
+import WorkMap from '$lib/components/works/WorkMap.svelte';
 import WorkRow from '$lib/components/works/WorkRow.svelte';
 import ZoomBar from '$lib/components/works/ZoomBar.svelte';
-import { allNeeds } from '$lib/utils/works-view';
+import { allNeeds, handoffs } from '$lib/utils/works-view';
 import { unrecorded, WORK } from './fixtures/works-command-center';
+import WorkGateHarness from './fixtures/WorkGateHarness.svelte';
 
 const NOW = Date.parse('2026-12-01T13:00:00Z');
 
@@ -293,5 +298,188 @@ describe('WorkRow', () => {
 		});
 		expect(getByText('1 needs you')).toBeTruthy();
 		expect(getByText('1 of 1 check proven')).toBeTruthy();
+	});
+});
+
+describe('WorkGate', () => {
+	const gate = (status: string) =>
+		render(WorkGateHarness, { props: { status, workKey: 'ENG-999' } });
+	it('shows a skeleton while loading, and not "No Work"', () => {
+		const { container, queryByText } = gate('loading');
+		expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+		expect(queryByText(/No Work/)).toBeNull();
+	});
+	it('says the API did not answer', () =>
+		expect(gate('down').getByText('Could not load Works')).toBeTruthy());
+	it('says the Work is not there and offers the way up', () => {
+		const { getByText, container } = gate('missing');
+		expect(getByText('No Work with the key ENG-999')).toBeTruthy();
+		expect(container.querySelector('a')?.getAttribute('href')).toBe('/works');
+	});
+	it('renders its children when the Work is there', () =>
+		expect(gate('ok').getByText('inside')).toBeTruthy());
+});
+
+describe('WorkBrief', () => {
+	it('shows before, after and each check with its state', () => {
+		const { getByText } = render(WorkBrief, { props: { work: WORK, now: NOW } });
+		expect(getByText(/times out and the customer gets nothing/)).toBeTruthy();
+		expect(getByText('Not proven yet')).toBeTruthy();
+		expect(getByText('Proven')).toBeTruthy();
+		expect(getByText('run 4411: same bytes as before')).toBeTruthy();
+	});
+	it('renders an unrecorded Work', () => {
+		const { getByText } = render(WorkBrief, { props: { work: unrecorded(), now: NOW } });
+		expect(getByText('No brief recorded yet')).toBeTruthy();
+		expect(getByText('No done-when checks recorded yet')).toBeTruthy();
+	});
+});
+
+describe('WorkMap', () => {
+	it('draws a node per repo that links to its panel, and numbers the hand-offs', () => {
+		const { container } = render(WorkMap, { props: { work: WORK, joined: true } });
+		expect(
+			[...container.querySelectorAll('a[data-repo]')].map((a) => a.getAttribute('href'))
+		).toEqual([
+			'/works/ENG-100/collector',
+			'/works/ENG-100/scheduler',
+			'/works/ENG-100/infra',
+			'/works/ENG-100/exporter'
+		]);
+		expect(container.querySelectorAll('[data-handoff-n]')).toHaveLength(2);
+		expect(container.querySelector('svg[data-map]')?.getAttribute('aria-hidden')).toBe('true');
+	});
+	it('is a list when there is no flow', () => {
+		const { container } = render(WorkMap, { props: { work: unrecorded(), joined: true } });
+		expect(container.querySelector('svg[data-map]')).toBeNull();
+		expect(container.querySelectorAll('a[data-repo]')).toHaveLength(4);
+	});
+	it('shrinks its nodes when a panel is open', () => {
+		const { container } = render(WorkMap, {
+			props: { work: WORK, joined: true, compact: true }
+		});
+		expect(container.querySelector('[data-map-box]')?.getAttribute('data-compact')).toBe(
+			'true'
+		);
+		expect(container.querySelector('a[data-repo="infra"]')?.textContent).not.toMatch(
+			/Provides the bucket/
+		);
+	});
+	it('draws a matched hand-off solid and one not confirmed dashed', () => {
+		const { container } = render(WorkMap, { props: { work: WORK, joined: true } });
+		expect(
+			container.querySelector('[data-route="1"]')?.getAttribute('stroke-dasharray')
+		).toBeNull();
+		expect(
+			container.querySelector('[data-route="2"]')?.getAttribute('stroke-dasharray')
+		).toBeTruthy();
+	});
+	it('runs a hand-off back to a repo with another below it through the gutter, not behind that repo', () => {
+		const back = {
+			...WORK.steps.find((s) => s.id === 's2')!,
+			id: 's11',
+			repo: 'exporter',
+			to_repo: 'collector'
+		};
+		const { container } = render(WorkMap, {
+			props: { work: { ...WORK, steps: [...WORK.steps, back] }, joined: true }
+		});
+		expect(container.querySelectorAll('[data-handoff-n]')).toHaveLength(3);
+		expect(container.querySelector('[data-route="3"]')?.getAttribute('d')).toMatch(/L 28 74$/);
+	});
+	it('takes every colour from a token', () => {
+		const { container } = render(WorkMap, { props: { work: WORK, joined: true } });
+		expect(container.querySelector('svg[data-map]')?.outerHTML).not.toMatch(
+			/#[0-9a-f]{3,8}\b|rgba?\(/i
+		);
+	});
+	it('keeps the scroll when a node opens its panel, and marks the open repo', () => {
+		const { container } = render(WorkMap, {
+			props: { work: WORK, joined: true, compact: true, activeRepo: 'infra' }
+		});
+		for (const a of container.querySelectorAll('a[data-repo]')) {
+			expect(a.hasAttribute('data-sveltekit-noscroll')).toBe(true);
+		}
+		expect(container.querySelector('a[data-repo="infra"]')?.getAttribute('aria-current')).toBe(
+			'true'
+		);
+		expect(container.querySelector('a[data-repo="infra"]')?.textContent).toMatch(
+			/infra: needs you/
+		);
+	});
+	it('does not count PRs it did not read', () => {
+		const { container } = render(WorkMap, { props: { work: WORK, joined: false } });
+		expect(container.querySelector('a[data-repo="infra"]')?.textContent).toMatch(
+			/2 tickets · PRs not read/
+		);
+	});
+});
+
+describe('StepList', () => {
+	it('gives each step its owner, state, evidence and age', () => {
+		const { container, getByText } = render(StepList, {
+			props: { steps: handoffs(WORK), now: NOW, numbered: true }
+		});
+		const rows = [...container.querySelectorAll('[data-step]')];
+		expect(rows.map((r) => r.getAttribute('data-step'))).toEqual(['s2', 's3']);
+		expect(rows.map((r) => r.querySelector('[data-n]')?.textContent?.trim())).toEqual([
+			'1',
+			'2'
+		]);
+		expect(rows[0].textContent).toMatch(/collector → exporter/);
+		expect(rows[0].textContent).toMatch(/collector agent/);
+		expect(rows[0].textContent).toMatch(/3 h/);
+		expect(getByText('Matched')).toBeTruthy();
+		expect(getByText('Not confirmed')).toBeTruthy();
+		expect(getByText('exporter abc1234 reads the new files')).toBeTruthy();
+	});
+	it('does not ask for anything on a closed Work', () => {
+		const ask = WORK.steps.filter((s) => s.id === 's4');
+		const open = render(StepList, { props: { steps: ask, now: NOW } });
+		expect(open.getByText('Needs you')).toBeTruthy();
+		cleanup();
+		const { getByText, queryByText } = render(StepList, {
+			props: { steps: ask, now: NOW, closed: true }
+		});
+		expect(getByText('Not done').getAttribute('data-tone')).toBe('idle');
+		expect(queryByText('Needs you')).toBeNull();
+	});
+});
+
+describe('DecisionList', () => {
+	it('puts the newest first and marks a replaced decision', () => {
+		const { container } = render(DecisionList, {
+			props: { decisions: WORK.decisions, all: WORK.decisions, now: NOW }
+		});
+		expect(
+			[...container.querySelectorAll('[data-decision]')].map((r) =>
+				r.getAttribute('data-decision')
+			)
+		).toEqual(['d5', 'd4', 'd3', 'd2', 'd1']);
+		expect(container.querySelector('[data-decision="d1"]')?.textContent).toContain(
+			'replaced by'
+		);
+		expect(container.querySelector('[data-decision="d1"]')?.textContent).toContain(
+			'One bucket per environment, or one per account?'
+		);
+		expect(container.querySelector('[data-decision="d1"]')?.textContent).toContain(
+			'read from the transcript'
+		);
+		expect(container.querySelector('[data-decision="d2"]')?.textContent).not.toContain(
+			'read from the transcript'
+		);
+	});
+});
+
+describe('ZoomBar inside a Work', () => {
+	it('keeps the scroll on links between layers 2 to 4, not on the way out to all work', () => {
+		const { container } = render(ZoomBar, {
+			props: { workKey: 'ENG-100', repo: 'infra', ticket: 'ENG-104' }
+		});
+		expect(
+			[...container.querySelectorAll('a')].map((a) =>
+				a.hasAttribute('data-sveltekit-noscroll')
+			)
+		).toEqual([false, true, true]);
 	});
 });
