@@ -893,10 +893,14 @@ describe('RepoPanel, layout and rules', () => {
 		).toBeTruthy();
 	});
 	it('lists the unsettled steps of the repo, ready ones first, and leaves out settled steps and checks', () => {
-		const steps = [...WORK.steps, { ...WORK.steps[6], id: 's11', repo: 'infra' }];
+		const steps = [
+			...WORK.steps,
+			{ ...WORK.steps[6], id: 's11', repo: 'infra' },
+			{ ...WORK.steps[3], id: 's12', text: 'Ready, but recorded last' }
+		];
 		const { container } = panel('infra', { ...WORK, steps });
 		const next = container.querySelector('[aria-labelledby="repo-steps-heading"]')!;
-		expect(stepIds(next)).toEqual(['s4', 's5', 's10']);
+		expect(stepIds(next)).toEqual(['s4', 's12', 's5', 's10']);
 	});
 	it('says nothing is waiting when every recorded step is settled', () => {
 		const steps = WORK.steps.filter((s) => s.id === 's1');
@@ -1023,6 +1027,12 @@ describe('RepoPanel, layout and rules', () => {
 		expect(panel('scheduler', { ...WORK, peers }).container.textContent).toMatch(
 			/No agent: the lead works here/
 		);
+	});
+	it('says agents were not read, not that the lead works here, without the joined view', () => {
+		const peers = WORK.peers.filter((p) => p.repo !== 'scheduler');
+		const { container } = panel('scheduler', { ...WORK, peers }, false);
+		expect(container.textContent).toMatch(/Agents not read/);
+		expect(container.textContent).not.toMatch(/the lead works here/);
 	});
 	it('does not say a routine waits when none does', () => {
 		expect(panel('exporter').container.textContent).not.toMatch(/waiting on/);

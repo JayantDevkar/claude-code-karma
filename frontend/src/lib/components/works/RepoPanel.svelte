@@ -350,7 +350,7 @@
 					{/if}
 				</div>
 			{:else}
-				{@render empty('No agent: the lead works here')}
+				{@render empty(joined ? 'No agent: the lead works here' : 'Agents not read')}
 			{/each}
 		</section>
 	</div>
