@@ -441,10 +441,22 @@ def _read_work(item: dict[str, Any]) -> Work:
         return Work.model_validate({**record, "problems": problems})
     except Exception as e:
         logger.warning("Works: could not read the record of %s: %s", item.get("key"), e)
+        kept = {
+            name: item[name]
+            for name in ("closed", "opened", "lead")
+            if isinstance(item.get(name), str)
+        }
+        url = item.get("url")
+        if isinstance(url, str) and url.startswith(("http://", "https://")):
+            kept["url"] = url
+        own = item.get("problems")
+        if not (isinstance(own, list) and all(isinstance(p, str) for p in own)):
+            own = []
         return Work(
             key=str(item["key"]),
             title=str(item.get("title") or ""),
-            problems=["this Work's record could not be read"],
+            problems=[*own, "this Work's record could not be read"],
+            **kept,
         )
 
 

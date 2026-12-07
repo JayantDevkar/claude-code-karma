@@ -442,13 +442,67 @@ def test_wrong_shapes_for_peers_and_tickets_are_said():
 def test_bad_ticket_and_peer_entries_are_skipped():
     raw = fixture_work()
     raw["tickets"] += ["not a ticket", {"title": "no key"}, {"key": "ENG-106", "branches": ["x"]}]
-    raw["peers"] += [None, {"repo": 5}]
+    raw["peers"] += [None, "not a peer", {"repo": 5}]
     w = built(raw)
-    assert (len(w.tickets), len(w.peers)) == (6, 4)
+    assert (len(w.tickets), len(w.peers)) == (6, 5)
     assert w.tickets[5].branches == []
+    assert w.peers[4].repo == ""
     assert any("2 tickets in the record could not be read" in p for p in w.problems)
     assert any("2 peers in the record could not be read" in p for p in w.problems)
+    assert "1 field of an agent with no repo could not be read" in w.problems
     assert any("1 branch of ENG-106 in the record could not be read" in p for p in w.problems)
+
+
+def test_a_peer_with_one_bad_field_is_kept():
+    raw = fixture_work()
+    raw["peers"][0].update(needs="Which bucket?", tasks=5.0)
+    raw["peers"][1].update(answered="one", since=7)
+    w = built(raw)
+    collector, exporter = w.peers[0], w.peers[1]
+    assert (len(w.peers), collector.needs, collector.tasks) == (4, "Which bucket?", 0)
+    assert (exporter.answered, exporter.since, exporter.doing) == (0, "", "reading row files")
+    assert w.problems == [
+        "1 field of the agent for collector could not be read",
+        "2 fields of the agent for exporter could not be read",
+    ]
+
+
+def test_hand_written_decisions_are_read_when_the_view_has_none():
+    raw = fixture_work(decisions=...)
+    raw["decided"] = [
+        {
+            "id": "d-1a2b3c4d",
+            "kind": "rule",
+            "who": "lead",
+            "at": "2026-12-01T10:00:00Z",
+            "repo": "",
+            "ticket": "",
+            "files": [],
+            "text": "Nothing in prod until the dev export matches.",
+            "replaces": "",
+            "question": "",
+            "task": "",
+            "session": "",
+            "derived": False,
+        },
+        "not a decision",
+    ]
+    w = built(raw)
+    assert [(d.id, d.kind, d.who, d.derived) for d in w.decisions] == [
+        ("d-1a2b3c4d", "rule", "lead", False)
+    ]
+    assert w.problems == ["1 decision in the record could not be read"]
+    joined = fixture_work(decided=[{"id": "d-9", "text": "an older copy"}])
+    assert [d.id for d in built(joined).decisions] == ["d1", "d2", "d3", "d4", "d5"]
+
+
+def test_the_record_files_show_their_hand_written_decisions():
+    write_record(
+        {**RECORD, "decided": [{"id": "d-5e6f7a8b", "kind": "choice", "text": "Per account"}]}
+    )
+    old = runner(returncode=2, stderr="local-agent: error: unrecognized arguments: --json")
+    work = works.load_works(include_closed=False, run=old).works[0]
+    assert [(d.id, d.text) for d in work.decisions] == [("d-5e6f7a8b", "Per account")]
 
 
 def test_one_bad_work_does_not_hide_the_others():
@@ -459,6 +513,37 @@ def test_one_bad_work_does_not_hide_the_others():
     broken = next(w for w in both if w.key == "ENG-200")
     assert broken.title == "Broken"
     assert any("could not be read" in p for p in broken.problems)
+
+
+def test_an_unreadable_work_keeps_its_dates_lead_and_problems():
+    broken = {
+        "key": "ENG-200",
+        "title": "Broken",
+        "lead_state": 5,
+        "closed": "2026-12-01",
+        "opened": "2026-11-01",
+        "url": "https://linear.app/x/issue/ENG-200",
+        "lead": "export-lead",
+        "problems": ["exporter: could not read its branches", 7],
+    }
+    both = works.build_works([broken, fixture_work()])
+    assert [w.key for w in both] == ["ENG-100", "ENG-200"]
+    w = both[1]
+    assert (w.closed, w.opened, w.url, w.lead) == (
+        "2026-12-01",
+        "2026-11-01",
+        "https://linear.app/x/issue/ENG-200",
+        "export-lead",
+    )
+    assert w.problems == ["this Work's record could not be read"]
+    broken["problems"] = ["exporter: could not read its branches"]
+    broken.update(url="javascript:alert(1)", lead=5)
+    w = works.build_works([broken])[0]
+    assert (w.url, w.lead) == ("", "")
+    assert w.problems == [
+        "exporter: could not read its branches",
+        "this Work's record could not be read",
+    ]
 
 
 def test_url_must_be_http():

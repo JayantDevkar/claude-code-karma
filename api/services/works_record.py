@@ -58,6 +58,21 @@ def _entry(raw: Any, schema: dict[str, Callable[[Any], Any]]) -> dict[str, Any]:
     return {name: coerce(raw.get(name)) for name, coerce in schema.items()}
 
 
+def _fields(raw: Any, schema: dict[str, Callable[[Any], Any]]) -> tuple[dict[str, Any], int]:
+    """Each field read on its own: a wrong-typed one gets its default and is counted."""
+    if not isinstance(raw, dict):
+        raise _Unreadable
+    entry: dict[str, Any] = {}
+    bad = 0
+    for name, coerce in schema.items():
+        try:
+            entry[name] = coerce(raw.get(name))
+        except _Unreadable:
+            entry[name] = coerce(None)
+            bad += 1
+    return entry, bad
+
+
 def _entries(schema: dict[str, Callable[[Any], Any]]) -> Callable[[Any], list[dict[str, Any]]]:
     def coerce(value: Any) -> list[dict[str, Any]]:
         if value is None:
@@ -182,6 +197,7 @@ def _read_list(
     problems: list[str],
     shape: Callable[[dict[str, Any]], dict[str, Any]] = lambda entry: entry,
     id_field: str = "",
+    read: Callable[[Any, dict[str, Callable[[Any], Any]]], dict[str, Any]] = _entry,
 ) -> list[dict[str, Any]]:
     """The readable entries of a list; with `id_field` they need it, and a repeated one is dropped."""
     if value is None:
@@ -194,7 +210,7 @@ def _read_list(
     unreadable = repeats = 0
     for item in value:
         try:
-            entry = _entry(item, schema)
+            entry = read(item, schema)
             if id_field and not entry[id_field]:
                 raise _Unreadable
         except _Unreadable:
@@ -236,6 +252,17 @@ def _ticket(entry: dict[str, Any], problems: list[str]) -> dict[str, Any]:
     return entry
 
 
+def _peer_fields(
+    raw: Any, schema: dict[str, Callable[[Any], Any]], problems: list[str]
+) -> dict[str, Any]:
+    """A peer is kept when one of its fields is wrong; the field gets its default and a line."""
+    entry, bad = _fields(raw, schema)
+    if bad:
+        who = f"the agent for {entry['repo']}" if entry["repo"] else "an agent with no repo"
+        problems.append(f"{_plural(bad, ('field', 'fields'))} of {who} could not be read")
+    return entry
+
+
 def _peer(entry: dict[str, Any], problems: list[str]) -> dict[str, Any]:
     """A peer with its routine read from `routine`, else from the older `steps`."""
     routine = entry.pop("routine")
@@ -254,7 +281,7 @@ def normalize(raw: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
         problems = _texts(raw.get("problems"))
     except _Unreadable:
         problems = []
-    work = {key: value for key, value in raw.items() if key not in ("next", "problems")}
+    work = {key: value for key, value in raw.items() if key not in ("next", "problems", "decided")}
     for key in ("title", "lead", "lead_session", "opened", "closed"):
         if key in work and work[key] is None:
             work[key] = ""
@@ -277,14 +304,16 @@ def normalize(raw: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
         _PEER,
         problems,
         lambda entry: _peer(entry, problems),
+        read=lambda item, schema: _peer_fields(item, schema, problems),
     )
     work["brief"] = _brief(raw.get("brief"), problems)
     work["parts"] = _read_list(raw.get("parts"), "parts", ("part", "parts"), _PART, problems)
     work["tasks"] = _read_list(
         raw.get("tasks"), "tasks", ("task", "tasks"), _TASK, problems, _task, id_field="id"
     )
+    # A record file keeps the decisions written by hand under `decided`; the joined view moves them
     work["decisions"] = _read_list(
-        raw.get("decisions"),
+        raw.get("decisions") if "decisions" in raw else raw.get("decided"),
         "decisions",
         ("decision", "decisions"),
         _DECISION,
