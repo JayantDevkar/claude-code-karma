@@ -102,6 +102,8 @@ export const WORK: Work = {
 			asked_at: '',
 			replied: '',
 			replied_at: '',
+			doing: '',
+			since: '',
 			routine: [],
 			session: null
 		},
@@ -117,6 +119,8 @@ export const WORK: Work = {
 			asked_at: '',
 			replied: '',
 			replied_at: '',
+			doing: 'reading row files',
+			since: '2026-12-01T12:10:00Z',
 			routine: [
 				{ name: 'look', state: 'done', count: 12, at: '', on: '', since: '' },
 				{ name: 'change', state: 'active', count: 5, at: '', on: '', since: '' }
@@ -139,6 +143,8 @@ export const WORK: Work = {
 			asked_at: '',
 			replied: '',
 			replied_at: '',
+			doing: '',
+			since: '',
 			routine: [],
 			session: null
 		},
@@ -154,6 +160,8 @@ export const WORK: Work = {
 			asked_at: '',
 			replied: '',
 			replied_at: '',
+			doing: '',
+			since: '',
 			routine: [],
 			session: {
 				uuid: '44444444-2222-3333-4444-555555555555',
@@ -202,6 +210,16 @@ export const WORK: Work = {
 			committed: 'abc1234',
 			not_verified: 'A run on an account over 2 GB.',
 			ready_for_you: '',
+			tag: 'TASK',
+			grounding: 'reader.py:40 · sam/eng-102-batches@abc1234',
+			session: '22222222-2222-3333-4444-555555555555',
+			session_ref: {
+				uuid: '22222222-2222-3333-4444-555555555555',
+				project_encoded_name: '-x',
+				title: null
+			},
+			extra: [{ label: 'Dev evidence', text: 'Ran a 2 GB account in dev: 41 minutes.' }],
+			open: ['Keep the old reader behind a flag, or delete it? That is your call.'],
 			cut: false,
 			has_text: true
 		},
@@ -221,6 +239,12 @@ export const WORK: Work = {
 			committed: '',
 			not_verified: '',
 			ready_for_you: '',
+			tag: 'TASK',
+			grounding: '',
+			session: '44444444-2222-3333-4444-555555555555',
+			session_ref: null,
+			extra: [],
+			open: [],
 			cut: false,
 			has_text: true
 		}
@@ -239,6 +263,7 @@ export const WORK: Work = {
 			question: 'One bucket per environment, or one per account?',
 			text: 'One bucket per environment, not per account.',
 			replaces: '',
+			session: '',
 			derived: true
 		},
 		{
@@ -254,6 +279,7 @@ export const WORK: Work = {
 			question: '',
 			text: 'Nothing in prod until the dev export matches.',
 			replaces: '',
+			session: '',
 			derived: false
 		},
 		{
@@ -269,6 +295,7 @@ export const WORK: Work = {
 			question: '',
 			text: 'Row files are JSON lines, one file per 10,000 rows.',
 			replaces: '',
+			session: '',
 			derived: false
 		},
 		{
@@ -284,6 +311,7 @@ export const WORK: Work = {
 			question: '',
 			text: 'Batches of 500, not 1,000: memory stayed under 400 MB.',
 			replaces: '',
+			session: '',
 			derived: false
 		},
 		{
@@ -299,6 +327,7 @@ export const WORK: Work = {
 			question: '',
 			text: 'One bucket per account after all.',
 			replaces: 'd1',
+			session: '',
 			derived: false
 		}
 	],

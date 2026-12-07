@@ -142,7 +142,7 @@ describe('works view', () => {
 
 	it('a task handed back to you needs you until steps are recorded', () => {
 		const w = unrecorded();
-		w.tasks = [{ ...WORK.tasks[0], ready_for_you: 'Apply the change in dev.' }];
+		w.tasks = [{ ...WORK.tasks[0], open: [], ready_for_you: 'Apply the change in dev.' }];
 		expect(needItems(w).map((n) => [n.word, n.text, n.at, n.href])).toEqual([
 			[
 				'Do',
@@ -152,6 +152,27 @@ describe('works view', () => {
 			]
 		]);
 		expect(needItems({ ...WORK, tasks: w.tasks }).map((n) => n.step?.id)).toEqual(['s6', 's4']);
+	});
+
+	it('a choice a reply left with you needs you until steps are recorded', () => {
+		const w = { ...unrecorded(), tasks: WORK.tasks };
+		expect(needItems(w).map((n) => [n.word, n.text, n.at, n.href])).toEqual([
+			[
+				'Decide',
+				'Keep the old reader behind a flag, or delete it? That is your call.',
+				'2026-12-01T09:40:00Z',
+				'/works/ENG-100/exporter/ENG-102'
+			]
+		]);
+		expect(needItems(WORK).map((n) => n.step?.id)).toEqual(['s6', 's4']);
+	});
+
+	it('an agent question carries its age', () => {
+		const w = unrecorded();
+		w.peers = w.peers.map((p) =>
+			p.repo === 'exporter' ? { ...p, needs: 'Which bucket do I read?' } : p
+		);
+		expect(needItems(w)[0].at).toBe('2026-12-01T12:10:00Z');
 	});
 
 	it('orders repos and tones them', () => {
@@ -165,7 +186,13 @@ describe('works view', () => {
 	it('a peer waiting on something real is blue', () => {
 		const peers = WORK.peers.map((p) =>
 			p.repo === 'scheduler'
-				? { ...p, state: 'idle', routine: [{ name: 'prove', state: 'waiting', count: 1 }] }
+				? {
+						...p,
+						state: 'idle',
+						routine: [
+							{ name: 'prove', state: 'waiting', count: 1, at: '', on: '', since: '' }
+						]
+					}
 				: p
 		);
 		expect(repoTone({ ...WORK, peers }, 'scheduler')).toBe('waiting');

@@ -2199,9 +2199,9 @@ export interface RoutineStep {
 	name: string;
 	state: string;
 	count: number;
-	at?: string;
-	on?: string;
-	since?: string;
+	at: string;
+	on: string;
+	since: string;
 }
 
 export interface WorkPeer {
@@ -2220,6 +2220,9 @@ export interface WorkPeer {
 	/** First line of its reply; empty while it has not replied */
 	replied: string;
 	replied_at: string;
+	/** What the peer is doing now, and since when (ISO time, UTC) */
+	doing: string;
+	since: string;
 	routine: RoutineStep[];
 	session: WorkSessionRef | null;
 }
@@ -2243,6 +2246,12 @@ export interface WorkPart {
 	feeds: WorkFeed[];
 }
 
+/** A labelled part of a reply that has no field of its own */
+export interface TaskExtra {
+	label: string;
+	text: string;
+}
+
 /** One request from the lead to a peer and what came back; the raw texts are served apart */
 export interface WorkTask {
 	id: string;
@@ -2261,6 +2270,16 @@ export interface WorkTask {
 	not_verified: string;
 	/** What the peer handed back to the user; empty when nothing */
 	ready_for_you: string;
+	/** "TASK" or "ASK" */
+	tag: string;
+	grounding: string;
+	/** The session that answered */
+	session: string;
+	/** Set when karma has indexed that session */
+	session_ref: WorkSessionRef | null;
+	extra: TaskExtra[];
+	/** Lines of the reply that leave a choice with the user */
+	open: string[];
 	/** local-agent cut the raw text it kept */
 	cut: boolean;
 	has_text: boolean;
@@ -2281,6 +2300,7 @@ export interface WorkDecision {
 	question: string;
 	text: string;
 	replaces: string;
+	session: string;
 	/** local-agent read it from a transcript rather than being told */
 	derived: boolean;
 }

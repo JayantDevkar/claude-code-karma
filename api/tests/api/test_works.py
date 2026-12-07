@@ -274,6 +274,78 @@ def test_task_text_route(monkeypatch):
     assert client.get("/works/ENG-100/tasks/t9").status_code == 404
 
 
+def test_stage_one_task_fields_are_carried():
+    t1 = built(fixture_work()).tasks[0]
+    assert (t1.tag, t1.session) == ("TASK", "22222222-2222-3333-4444-555555555555")
+    assert t1.grounding.startswith("reader.py:40")
+    assert (t1.extra[0].label, t1.extra[0].text) == (
+        "Dev evidence",
+        "Ran a 2 GB account in dev: 41 minutes.",
+    )
+    assert t1.open == ["Keep the old reader behind a flag, or delete it? That is your call."]
+
+
+def test_bad_extra_and_open_entries_are_dropped_quietly():
+    raw = fixture_work()
+    raw["tasks"][0]["extra"] = [
+        {"label": "Dev evidence", "text": "ok"},
+        "junk",
+        {"label": None, "text": 5},
+    ]
+    raw["tasks"][0]["open"] = ["A real line", None, 7]
+    raw["tasks"][1]["extra"] = None
+    w = built(raw)
+    assert [e.label for e in w.tasks[0].extra] == ["Dev evidence"]
+    assert w.tasks[0].open == ["A real line"]
+    assert (w.tasks[1].extra, w.tasks[1].open, len(w.tasks), w.problems) == ([], [], 2, [])
+
+
+def test_peer_doing_and_since_are_carried():
+    exporter = built(fixture_work()).peers[1]
+    assert (exporter.doing, exporter.since) == ("reading row files", "2026-12-01T12:10:00Z")
+
+
+def test_local_agents_own_problems_are_kept():
+    raw = fixture_work(problems=["exporter: could not read its branches"])
+    raw["steps"].append("not a step")
+    assert built(raw).problems == [
+        "exporter: could not read its branches",
+        "1 step in the record could not be read",
+    ]
+    assert built(fixture_work(problems="oops")).problems == []
+
+
+def test_a_task_session_is_linked_when_karma_knows_it(monkeypatch):
+    conn = sqlite3.connect(":memory:", check_same_thread=False)
+    conn.executescript(
+        """
+        CREATE TABLE sessions (uuid TEXT, project_encoded_name TEXT, session_titles TEXT,
+                               session_name TEXT, initial_prompt TEXT);
+        CREATE TABLE tickets (provider TEXT, external_key TEXT);
+        """
+    )
+    conn.execute(
+        "INSERT INTO sessions VALUES (?, ?, ?, ?, ?)",
+        ("22222222-2222-3333-4444-555555555555", "-Users-me-exporter", None, "exporter-peer", None),
+    )
+
+    class Shared:
+        """Hands out the one in-memory connection; closing it is a no-op."""
+
+        def __getattr__(self, name):
+            return getattr(conn, name)
+
+        def close(self):
+            pass
+
+    import db.connection
+
+    monkeypatch.setattr(db.connection, "create_read_connection", lambda: Shared())
+    w = built(fixture_work())
+    assert w.tasks[0].session_ref.uuid == "22222222-2222-3333-4444-555555555555"
+    assert w.tasks[1].session_ref is None
+
+
 def test_owner_is_split():
     raw = fixture_work()
     raw["steps"][0]["owner"] = "team:infra"

@@ -45,6 +45,9 @@ export function isSettled(step: WorkStepRec): boolean {
 	return step.state === 'done' || step.state === 'proven';
 }
 
+const asksTheUser = (step: WorkStepRec) =>
+	step.owner_kind === 'user' && step.ready && step.state === 'proposed';
+
 export function stepStatus(step: WorkStepRec): { label: string; tone: ViewTone } {
 	if (step.kind === 'check') {
 		return isProven(step)
@@ -62,10 +65,8 @@ export function stepStatus(step: WorkStepRec): { label: string; tone: ViewTone }
 			: { label: 'Not confirmed', tone: 'open' };
 	}
 	if (step.state === 'approved') return { label: 'Approved', tone: 'waiting' };
-	if (step.state === 'proposed') {
-		if (step.ready && step.owner_kind === 'user') return { label: 'Needs you', tone: 'needs' };
-		return { label: step.ready ? 'Next' : 'Later', tone: 'idle' };
-	}
+	if (asksTheUser(step)) return { label: 'Needs you', tone: 'needs' };
+	if (step.state === 'proposed') return { label: step.ready ? 'Next' : 'Later', tone: 'idle' };
 	return { label: step.raw_state || 'Unknown', tone: 'idle' };
 }
 
@@ -111,15 +112,7 @@ function byAt(a: { at: string }, b: { at: string }): number {
 /** The recorded steps the user owns that can start now */
 export function needsYou(work: Work, scope?: Scope): WorkStepRec[] {
 	if (work.closed) return [];
-	return work.steps
-		.filter(
-			(s) =>
-				s.owner_kind === 'user' &&
-				s.ready &&
-				s.state === 'proposed' &&
-				inScope(s.repo, s.ticket, scope)
-		)
-		.sort(byAt);
+	return work.steps.filter((s) => asksTheUser(s) && inScope(s.repo, s.ticket, scope)).sort(byAt);
 }
 
 function workHref(work: Work): string {
@@ -135,7 +128,7 @@ export function stepHref(work: Work, step: WorkStepRec): string {
 	return step.repo ? repoHref(work, step.repo, step.ticket || undefined) : workHref(work);
 }
 
-/** Steps for the user, then agents blocked on the user, then (while nothing is recorded) tasks handed back */
+/** Steps for you, agents waiting on you, then (until steps are recorded) hand-backs and open choices */
 export function needItems(work: Work, scope?: Scope): NeedItem[] {
 	if (work.closed) return [];
 	const items: NeedItem[] = needsYou(work, scope).map((step) => ({
@@ -152,7 +145,7 @@ export function needItems(work: Work, scope?: Scope): NeedItem[] {
 			work,
 			word: 'Answer',
 			text: peer.needs,
-			at: '',
+			at: peer.since,
 			href: repoHref(work, peer.repo)
 		});
 	}
@@ -175,6 +168,18 @@ export function needItems(work: Work, scope?: Scope): NeedItem[] {
 			at: task.answered_at,
 			href: repoHref(work, task.repo, task.ticket || undefined)
 		});
+	}
+	for (const task of work.tasks) {
+		if (!inScope(task.repo, task.ticket, scope)) continue;
+		for (const line of task.open) {
+			items.push({
+				work,
+				word: 'Decide',
+				text: line,
+				at: task.answered_at,
+				href: repoHref(work, task.repo, task.ticket || undefined)
+			});
+		}
 	}
 	return items;
 }

@@ -114,6 +114,9 @@ class WorkPeer(BaseModel):
     asked_at: str = ""
     replied: str = ""
     replied_at: str = ""
+    # What the peer is doing now, and since when
+    doing: str = ""
+    since: str = ""
     routine: list[RoutineStep] = Field(default_factory=list)
     session: Optional[SessionRef] = None
 
@@ -139,6 +142,13 @@ class WorkPart(BaseModel):
     feeds: list[WorkFeed] = Field(default_factory=list)
 
 
+class TaskExtra(BaseModel):
+    """A labelled part of a reply that has no field of its own."""
+
+    label: str = ""
+    text: str = ""
+
+
 class WorkTask(BaseModel):
     """One request from the lead to a peer and what came back; the raw texts are served apart."""
 
@@ -157,6 +167,15 @@ class WorkTask(BaseModel):
     committed: str = ""
     not_verified: str = ""
     ready_for_you: str = ""
+    # "TASK" or "ASK"
+    tag: str = ""
+    grounding: str = ""
+    # The session that answered
+    session: str = ""
+    session_ref: Optional[SessionRef] = None
+    extra: list[TaskExtra] = Field(default_factory=list)
+    # Lines of the reply that leave a choice with the user
+    open: list[str] = Field(default_factory=list)
     # True when local-agent cut the raw text it kept
     cut: bool = False
     has_text: bool = False
@@ -179,6 +198,7 @@ class WorkDecision(BaseModel):
     question: str = ""
     text: str = ""
     replaces: str = ""
+    session: str = ""
     # True when local-agent read it from a transcript rather than being told
     derived: bool = False
 
@@ -427,15 +447,19 @@ def _read_work(item: dict[str, Any]) -> Work:
 
 def build_works(raw: list[dict[str, Any]]) -> list[Work]:
     works = [_read_work(item) for item in raw if isinstance(item, dict) and item.get("key")]
-    uuids = {w.lead_session for w in works if w.lead_session} | {
-        p.session_id for w in works for p in w.peers if p.session_id
-    }
+    uuids = (
+        {w.lead_session for w in works if w.lead_session}
+        | {p.session_id for w in works for p in w.peers if p.session_id}
+        | {t.session for w in works for t in w.tasks if t.session}
+    )
     sessions = lookup_sessions(uuids)
     tickets = lookup_tickets({t.key.upper() for w in works for t in w.tickets if t.key})
     for w in works:
         w.lead_session_ref = sessions.get(w.lead_session)
         for p in w.peers:
             p.session = sessions.get(p.session_id)
+        for task in w.tasks:
+            task.session_ref = sessions.get(task.session)
         for t in w.tickets:
             t.karma_ticket = tickets.get(t.key.upper())
     # Open Works first, newest first

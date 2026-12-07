@@ -10,7 +10,7 @@
   {"key": "ENG-105", "repo": "infra", "title": "Infra: raise job memory", "status": "Backlog", "branches": []}],
  "peers": [
   {"repo": "collector", "name": "eng-100-collector", "session_id": "11111111-2222-3333-4444-555555555555", "state": "idle"},
-  {"repo": "exporter", "name": "eng-100-exporter", "session_id": "22222222-2222-3333-4444-555555555555", "state": "busy",
+  {"repo": "exporter", "name": "eng-100-exporter", "session_id": "22222222-2222-3333-4444-555555555555", "state": "busy", "doing": "reading row files", "since": "2026-12-01T12:10:00Z",
    "routine": [{"name": "look", "state": "done", "count": 12}, {"name": "change", "state": "active", "count": 5}]},
   {"repo": "scheduler", "name": "eng-100-scheduler", "session_id": "33333333-2222-3333-4444-555555555555", "state": "stopped"},
   {"repo": "infra", "name": "eng-100-infra", "session_id": "44444444-2222-3333-4444-555555555555", "state": "idle"}],
@@ -24,9 +24,12 @@
   {"id": "t1", "repo": "exporter", "ticket": "ENG-102", "asked_by": "export-lead", "asked_at": "2026-12-01T09:00:00Z", "replied_at": "2026-12-01T09:40:00Z",
    "title": "Read row files in batches of 500", "goal": "A large account runs out of memory when every row file is read at once.", "need": "Read in batches.\nKeep the output byte-for-byte the same.",
    "outcome": "DONE: The exporter reads row files in batches of 500.", "changed": "reader.py +40/-12", "tests": "pytest -q -> 58 passed", "committed": "abc1234", "not_verified": "A run on an account over 2 GB.",
+   "tag": "TASK", "grounding": "reader.py:40 · sam/eng-102-batches@abc1234", "session": "22222222-2222-3333-4444-555555555555",
+   "extra": [{"label": "Dev evidence", "text": "Ran a 2 GB account in dev: 41 minutes."}],
+   "open": ["Keep the old reader behind a flag, or delete it? That is your call."],
    "request": "[TASK] Read row files in batches of 500\nGoal: ...", "reply": "DONE: The exporter reads row files in batches of 500.\nChanged: reader.py +40/-12"},
   {"id": "t2", "repo": "infra", "ticket": "ENG-104", "asked_by": "export-lead", "asked_at": "2026-12-01T11:30:00Z", "replied_at": "",
-   "title": "Add the export bucket", "goal": "", "need": "", "outcome": "", "request": "[TASK] Add the export bucket", "reply": ""}],
+   "title": "Add the export bucket", "goal": "", "need": "", "outcome": "", "tag": "TASK", "session": "44444444-2222-3333-4444-555555555555", "request": "[TASK] Add the export bucket", "reply": ""}],
  "decisions": [
   {"id": "d1", "kind": "choice", "who": "user", "at": "2026-11-30T15:00:00Z", "question": "One bucket per environment, or one per account?", "text": "One bucket per environment, not per account.", "derived": true},
   {"id": "d2", "kind": "rule", "who": "lead", "at": "2026-11-30T15:05:00Z", "text": "Nothing in prod until the dev export matches."},

@@ -73,6 +73,26 @@ def _raw(value: Any) -> Any:
     return value
 
 
+def _kept_entries(schema: dict[str, Callable[[Any], Any]]) -> Callable[[Any], list[dict[str, Any]]]:
+    """The readable entries of a list inside a task; a bad entry, or a value that is no list, is dropped."""
+
+    def coerce(value: Any) -> list[dict[str, Any]]:
+        kept: list[dict[str, Any]] = []
+        for item in value if isinstance(value, list) else []:
+            try:
+                kept.append(_entry(item, schema))
+            except _Unreadable:
+                continue
+        return kept
+
+    return coerce
+
+
+def _kept_texts(value: Any) -> list[str]:
+    """The text lines of a list inside a task; anything else in it is dropped."""
+    return [line for line in value if isinstance(line, str)] if isinstance(value, list) else []
+
+
 def _of_text(names: str) -> dict[str, Callable[[Any], Any]]:
     return dict.fromkeys(names.split(), _text)
 
@@ -82,12 +102,14 @@ _PART = {**_of_text("repo part"), "feeds": _entries(_of_text("repo label"))}
 _TASK = {
     **_of_text(
         "id repo ticket asked_by asked_at replied_at title goal need outcome changed tests "
-        "committed not_verified ready_for_you request reply"
+        "committed not_verified ready_for_you request reply tag grounding session"
     ),
     "cut": _flag,
+    "extra": _kept_entries(_of_text("label text")),
+    "open": _kept_texts,
 }
 _DECISION = {
-    **_of_text("id kind who at repo ticket task question text replaces"),
+    **_of_text("id kind who at repo ticket task question text replaces session"),
     "files": _texts,
     "derived": _flag,
 }
@@ -105,7 +127,9 @@ _LINK = _of_text("repo branch")
 # A ticket's branches and links, and a peer's routine, are read per entry by _ticket and _peer
 _TICKET = {**_of_text("key repo title status"), "branches": _raw, "links": _raw}
 _PEER = {
-    **_of_text("repo name bg_id session_id state needs asked asked_by asked_at replied replied_at"),
+    **_of_text(
+        "repo name bg_id session_id state needs asked asked_by asked_at replied replied_at doing since"
+    ),
     "routine": _raw,
     "steps": _raw,
 }
@@ -224,8 +248,11 @@ def _peer(entry: dict[str, Any], problems: list[str]) -> dict[str, Any]:
 
 def normalize(raw: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     """The Work in karma's shape, and a line for each part of the record that could not be read."""
-    problems: list[str] = []
-    work = {key: value for key, value in raw.items() if key != "next"}
+    try:
+        problems = _texts(raw.get("problems"))
+    except _Unreadable:
+        problems = []
+    work = {key: value for key, value in raw.items() if key not in ("next", "problems")}
     for key in ("title", "lead", "lead_session", "opened", "closed"):
         if key in work and work[key] is None:
             work[key] = ""
