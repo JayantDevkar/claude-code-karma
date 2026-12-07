@@ -89,6 +89,8 @@
 
 	function handleKeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape') {
+			// Esc that closes a menu is handled, so a page's own Esc (up one layer) leaves it alone
+			if (openGroup || mobileMenuOpen) e.preventDefault();
 			openGroup = null;
 			mobileMenuOpen = false;
 		}

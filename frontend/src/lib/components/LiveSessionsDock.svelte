@@ -58,7 +58,9 @@
 	}
 
 	function handleKeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape' && expanded && !e.defaultPrevented) collapse();
+		if (e.key !== 'Escape' || !expanded || e.defaultPrevented) return;
+		e.preventDefault();
+		collapse();
 	}
 
 	// Collapse after navigation, not on row click — unmounting the anchor mid-click cancels it.
