@@ -3,6 +3,7 @@
 	import {
 		ago,
 		changedSince,
+		hasActionSteps,
 		repoTone,
 		workCounts,
 		workHref,
@@ -26,6 +27,10 @@
 
 	const counts = $derived(workCounts(work, joined));
 	const repos = $derived(workRepos(work).map((repo) => ({ repo, tone: repoTone(work, repo) })));
+	const MAX_REPOS = 5;
+	const shown = $derived(repos.length > MAX_REPOS ? repos.slice(0, MAX_REPOS - 1) : repos);
+	const hidden = $derived(repos.slice(shown.length));
+	const hiddenNames = $derived(hidden.map((r) => r.repo).join(', '));
 
 	const chip = $derived.by((): { tone: ViewTone; label: string } => {
 		if (work.closed) return { tone: 'idle', label: 'Closed' };
@@ -35,7 +40,7 @@
 				label: counts.needs === 1 ? '1 needs you' : `${counts.needs} need you`
 			};
 		if (repos.some((r) => r.tone === 'working')) return { tone: 'working', label: 'Working' };
-		if (work.steps.length && !work.next_known)
+		if (hasActionSteps(work) && !work.next_known)
 			return { tone: 'open', label: 'Next steps unknown' };
 		return { tone: 'idle', label: 'Idle' };
 	});
@@ -101,17 +106,21 @@
 		</div>
 
 		{#if repos.length}
-			<ul class="flex min-w-0 flex-wrap gap-y-3">
-				{#each repos as r, i (r.repo)}
-					<li class="relative flex w-20 flex-col items-center gap-1 text-center">
+			<ul data-repo-strip class="flex min-w-0 flex-nowrap">
+				{#each shown as r, i (r.repo)}
+					<li
+						class="relative flex max-w-20 min-w-0 flex-1 basis-0 flex-col items-center gap-1 text-center"
+					>
 						{#if i > 0}
 							<span
+								data-repo-line
 								aria-hidden="true"
 								class="absolute top-[11px] left-0 h-0.5 w-1/2 bg-[var(--border)]"
 							></span>
 						{/if}
-						{#if i < repos.length - 1}
+						{#if i < shown.length - 1}
 							<span
+								data-repo-line
 								aria-hidden="true"
 								class="absolute top-[11px] right-0 h-0.5 w-1/2 bg-[var(--border)]"
 							></span>
@@ -119,11 +128,26 @@
 						<RepoMark tone={r.tone} repo={r.repo} />
 						<span
 							aria-hidden="true"
-							class="text-[11px] leading-tight text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+							title={r.repo}
+							class="max-w-full truncate text-[11px] leading-tight text-[var(--text-secondary)]"
 							>{r.repo}</span
 						>
 					</li>
 				{/each}
+				{#if hidden.length}
+					<li
+						data-repo-more
+						class="flex max-w-20 min-w-0 flex-1 basis-0 flex-col items-center gap-1"
+					>
+						<span
+							aria-hidden="true"
+							title={hiddenNames}
+							class="flex h-6 items-center text-xs font-medium text-[var(--text-secondary)]"
+							>+{hidden.length}</span
+						>
+						<span class="sr-only">{hidden.length} more repos: {hiddenNames}</span>
+					</li>
+				{/if}
 			</ul>
 		{/if}
 

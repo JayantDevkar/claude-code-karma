@@ -6,6 +6,7 @@ import {
 	changedSince,
 	checks,
 	handoffs,
+	hasActionSteps,
 	layerOf,
 	needItems,
 	needsYou,
@@ -175,6 +176,39 @@ describe('works view', () => {
 			]
 		]);
 		expect(needItems(WORK).map((n) => n.step?.id)).toEqual(['s6', 's4']);
+	});
+
+	it('checks alone do not hide what a task handed back', () => {
+		const w = unrecorded();
+		w.steps = WORK.steps.filter((s) => s.kind === 'check');
+		w.next_known = true;
+		w.tasks = [{ ...WORK.tasks[0], ready_for_you: 'Apply the change in dev.' }];
+		expect(hasActionSteps(w)).toBe(false);
+		expect(needItems(w).map((n) => n.word)).toEqual(['Do', 'Decide']);
+		expect(hasActionSteps(WORK)).toBe(true);
+	});
+
+	it('a Work with no steps at all has no action steps', () => {
+		expect(hasActionSteps(unrecorded())).toBe(false);
+	});
+
+	it('says which repo each item belongs to, empty when it belongs to none', () => {
+		expect(needItems(WORK).map((n) => n.repo)).toEqual(['collector', 'infra']);
+		const peer = unrecorded();
+		peer.peers = peer.peers.map((p) =>
+			p.repo === 'collector' ? { ...p, needs: 'Which bucket do I read?' } : p
+		);
+		expect(needItems(peer).map((n) => n.repo)).toEqual(['collector']);
+		const task = { ...unrecorded(), tasks: [{ ...WORK.tasks[0], ready_for_you: 'Apply it.' }] };
+		expect(needItems(task).map((n) => [n.word, n.repo])).toEqual([
+			['Do', 'exporter'],
+			['Decide', 'exporter']
+		]);
+		const lead = {
+			...WORK,
+			steps: WORK.steps.map((s) => (s.id === 's4' ? { ...s, repo: '' } : s))
+		};
+		expect(needItems(lead).map((n) => n.repo)).toEqual(['collector', '']);
 	});
 
 	it('an agent question carries its age', () => {

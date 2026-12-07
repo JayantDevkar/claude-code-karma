@@ -41,7 +41,12 @@
 	);
 
 	const where = (item: NeedItem) =>
-		[item.work.key, item.step?.repo, item.step?.ticket].filter(Boolean).join(' · ');
+		(expanded
+			? [item.work.key, item.step?.repo, item.step?.ticket]
+			: [item.work.key, item.repo]
+		)
+			.filter(Boolean)
+			.join(' · ');
 </script>
 
 {#snippet summary(item: NeedItem)}
@@ -54,9 +59,9 @@
 		data-need-text
 		class="min-w-0 flex-1 basis-56 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere] {expanded
 			? 'whitespace-pre-line'
-			: ''}">{item.text}</span
+			: 'line-clamp-2'}">{item.text}</span
 	>
-	<span class="text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]"
+	<span data-need-where class="text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]"
 		>{where(item)} · {ago(item.at, now) || 'age unknown'}</span
 	>
 {/snippet}

@@ -127,6 +127,18 @@ describe('one Work: layer 2', () => {
 		expect(container.textContent).not.toMatch(/did not say which steps are next/);
 	});
 
+	it('does not say the next steps are unknown for a Work with only checks recorded', () => {
+		const checksOnly = {
+			...WORK,
+			next_known: false,
+			steps: WORK.steps.filter((s) => s.kind === 'check')
+		};
+		const { container } = render(Harness, {
+			props: { res: answer([checksOnly]), status: 'ready', now: NOW }
+		});
+		expect(container.textContent).not.toMatch(/did not say which steps are next/);
+	});
+
 	it('says when a Work was closed', () => {
 		const closed = { ...WORK, closed: '2026-11-20' };
 		const { getByText } = render(Harness, {

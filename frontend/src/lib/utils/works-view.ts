@@ -13,6 +13,8 @@ export interface NeedItem {
 	text: string;
 	at: string;
 	href: string;
+	/** The repo the item belongs to; empty when it belongs to no one repo */
+	repo: string;
 	step?: WorkStepRec;
 }
 
@@ -134,7 +136,12 @@ export function stepHref(work: Work, step: WorkStepRec): string {
 	return step.repo ? repoHref(work, step.repo, step.ticket || undefined) : workHref(work);
 }
 
-/** Steps for you, agents waiting on you, then (until steps are recorded) hand-backs and open choices */
+/** True when a step is something to do; done-when checks are not */
+export function hasActionSteps(work: Work): boolean {
+	return work.steps.some((s) => s.kind !== 'check');
+}
+
+/** Steps for you, agents waiting on you, then (until action steps are recorded) hand-backs and open choices */
 export function needItems(work: Work, scope?: Scope): NeedItem[] {
 	if (work.closed) return [];
 	const items: NeedItem[] = needsYou(work, scope).map((step) => ({
@@ -143,6 +150,7 @@ export function needItems(work: Work, scope?: Scope): NeedItem[] {
 		text: step.text,
 		at: step.at,
 		href: stepHref(work, step),
+		repo: step.repo,
 		step
 	}));
 	for (const peer of work.peers) {
@@ -152,10 +160,11 @@ export function needItems(work: Work, scope?: Scope): NeedItem[] {
 			word: 'Answer',
 			text: peer.needs,
 			at: peer.since,
-			href: repoHref(work, peer.repo)
+			href: repoHref(work, peer.repo),
+			repo: peer.repo
 		});
 	}
-	if (work.steps.length) return items;
+	if (hasActionSteps(work)) return items;
 	const asked = (t: WorkTask) => {
 		const time = timeOf(t.asked_at);
 		return Number.isNaN(time) ? -Infinity : time;
@@ -172,7 +181,8 @@ export function needItems(work: Work, scope?: Scope): NeedItem[] {
 			word: 'Do',
 			text: task.ready_for_you,
 			at: task.answered_at,
-			href: repoHref(work, task.repo, task.ticket || undefined)
+			href: repoHref(work, task.repo, task.ticket || undefined),
+			repo: task.repo
 		});
 	}
 	for (const task of work.tasks) {
@@ -183,7 +193,8 @@ export function needItems(work: Work, scope?: Scope): NeedItem[] {
 				word: 'Decide',
 				text: line,
 				at: task.answered_at,
-				href: repoHref(work, task.repo, task.ticket || undefined)
+				href: repoHref(work, task.repo, task.ticket || undefined),
+				repo: task.repo
 			});
 		}
 	}

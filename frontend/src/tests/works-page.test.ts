@@ -107,6 +107,20 @@ describe('works page: states', () => {
 		expect(queryByText(/nothing is listed here/)).toBeNull();
 	});
 
+	it('does not name a Work that has only checks recorded, which are not steps to take', () => {
+		const checksOnly = {
+			...WORK,
+			key: 'ENG-200',
+			title: 'Second export',
+			next_known: false,
+			steps: WORK.steps.filter((s) => s.kind === 'check')
+		};
+		const { queryByText } = render(Harness, {
+			props: { res: answer([WORK, checksOnly]), status: 'ready', now: NOW }
+		});
+		expect(queryByText(/did not say which steps are next/)).toBeNull();
+	});
+
 	it('asks local-agent again on Refresh', async () => {
 		const refresh = vi.fn().mockResolvedValue(undefined);
 		const { getByRole } = render(Harness, {

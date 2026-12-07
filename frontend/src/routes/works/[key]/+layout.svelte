@@ -13,7 +13,7 @@
 	import WorkMap from '$lib/components/works/WorkMap.svelte';
 	import { getWorksCtx } from '$lib/utils/works-context';
 	import { markSeen } from '$lib/utils/works-seen';
-	import { allNeeds, handoffs, workHref } from '$lib/utils/works-view';
+	import { allNeeds, handoffs, hasActionSteps, workHref } from '$lib/utils/works-view';
 
 	let { children } = $props();
 
@@ -81,7 +81,7 @@
 	const safeUrl = $derived(!!work && /^https?:\/\//.test(work.url));
 	const needs = $derived(work ? allNeeds([work]) : []);
 	const nextUnknown = $derived(
-		!!work && !work.closed && work.steps.length > 0 && !work.next_known
+		!!work && !work.closed && hasActionSteps(work) && !work.next_known
 	);
 	const devLog = $derived(work ? work.dev_log.map((e) => ({ ...e, work: work.key })) : []);
 	const hands = $derived(work ? handoffs(work) : []);

@@ -157,6 +157,39 @@ describe('NeedsYou', () => {
 		expect(container.querySelector('[data-need-text]')?.textContent).toHaveLength(400);
 		expect(container.querySelector('code')?.textContent).toHaveLength(90);
 	});
+	it('a collapsed item is two lines: the text clamped by CSS, the whole of it kept', () => {
+		const long = { ...items[0], text: 'Apply the change in dev. '.repeat(30).trim() };
+		const { container, getByRole } = render(NeedsYou, {
+			props: { items: [long], scopeLabel: 'this Work', now: NOW }
+		});
+		const text = container.querySelector('[data-need-text]')!;
+		expect(text.classList).toContain('line-clamp-2');
+		expect(text.classList).not.toContain('whitespace-pre-line');
+		expect(text.textContent).toBe(long.text);
+		expect(getByRole('link', { name: (name) => name.includes(long.text) })).toBeTruthy();
+	});
+	it('a collapsed item says its Work and repo beside its age', () => {
+		const { container } = render(NeedsYou, {
+			props: { items, scopeLabel: 'all Works', now: NOW }
+		});
+		expect(
+			[...container.querySelectorAll('[data-need-where]')].map((e) => e.textContent)
+		).toEqual(['ENG-100 · collector · 3 h ago', 'ENG-100 · infra · 1 h ago']);
+	});
+	it('a collapsed item leaves the repo out when it has none', () => {
+		const { container } = render(NeedsYou, {
+			props: { items: [{ ...items[1], repo: '' }], scopeLabel: 'this Work', now: NOW }
+		});
+		expect(container.querySelector('[data-need-where]')?.textContent).toBe('ENG-100 · 1 h ago');
+	});
+	it('an expanded item keeps its line breaks and is not clamped', () => {
+		const { container } = render(NeedsYou, {
+			props: { items: [items[0]], scopeLabel: 'this ticket', now: NOW, expanded: true }
+		});
+		const text = container.querySelector('[data-need-text]')!;
+		expect(text.classList).toContain('whitespace-pre-line');
+		expect(text.classList).not.toContain('line-clamp-2');
+	});
 	it('shows who a drafted message is for, with a copy button for the draft', () => {
 		const message = allNeeds([
 			{ ...WORK, steps: WORK.steps.map((s) => (s.id === 's5' ? { ...s, ready: true } : s)) }
@@ -290,6 +323,69 @@ describe('WorkRow', () => {
 		});
 		expect(getByText('Idle')).toBeTruthy();
 		expect(queryByText('Next steps unknown')).toBeNull();
+	});
+	it('stays Idle when only checks are recorded, since checks are not steps to take', () => {
+		const checksOnly = {
+			...WORK,
+			next_known: false,
+			steps: WORK.steps.filter((s) => s.kind === 'check'),
+			tasks: WORK.tasks.map((t) => ({ ...t, open: [] })),
+			peers: WORK.peers.map((p) => ({ ...p, state: 'idle', needs: '' }))
+		};
+		const { getByText, queryByText } = render(WorkRow, {
+			props: { work: checksOnly, joined: true, now: NOW, seen: '' }
+		});
+		expect(getByText('Idle')).toBeTruthy();
+		expect(queryByText('Next steps unknown')).toBeNull();
+	});
+	const withRepos = (names: string[]) => ({
+		...WORK,
+		parts: [...WORK.parts, ...names.map((repo) => ({ repo, part: 'Does its part', feeds: [] }))]
+	});
+	const strip = (work: typeof WORK) =>
+		render(WorkRow, { props: { work, joined: true, now: NOW, seen: '' } });
+	it('shows the four repos of the fixture and no more mark', () => {
+		const { container, queryByText } = strip(WORK);
+		expect(container.querySelectorAll('[data-repo-dot]')).toHaveLength(4);
+		expect(container.querySelector('[data-repo-more]')).toBeNull();
+		expect(queryByText(/^\+\d/)).toBeNull();
+	});
+	it('shows five repos, all of them', () => {
+		const { container } = strip(withRepos(['billing']));
+		expect(container.querySelectorAll('[data-repo-dot]')).toHaveLength(5);
+		expect(container.querySelector('[data-repo-more]')).toBeNull();
+	});
+	it('shows the first four of seven repos and counts the rest, naming them for a screen reader', () => {
+		const { container, getByText } = strip(withRepos(['billing', 'search', 'mailer']));
+		expect(container.querySelectorAll('[data-repo-dot]')).toHaveLength(4);
+		expect(getByText('+3')).toBeTruthy();
+		expect(container.querySelector('[data-repo-more] .sr-only')?.textContent).toBe(
+			'3 more repos: billing, search, mailer'
+		);
+	});
+	it('counts the rest as +2 for six repos', () => {
+		const { container, getByText } = strip(withRepos(['billing', 'search']));
+		expect(container.querySelectorAll('[data-repo-dot]')).toHaveLength(4);
+		expect(getByText('+2')).toBeTruthy();
+	});
+	it('keeps the strip on one line, with the full name of a repo in its title', () => {
+		const { container } = strip(WORK);
+		const list = container.querySelector('[data-repo-strip]')!;
+		expect(list.classList).toContain('flex-nowrap');
+		expect(list.classList).not.toContain('flex-wrap');
+		const name = list.querySelector('[title="collector"]')!;
+		expect(name.classList).toContain('truncate');
+		expect(name.textContent).toBe('collector');
+	});
+	it('draws a line only between two repo marks that are both shown', () => {
+		const { container } = strip(withRepos(['billing', 'search', 'mailer']));
+		const marks = [...container.querySelectorAll('[data-repo-strip] > li')].filter((li) =>
+			li.querySelector('[data-repo-dot]')
+		);
+		expect(marks.map((li) => li.querySelectorAll('[data-repo-line]').length)).toEqual([
+			1, 2, 2, 1
+		]);
+		expect(container.querySelector('[data-repo-more] [data-repo-line]')).toBeNull();
 	});
 	it('says which one of a single need and a single check it is', () => {
 		const one = { ...WORK, steps: WORK.steps.filter((s) => s.id !== 's4' && s.id !== 's7') };
@@ -512,7 +608,7 @@ describe('DecisionList', () => {
 			[...container.querySelectorAll('[data-decision]')].map((r) =>
 				r.getAttribute('data-decision')
 			)
-		).toEqual(['d5', 'd4', 'd3', 'd2', 'd1']);
+		).toEqual(['d5', 'd4', 'd3', 'd1']);
 		expect(container.querySelector('[data-decision="d1"]')?.textContent).toContain(
 			'replaced by'
 		);
@@ -522,9 +618,153 @@ describe('DecisionList', () => {
 		expect(container.querySelector('[data-decision="d1"]')?.textContent).toContain(
 			'read from the transcript'
 		);
-		expect(container.querySelector('[data-decision="d2"]')?.textContent).not.toContain(
+		expect(container.querySelector('[data-decision="d3"]')?.textContent).not.toContain(
 			'read from the transcript'
 		);
+	});
+});
+
+describe('DecisionList, a long list', () => {
+	const many = Array.from({ length: 12 }, (_, i) => ({
+		...WORK.decisions[0],
+		id: `x${i}`,
+		kind: 'choice',
+		replaces: '',
+		question: '',
+		at: `2026-12-01T10:${String(i).padStart(2, '0')}:00Z`,
+		text: `Decision ${i}`
+	}));
+	const ids = (container: HTMLElement) =>
+		[...container.querySelectorAll('[data-decision]')].map((r) =>
+			r.getAttribute('data-decision')
+		);
+	it('shows the newest eight and offers the rest', async () => {
+		const { container, getByRole } = render(DecisionList, {
+			props: { decisions: many, all: many, now: NOW }
+		});
+		expect(ids(container)).toEqual(['x11', 'x10', 'x9', 'x8', 'x7', 'x6', 'x5', 'x4']);
+		const button = getByRole('button', { name: 'Show all 12 decisions' });
+		expect(button.getAttribute('aria-expanded')).toBe('false');
+		await fireEvent.click(button);
+		expect(container.querySelectorAll('[data-decision]')).toHaveLength(12);
+		expect(button.getAttribute('aria-expanded')).toBe('true');
+		await fireEvent.click(button);
+		expect(container.querySelectorAll('[data-decision]')).toHaveLength(8);
+	});
+	it('has no button when the list fits', () => {
+		const { queryByRole } = render(DecisionList, {
+			props: { decisions: many.slice(0, 8), all: many, now: NOW }
+		});
+		expect(queryByRole('button')).toBeNull();
+	});
+	it('takes its limit from a prop', () => {
+		const { container, getByRole } = render(DecisionList, {
+			props: { decisions: many, all: many, now: NOW, limit: 3 }
+		});
+		expect(ids(container)).toEqual(['x11', 'x10', 'x9']);
+		expect(getByRole('button', { name: 'Show all 12 decisions' })).toBeTruthy();
+	});
+	it('counts only the decisions that are not rules, on a button tall enough to press', () => {
+		const list = [...many.slice(0, 3).map((d) => ({ ...d, kind: 'rule' })), ...many.slice(3)];
+		const { getByRole, container } = render(DecisionList, {
+			props: { decisions: list, all: list, now: NOW }
+		});
+		expect(getByRole('button', { name: 'Show all 9 decisions' }).classList).toContain(
+			'min-h-11'
+		);
+		expect(ids(container)).toEqual(['x11', 'x10', 'x9', 'x8', 'x7', 'x6', 'x5', 'x4']);
+	});
+	it('does nothing on Esc, which the page uses to go up a layer', async () => {
+		const { getByRole } = render(DecisionList, {
+			props: { decisions: many, all: many, now: NOW }
+		});
+		const button = getByRole('button', { name: 'Show all 12 decisions' });
+		const seen = vi.fn((e: KeyboardEvent) => e.defaultPrevented);
+		window.addEventListener('keydown', seen);
+		await fireEvent.keyDown(button, { key: 'Escape' });
+		window.removeEventListener('keydown', seen);
+		expect(seen).toHaveReturnedWith(false);
+		expect(button.getAttribute('aria-expanded')).toBe('false');
+	});
+});
+
+describe('DecisionList, rules and questions', () => {
+	const ids = (container: HTMLElement) =>
+		[...container.querySelectorAll('[data-decision]')].map((r) =>
+			r.getAttribute('data-decision')
+		);
+	it('folds the rules given to agents away until asked', async () => {
+		const { container, getByRole, queryByRole } = render(DecisionList, {
+			props: { decisions: WORK.decisions, all: WORK.decisions, now: NOW }
+		});
+		expect(ids(container)).not.toContain('d2');
+		expect(queryByRole('button', { name: /Show all/ })).toBeNull();
+		const fold = getByRole('button', { name: '1 rule given to agents' });
+		expect(fold.getAttribute('aria-expanded')).toBe('false');
+		expect(fold.classList).toContain('min-h-11');
+		await fireEvent.click(fold);
+		expect(fold.getAttribute('aria-expanded')).toBe('true');
+		expect(container.querySelector('[data-decision="d2"]')?.textContent).toContain(
+			'Nothing in prod until the dev export matches.'
+		);
+		await fireEvent.click(fold);
+		expect(ids(container)).not.toContain('d2');
+	});
+	it('says how many rules, and has no fold when there are none', () => {
+		const rules = [1, 2, 3].map((n) => ({ ...WORK.decisions[1], id: `r${n}` }));
+		const some = render(DecisionList, {
+			props: { decisions: [...WORK.decisions, ...rules], all: WORK.decisions, now: NOW }
+		});
+		expect(some.getByRole('button', { name: '4 rules given to agents' })).toBeTruthy();
+		cleanup();
+		const none = render(DecisionList, {
+			props: {
+				decisions: WORK.decisions.filter((d) => d.kind !== 'rule'),
+				all: WORK.decisions,
+				now: NOW
+			}
+		});
+		expect(none.queryByRole('button', { name: /rule/ })).toBeNull();
+	});
+	it('still has the fold when every decision is a rule', async () => {
+		const only = WORK.decisions.filter((d) => d.kind === 'rule');
+		const { container, getByRole } = render(DecisionList, {
+			props: { decisions: only, all: only, now: NOW }
+		});
+		expect(ids(container)).toEqual([]);
+		await fireEvent.click(getByRole('button', { name: '1 rule given to agents' }));
+		expect(ids(container)).toEqual(['d2']);
+	});
+	it('finds the decision that replaces a listed one even when that one is folded away', () => {
+		const rule = {
+			...WORK.decisions[1],
+			id: 'r1',
+			replaces: 'd3',
+			text: 'Use one file per run.'
+		};
+		const { container } = render(DecisionList, {
+			props: {
+				decisions: WORK.decisions.filter((d) => d.kind !== 'rule'),
+				all: [...WORK.decisions, rule],
+				now: NOW
+			}
+		});
+		expect(ids(container)).not.toContain('r1');
+		expect(container.querySelector('[data-decision="d3"]')?.textContent).toContain(
+			'replaced by Use one file per run.'
+		);
+	});
+	it('clamps a question to two lines with the whole question in its title, and not the row', () => {
+		const question = 'Which bucket should the large exports go to? '.repeat(8).trim();
+		const decisions = [{ ...WORK.decisions[0], question, text: 'Per account, one each.' }];
+		const { container } = render(DecisionList, {
+			props: { decisions, all: decisions, now: NOW }
+		});
+		const q = container.querySelector('[data-decision-question]')!;
+		expect(q.classList).toContain('line-clamp-2');
+		expect(q.getAttribute('title')).toBe(question);
+		expect(q.textContent?.trim()).toBe(question);
+		expect(container.querySelectorAll('[data-decision] .line-clamp-2')).toHaveLength(1);
 	});
 });
 
