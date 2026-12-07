@@ -8,11 +8,37 @@
 		now: number;
 		/** False when local-agent did not say which steps are next */
 		nextKnown?: boolean;
+		/** Keys of the Works whose next steps local-agent did not give */
+		unknownFor?: string[];
 		/** Full text with the command and draft; collapsed, each item is a link */
 		expanded?: boolean;
 	}
 
-	let { items, scopeLabel, now, nextKnown = true, expanded = false }: Props = $props();
+	let {
+		items,
+		scopeLabel,
+		now,
+		nextKnown = true,
+		unknownFor = [],
+		expanded = false
+	}: Props = $props();
+
+	const NOT_SAID = 'local-agent did not say which steps are next';
+
+	const unknownNote = $derived.by(() => {
+		if (!unknownFor.length) return '';
+		const names =
+			unknownFor.length < 3
+				? unknownFor.join(' and ')
+				: `${unknownFor.slice(0, -1).join(', ')} and ${unknownFor[unknownFor.length - 1]}`;
+		return `${NOT_SAID} for ${names}, so ${unknownFor.length === 1 ? 'its' : 'their'} steps are not listed here.`;
+	});
+
+	const nextNote = $derived(
+		nextKnown
+			? ''
+			: `${NOT_SAID}, so ${items.length ? 'some steps may be missing from this list' : 'nothing is listed here'}.`
+	);
 
 	const where = (item: NeedItem) =>
 		[item.work.key, item.step?.repo, item.step?.ticket].filter(Boolean).join(' · ');
@@ -35,7 +61,7 @@
 	>
 {/snippet}
 
-{#if items.length || !nextKnown}
+{#if items.length || nextNote || unknownNote}
 	<section
 		aria-label="Needs you"
 		class="rounded-lg border border-[var(--accent)]/40 bg-[var(--accent-muted)] p-3 sm:p-4"
@@ -89,10 +115,8 @@
 				{/each}
 			</ul>
 		{/if}
-		{#if !nextKnown}
-			<p class="mt-3 text-xs text-[var(--text-secondary)]">
-				local-agent did not say which steps are next, so nothing is listed here.
-			</p>
-		{/if}
+		{#each [nextNote, unknownNote].filter(Boolean) as note (note)}
+			<p class="mt-3 text-xs text-[var(--warning)]">{note}</p>
+		{/each}
 	</section>
 {/if}

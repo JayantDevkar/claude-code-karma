@@ -40,7 +40,9 @@
 	const open = $derived(works.filter((w) => !w.closed));
 	const shown = $derived(showClosed ? [...open, ...works.filter((w) => w.closed)] : open);
 	const needs = $derived(allNeeds(open));
-	const nextKnown = $derived(open.every((w) => w.next_known || w.steps.length === 0));
+	const unknownFor = $derived(
+		open.filter((w) => w.steps.length > 0 && !w.next_known).map((w) => w.key)
+	);
 	const devLog = $derived(open.flatMap((w) => w.dev_log.map((e) => ({ ...e, work: w.key }))));
 	const readAgo = $derived(ctx.res ? ago(ctx.res.fetched_at, ctx.now) : '');
 </script>
@@ -110,7 +112,7 @@
 			description="Karma's API did not answer. Check that it is running, then refresh."
 		/>
 	{:else}
-		<NeedsYou items={needs} scopeLabel="all Works" now={ctx.now} {nextKnown} />
+		<NeedsYou items={needs} scopeLabel="all Works" now={ctx.now} {unknownFor} />
 		<DevLog entries={devLog} now={ctx.now} />
 		{#if shown.length === 0}
 			<EmptyState

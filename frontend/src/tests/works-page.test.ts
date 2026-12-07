@@ -86,6 +86,27 @@ describe('works page: states', () => {
 		expect(container.querySelector('[aria-label="Done for you in dev"]')).not.toBeNull();
 	});
 
+	it('names only the Work whose next steps are unknown, and still lists the others', () => {
+		const unknown = {
+			...WORK,
+			key: 'ENG-200',
+			title: 'Second export',
+			next_known: false,
+			steps: WORK.steps.map((s) => ({ ...s, ready: false }))
+		};
+		const { getByText, queryByText, container } = render(Harness, {
+			props: { res: answer([WORK, unknown]), status: 'ready', now: NOW }
+		});
+		expect(container.querySelectorAll('[data-need-word]')).toHaveLength(2);
+		expect(
+			getByText(
+				'local-agent did not say which steps are next for ENG-200, so its steps are not listed here.'
+			)
+		).toBeTruthy();
+		expect(queryByText(/ENG-100, so/)).toBeNull();
+		expect(queryByText(/nothing is listed here/)).toBeNull();
+	});
+
 	it('asks local-agent again on Refresh', async () => {
 		const refresh = vi.fn().mockResolvedValue(undefined);
 		const { getByRole } = render(Harness, {

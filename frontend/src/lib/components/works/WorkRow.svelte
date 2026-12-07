@@ -51,6 +51,8 @@
 				label: counts.needs === 1 ? '1 needs you' : `${counts.needs} need you`
 			};
 		if (repos.some((r) => r.tone === 'working')) return { tone: 'working', label: 'Working' };
+		if (work.steps.length && !work.next_known)
+			return { tone: 'open', label: 'Next steps unknown' };
 		return { tone: 'idle', label: 'Idle' };
 	});
 

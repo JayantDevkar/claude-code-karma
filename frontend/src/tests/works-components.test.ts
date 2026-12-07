@@ -78,6 +78,62 @@ describe('NeedsYou', () => {
 			getByText('local-agent did not say which steps are next, so nothing is listed here.')
 		).toBeTruthy();
 	});
+	it('says some steps may be missing when items are listed and next is unknown', () => {
+		const { getByText, queryByText } = render(NeedsYou, {
+			props: { items, scopeLabel: 'this Work', now: NOW, nextKnown: false }
+		});
+		const note = getByText(
+			'local-agent did not say which steps are next, so some steps may be missing from this list.'
+		);
+		expect(note.className).toContain('--warning');
+		expect(queryByText(/nothing is listed here/)).toBeNull();
+	});
+	it('names the one Work whose next steps are unknown, under its items', () => {
+		const { getByText, queryByText, getAllByRole } = render(NeedsYou, {
+			props: { items, scopeLabel: 'all Works', now: NOW, unknownFor: ['ENG-200'] }
+		});
+		const note = getByText(
+			'local-agent did not say which steps are next for ENG-200, so its steps are not listed here.'
+		);
+		expect(note.className).toContain('--warning');
+		expect(getAllByRole('link')).toHaveLength(2);
+		expect(queryByText(/nothing is listed here/)).toBeNull();
+	});
+	it('names two Works, then three', () => {
+		const two = render(NeedsYou, {
+			props: { items, scopeLabel: 'all Works', now: NOW, unknownFor: ['ENG-200', 'ENG-300'] }
+		});
+		expect(
+			two.getByText(
+				'local-agent did not say which steps are next for ENG-200 and ENG-300, so their steps are not listed here.'
+			)
+		).toBeTruthy();
+		cleanup();
+		const three = render(NeedsYou, {
+			props: {
+				items,
+				scopeLabel: 'all Works',
+				now: NOW,
+				unknownFor: ['ENG-200', 'ENG-300', 'ENG-400']
+			}
+		});
+		expect(
+			three.getByText(
+				'local-agent did not say which steps are next for ENG-200, ENG-300 and ENG-400, so their steps are not listed here.'
+			)
+		).toBeTruthy();
+	});
+	it('still renders the sentence for Works with unknown next steps when there are no items', () => {
+		const { getByText, getByRole } = render(NeedsYou, {
+			props: { items: [], scopeLabel: 'all Works', now: NOW, unknownFor: ['ENG-200'] }
+		});
+		expect(
+			getByText(
+				'local-agent did not say which steps are next for ENG-200, so its steps are not listed here.'
+			)
+		).toBeTruthy();
+		expect(getByRole('heading', { name: 'Needs you' })).toBeTruthy();
+	});
 	it('renders nothing when nothing needs you', () => {
 		const { container } = render(NeedsYou, {
 			props: { items: [], scopeLabel: 'this repo', now: NOW }
@@ -186,6 +242,49 @@ describe('WorkRow', () => {
 		});
 		expect(getByText('Closed')).toBeTruthy();
 		expect(queryByText('Idle')).toBeNull();
+	});
+	it('says the next steps are unknown, not idle, when local-agent did not give them', () => {
+		const unknown = {
+			...WORK,
+			next_known: false,
+			steps: WORK.steps.map((s) => ({ ...s, ready: false })),
+			peers: WORK.peers.map((p) => ({ ...p, state: 'idle', needs: '' }))
+		};
+		const { getByText, queryByText, container } = render(WorkRow, {
+			props: { work: unknown, joined: true, now: NOW, seen: '' }
+		});
+		expect(getByText('Next steps unknown')).toBeTruthy();
+		expect(queryByText('Idle')).toBeNull();
+		expect(container.querySelector('[data-tone="open"]')?.textContent).toBe(
+			'Next steps unknown'
+		);
+	});
+	it('says Working before it says the next steps are unknown', () => {
+		const unknown = {
+			...WORK,
+			next_known: false,
+			steps: WORK.steps.map((s) => ({ ...s, ready: false }))
+		};
+		const { getByText, queryByText } = render(WorkRow, {
+			props: { work: unknown, joined: true, now: NOW, seen: '' }
+		});
+		expect(getByText('Working')).toBeTruthy();
+		expect(queryByText('Next steps unknown')).toBeNull();
+	});
+	it('stays Idle when nothing is recorded, since there are no steps to be unknown', () => {
+		const { getByText, queryByText } = render(WorkRow, {
+			props: {
+				work: {
+					...unrecorded(),
+					peers: unrecorded().peers.map((p) => ({ ...p, state: 'idle' }))
+				},
+				joined: true,
+				now: NOW,
+				seen: ''
+			}
+		});
+		expect(getByText('Idle')).toBeTruthy();
+		expect(queryByText('Next steps unknown')).toBeNull();
 	});
 	it('says which one of a single need and a single check it is', () => {
 		const one = { ...WORK, steps: WORK.steps.filter((s) => s.id !== 's4' && s.id !== 's7') };
