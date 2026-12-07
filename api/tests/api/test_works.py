@@ -305,6 +305,11 @@ def test_peer_doing_and_since_are_carried():
     assert (exporter.doing, exporter.since) == ("reading row files", "2026-12-01T12:10:00Z")
 
 
+def test_peer_task_counts_are_carried():
+    peers = built(fixture_work()).peers
+    assert [(p.tasks, p.answered) for p in peers] == [(0, 0), (1, 1), (0, 0), (1, 0)]
+
+
 def test_local_agents_own_problems_are_kept():
     raw = fixture_work(problems=["exporter: could not read its branches"])
     raw["steps"].append("not a step")

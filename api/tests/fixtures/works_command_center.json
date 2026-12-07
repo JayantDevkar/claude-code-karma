@@ -10,10 +10,10 @@
   {"key": "ENG-105", "repo": "infra", "title": "Infra: raise job memory", "status": "Backlog", "branches": []}],
  "peers": [
   {"repo": "collector", "name": "eng-100-collector", "session_id": "11111111-2222-3333-4444-555555555555", "state": "idle"},
-  {"repo": "exporter", "name": "eng-100-exporter", "session_id": "22222222-2222-3333-4444-555555555555", "state": "busy", "doing": "reading row files", "since": "2026-12-01T12:10:00Z",
+  {"repo": "exporter", "name": "eng-100-exporter", "session_id": "22222222-2222-3333-4444-555555555555", "state": "busy", "tasks": 1, "answered": 1, "doing": "reading row files", "since": "2026-12-01T12:10:00Z",
    "routine": [{"name": "look", "state": "done", "count": 12}, {"name": "change", "state": "active", "count": 5}]},
   {"repo": "scheduler", "name": "eng-100-scheduler", "session_id": "33333333-2222-3333-4444-555555555555", "state": "stopped"},
-  {"repo": "infra", "name": "eng-100-infra", "session_id": "44444444-2222-3333-4444-555555555555", "state": "idle"}],
+  {"repo": "infra", "name": "eng-100-infra", "session_id": "44444444-2222-3333-4444-555555555555", "state": "idle", "tasks": 1, "answered": 0}],
  "brief": {"before": "An export of a large account times out and the customer gets nothing.", "after": "A large account's export finishes overnight in the same format as a small one.", "at": "2026-11-30T15:00:00Z"},
  "parts": [
   {"repo": "collector", "part": "Collects the rows", "feeds": [{"repo": "exporter", "label": "row files"}]},

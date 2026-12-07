@@ -99,6 +99,8 @@ const peer = (over: Partial<WorkPeer> = {}): WorkPeer => ({
 	asked_at: '',
 	replied: '',
 	replied_at: '',
+	tasks: 0,
+	answered: 0,
 	doing: '',
 	since: '',
 	routine: [],

@@ -130,6 +130,8 @@ _PEER = {
     **_of_text(
         "repo name bg_id session_id state needs asked asked_by asked_at replied replied_at doing since"
     ),
+    "tasks": _number,
+    "answered": _number,
     "routine": _raw,
     "steps": _raw,
 }

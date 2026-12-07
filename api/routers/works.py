@@ -114,6 +114,9 @@ class WorkPeer(BaseModel):
     asked_at: str = ""
     replied: str = ""
     replied_at: str = ""
+    # How many tasks the peer was sent, and how many it answered
+    tasks: int = 0
+    answered: int = 0
     # What the peer is doing now, and since when
     doing: str = ""
     since: str = ""

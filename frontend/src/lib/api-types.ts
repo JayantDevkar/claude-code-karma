@@ -2220,6 +2220,9 @@ export interface WorkPeer {
 	/** First line of its reply; empty while it has not replied */
 	replied: string;
 	replied_at: string;
+	/** How many tasks the peer was sent, and how many it answered */
+	tasks: number;
+	answered: number;
 	/** What the peer is doing now, and since when (ISO time, UTC) */
 	doing: string;
 	since: string;
