@@ -1,14 +1,8 @@
 <script lang="ts">
 	import type { Work } from '$lib/api-types';
 	import { mapLayout } from '$lib/utils/works-map';
-	import {
-		needItems,
-		repoHref,
-		repoTone,
-		stepStatus,
-		workRepos,
-		type ViewTone
-	} from '$lib/utils/works-view';
+	import { COMPACT, FULL, mapGeometry } from '$lib/utils/works-map-geometry';
+	import { needItems, repoHref, repoTone, workRepos, type ViewTone } from '$lib/utils/works-view';
 	import RepoMark from './RepoMark.svelte';
 	import StateChip from './StateChip.svelte';
 
@@ -22,16 +16,6 @@
 	}
 
 	let { work, joined, activeRepo, compact = false }: Props = $props();
-
-	const SIZES = {
-		full: { w: 210, h: 112, colGap: 93, rowGap: 40, reach: 18, r: 10 },
-		compact: { w: 132, h: 56, colGap: 24, rowGap: 40, reach: 16, r: 8 }
-	};
-	const GUTTER = 28;
-	const PAD = 4;
-	const DROP = 14;
-	const BACK_DEPTH = 24;
-	const BACK_STEP = 18;
 
 	const WORDS: Record<ViewTone, string> = {
 		needs: 'Needs you',
@@ -50,8 +34,6 @@
 		counts: string;
 		href: string;
 	}
-
-	type Point = [number, number];
 
 	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -75,114 +57,11 @@
 		};
 	}
 
-	function at([p0, p1, p2, p3]: Point[], t: number): Point {
-		const u = 1 - t;
-		const k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
-		return [0, 1].map(
-			(i) => k[0] * p0[i] + k[1] * p1[i] + k[2] * p2[i] + k[3] * p3[i]
-		) as Point;
-	}
-
-	const path = ([p0, p1, p2, p3]: Point[]) =>
-		`M ${p0[0]} ${p0[1]} C ${p1[0]} ${p1[1]}, ${p2[0]} ${p2[1]}, ${p3[0]} ${p3[1]}`;
-
 	const layout = $derived(mapLayout(work));
-	const size = $derived(compact ? SIZES.compact : SIZES.full);
+	const size = $derived(compact ? COMPACT : FULL);
 	const cards = $derived(workRepos(work).map(card));
 	const cardOf = $derived(new Map(cards.map((c) => [c.repo, c])));
-
-	const drawing = $derived.by(() => {
-		if (!layout) return null;
-		const { w, h, colGap, rowGap, reach } = size;
-		const left = (col: number) => GUTTER + col * (w + colGap);
-		const top = (row: number) => PAD + row * (h + rowGap);
-		const where = new Map(layout.nodes.map((n) => [n.repo, { x: left(n.col), y: top(n.row) }]));
-		const gridBottom = top(layout.rows - 1) + h;
-		const lowest = new Map<number, number>();
-		for (const n of layout.nodes) lowest.set(n.col, Math.max(lowest.get(n.col) ?? 0, n.row));
-		const lowestRepos = new Set(
-			layout.nodes.filter((n) => lowest.get(n.col) === n.row).map((n) => n.repo)
-		);
-
-		/** Where a back route leaves a node: its bottom, or through its gutter when a node sits below */
-		const leg = (repo: string): Point[] => {
-			const { x, y } = where.get(repo)!;
-			if (lowestRepos.has(repo)) return [[x + w / 2, y + h]];
-			return [
-				[x, y + h / 2 + DROP],
-				[x - reach, y + h / 2 + DROP]
-			];
-		};
-
-		const flows = layout.flows.map((f) => {
-			const a = where.get(f.from)!;
-			const b = where.get(f.to)!;
-			const [x1, y1, x2, y2] = [a.x + w, a.y + h / 2, b.x - 1, b.y + h / 2];
-			const mid = (x1 + x2) / 2;
-			return {
-				d: path([
-					[x1, y1],
-					[mid, y1],
-					[mid, y2],
-					[x2, y2]
-				]),
-				head: `M ${x2 - 7} ${y2 - 4} L ${x2} ${y2} L ${x2 - 7} ${y2 + 4} Z`,
-				label: f.label,
-				lx: mid,
-				ly: (y1 + y2) / 2
-			};
-		});
-
-		const steps = new Map(work.steps.map((s) => [s.id, s]));
-		const repeats = new Map<string, number>();
-		let backs = 0;
-		const routes = layout.routes.map((r) => {
-			const a = where.get(r.from)!;
-			const b = where.get(r.to)!;
-			const step = steps.get(r.id);
-			const open = !step || stepStatus(step).tone === 'open';
-			const pair = `${r.shape} ${r.from} ${r.to}`;
-			const k = repeats.get(pair) ?? 0;
-			repeats.set(pair, k + 1);
-			const t = Math.min(0.5 + k * 0.18, 0.86);
-			if (r.shape === 'back') {
-				const low = gridBottom + BACK_DEPTH + backs++ * BACK_STEP;
-				const out = leg(r.from);
-				const back = leg(r.to).reverse();
-				const [sx, tx] = [out[out.length - 1][0], back[0][0]];
-				const line: Point[] = [...out, [sx, low], [tx, low], ...back];
-				const d = `M ${line.map((p) => p.join(' ')).join(' L ')}`;
-				return { n: r.n, open, d, mark: [(sx + tx) / 2, low] as Point };
-			}
-			let curve: Point[];
-			if (r.shape === 'forward') {
-				const [x1, y1, x2, y2] = [a.x + w, a.y + h / 2 + DROP, b.x, b.y + h / 2 + DROP];
-				const mid = (x1 + x2) / 2;
-				curve = [
-					[x1, y1],
-					[mid, y1],
-					[mid, y2],
-					[x2, y2]
-				];
-			} else {
-				const [x, y1, y2] = [a.x, a.y + h / 2 + DROP, b.y + h / 2 + DROP];
-				const out = x - (reach * 4) / 3;
-				curve = [
-					[x, y1],
-					[out, y1],
-					[out, y2],
-					[x, y2]
-				];
-			}
-			return { n: r.n, open, d: path(curve), mark: at(curve, t) };
-		});
-
-		const width = left(layout.cols - 1) + w + PAD;
-		const bottom = backs
-			? gridBottom + BACK_DEPTH + (backs - 1) * BACK_STEP + size.r
-			: gridBottom;
-		return { flows, routes, where, width, height: bottom + PAD };
-	});
+	const drawing = $derived(layout ? mapGeometry(work, layout, size) : null);
 </script>
 
 {#snippet node(c: Card)}
@@ -249,7 +128,14 @@
 				viewBox="0 0 {drawing.width} {drawing.height}"
 			>
 				{#each drawing.flows as f, i (i)}
-					<path d={f.d} fill="none" stroke-width="1.5" style:stroke="var(--text-faint)" />
+					<path
+						data-flow
+						d={f.d}
+						fill="none"
+						stroke-width="1.5"
+						stroke-linejoin="round"
+						style:stroke="var(--text-faint)"
+					/>
 					<path d={f.head} style:fill="var(--text-faint)" />
 				{/each}
 				{#each drawing.routes as r (r.n)}
@@ -287,26 +173,27 @@
 					</g>
 				{/each}
 			</svg>
-			{#if !compact}
-				{#each drawing.flows as f, i (i)}
+			{#each drawing.flows as f, i (i)}
+				{#if f.box}
 					<span
+						data-flow-label
 						aria-hidden="true"
-						class="pointer-events-none absolute -translate-x-1/2 -translate-y-full pb-1 text-center text-[11px] leading-tight text-[var(--text-muted)] [overflow-wrap:anywhere]"
-						style:left="{f.lx}px"
-						style:top="{f.ly}px"
-						style:width="{size.colGap - 6}px">{f.label}</span
+						class="pointer-events-none absolute -translate-y-full bg-[var(--bg-base)] py-px text-left text-[11px] leading-tight text-[var(--text-muted)] [overflow-wrap:anywhere]"
+						style:left="{f.box.x}px"
+						style:top="{f.box.y + f.box.h}px"
+						style:width="{f.box.w}px">{f.label}</span
 					>
-				{/each}
-			{/if}
+				{/if}
+			{/each}
 			<ul aria-label="Repos">
 				{#each layout.nodes as n (n.repo)}
-					{@const spot = drawing.where.get(n.repo)!}
+					{@const spot = drawing.nodes.get(n.repo)!}
 					<li
 						class="absolute"
 						style:left="{spot.x}px"
 						style:top="{spot.y}px"
-						style:width="{size.w}px"
-						style:height="{size.h}px"
+						style:width="{spot.w}px"
+						style:height="{spot.h}px"
 					>
 						{@render node(cardOf.get(n.repo)!)}
 					</li>

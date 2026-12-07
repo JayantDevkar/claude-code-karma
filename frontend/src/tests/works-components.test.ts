@@ -387,6 +387,31 @@ describe('WorkMap', () => {
 		expect(container.querySelectorAll('[data-handoff-n]')).toHaveLength(3);
 		expect(container.querySelector('[data-route="3"]')?.getAttribute('d')).toMatch(/L 28 74$/);
 	});
+	it('draws two feeds between one pair as one arrow and one label holding both', () => {
+		const parts = WORK.parts.map((p) =>
+			p.repo === 'collector'
+				? {
+						...p,
+						feeds: [
+							{ repo: 'exporter', label: 'row files' },
+							{ repo: 'exporter', label: 'row counts' }
+						]
+					}
+				: p
+		);
+		const { container } = render(WorkMap, {
+			props: { work: { ...WORK, parts }, joined: true }
+		});
+		expect(container.querySelectorAll('[data-flow]')).toHaveLength(3);
+		const labels = [...container.querySelectorAll('[data-flow-label]')].map((l) =>
+			l.textContent?.trim()
+		);
+		expect(labels).toHaveLength(3);
+		expect(labels).toContain('row files · row counts');
+		for (const l of container.querySelectorAll('[data-flow-label]')) {
+			expect(l.className).toContain('bg-[var(--bg-base)]');
+		}
+	});
 	it('takes every colour from a token', () => {
 		const { container } = render(WorkMap, { props: { work: WORK, joined: true } });
 		expect(container.querySelector('svg[data-map]')?.outerHTML).not.toMatch(
