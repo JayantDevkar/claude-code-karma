@@ -43,7 +43,11 @@
 	);
 	const tickets = $derived(work.tickets.filter((t) => t.repo === repo));
 	const latest = $derived(latestTask(work, repo));
-	const loose = $derived(latestFirst(work.tasks.filter((t) => t.repo === repo && !t.ticket)));
+	const loose = $derived(
+		latestFirst(work.tasks.filter((t) => t.repo === repo && !t.ticket)).filter(
+			(t) => t !== latest
+		)
+	);
 	const hands = $derived(handoffs(work).filter((s) => s.repo === repo || s.to_repo === repo));
 	const decisions = $derived(work.decisions.filter((d) => d.repo === repo));
 	const peers = $derived(work.peers.filter((p) => p.repo === repo));
@@ -105,13 +109,15 @@
 			{/if}
 		</header>
 
-		<NeedsYou
-			items={needs}
-			scopeLabel={repo}
-			{now}
-			nextKnown={nextUnknown(work) ? false : undefined}
-			expanded
-		/>
+		<div data-sveltekit-noscroll class="hidden has-[*]:block">
+			<NeedsYou
+				items={needs}
+				scopeLabel={repo}
+				{now}
+				nextKnown={nextUnknown(work) ? false : undefined}
+				expanded
+			/>
+		</div>
 
 		{#if latest}
 			<section aria-labelledby="repo-latest-heading" class="space-y-2">

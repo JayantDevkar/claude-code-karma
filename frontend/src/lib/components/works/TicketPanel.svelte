@@ -76,13 +76,15 @@
 			<TicketBranches {work} {ticket} {joined} />
 		</header>
 
-		<NeedsYou
-			items={needs}
-			scopeLabel="this ticket"
-			{now}
-			nextKnown={nextUnknown(work) ? false : undefined}
-			expanded
-		/>
+		<div data-sveltekit-noscroll class="hidden has-[*]:block">
+			<NeedsYou
+				items={needs}
+				scopeLabel="this ticket"
+				{now}
+				nextKnown={nextUnknown(work) ? false : undefined}
+				expanded
+			/>
+		</div>
 
 		<section aria-labelledby="ticket-tasks-heading" class="space-y-2">
 			<h2

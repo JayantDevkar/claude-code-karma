@@ -14,7 +14,7 @@
 	let { task, workKey, now }: Props = $props();
 
 	interface RawText {
-		/** The Work and task the text was asked for, so it is never shown for another */
+		/** The Work, task and reply time the text was asked for, so it is never shown for another */
 		ref: string;
 		status: 'loading' | 'ready' | 'failed';
 		request: string;
@@ -27,7 +27,8 @@
 	let open = $state(false);
 	let fetched = $state<RawText | null>(null);
 
-	const ref = $derived(`${workKey}/${task.id}`);
+	// The reply time is in the key, so a reply that arrives later is asked for again
+	const ref = $derived(`${workKey}/${task.id}/${task.answered_at}`);
 	const raw = $derived(fetched?.ref === ref ? fetched : null);
 
 	async function load(forRef: string, key: string, id: string) {
@@ -52,7 +53,12 @@
 	}
 
 	$effect(() => {
-		if (open && !raw) untrack(() => void load(ref, workKey, task.id));
+		if (open) {
+			if (!raw) untrack(() => void load(ref, workKey, task.id));
+		} else if (fetched?.status === 'failed') {
+			// Closing clears a failure, so opening again tries again
+			fetched = null;
+		}
 	});
 
 	const duration = $derived.by(() => {

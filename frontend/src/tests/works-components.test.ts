@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, cleanup, fireEvent } from '@testing-library/svelte';
+import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import CopyLine from '$lib/components/works/CopyLine.svelte';
 import DecisionList from '$lib/components/works/DecisionList.svelte';
 import NeedsYou from '$lib/components/works/NeedsYou.svelte';
@@ -891,7 +891,13 @@ describe('RepoPanel, layout and rules', () => {
 	});
 	it('keeps every section in order when a repo has them all', () => {
 		const decisions = [...WORK.decisions, { ...WORK.decisions[3], id: 'x1', repo: 'infra' }];
-		const tasks = [...WORK.tasks, { ...WORK.tasks[1], id: 't3', ticket: '' }];
+		const earlier = {
+			...WORK.tasks[1],
+			id: 't3',
+			ticket: '',
+			asked_at: '2026-12-01T10:00:00Z'
+		};
+		const tasks = [...WORK.tasks, earlier];
 		const { container } = panel('infra', { ...WORK, decisions, tasks });
 		expect([...container.querySelectorAll('h2')].map(flat)).toEqual([
 			'infra in ENG-100',
@@ -1177,6 +1183,81 @@ describe('TaskDigest', () => {
 		expect(await findByText(/\[TASK\] Add the bucket/)).toBeTruthy();
 		expect(queryByText(/Read row files/)).toBeNull();
 	});
+	it('asks again when the task gets its reply while the text is open', async () => {
+		const first = texts('[TASK] Add the bucket', '');
+		vi.stubGlobal('fetch', first);
+		const { container, findByText, rerender } = render(TaskDigest, {
+			props: { task: t2, workKey: 'ENG-100', now: NOW }
+		});
+		await fireEvent.click(container.querySelector('summary')!);
+		await findByText('Not recorded');
+		expect(first).toHaveBeenCalledTimes(1);
+		const second = texts('[TASK] Add the bucket', 'DONE: bucket added');
+		vi.stubGlobal('fetch', second);
+		await rerender({
+			task: { ...t2, answered_at: '2026-12-01T12:10:00Z' },
+			workKey: 'ENG-100',
+			now: NOW
+		});
+		expect(await findByText('DONE: bucket added')).toBeTruthy();
+		expect(second).toHaveBeenCalledTimes(1);
+	});
+	it('does not ask again for a task that has not changed', async () => {
+		const fetchMock = texts();
+		vi.stubGlobal('fetch', fetchMock);
+		const { container, findByText, rerender } = render(TaskDigest, {
+			props: { task: t1, workKey: 'ENG-100', now: NOW }
+		});
+		await fireEvent.click(container.querySelector('summary')!);
+		await findByText(/\[TASK\] Read row files/);
+		await rerender({ task: { ...t1 }, workKey: 'ENG-100', now: NOW + 30_000 });
+		expect(await findByText(/\[TASK\] Read row files/)).toBeTruthy();
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+	it('says the text could not be loaded when the answer is an error status', async () => {
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404 }));
+		const { container, findByText } = render(TaskDigest, {
+			props: { task: t1, workKey: 'ENG-100', now: NOW }
+		});
+		await fireEvent.click(container.querySelector('summary')!);
+		expect(await findByText('Could not load the text')).toBeTruthy();
+	});
+	it('asks again when it is reopened after a failure', async () => {
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce({ ok: false, status: 500 })
+			.mockResolvedValue({
+				ok: true,
+				json: async () => ({ request: '[TASK] Read row files', reply: 'DONE: ok' })
+			});
+		vi.stubGlobal('fetch', fetchMock);
+		const { container, findByText, queryByText } = render(TaskDigest, {
+			props: { task: t1, workKey: 'ENG-100', now: NOW }
+		});
+		const summary = container.querySelector('summary')!;
+		await fireEvent.click(summary);
+		await findByText('Could not load the text');
+		await fireEvent.click(summary);
+		await waitFor(() => expect(queryByText('Could not load the text')).toBeNull());
+		await fireEvent.click(summary);
+		expect(await findByText(/\[TASK\] Read row files/)).toBeTruthy();
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+	});
+	it('does not ask again when it is reopened after the text was loaded', async () => {
+		const fetchMock = texts();
+		vi.stubGlobal('fetch', fetchMock);
+		const { container, findByText, queryByText } = render(TaskDigest, {
+			props: { task: t1, workKey: 'ENG-100', now: NOW }
+		});
+		const summary = container.querySelector('summary')!;
+		await fireEvent.click(summary);
+		await findByText(/\[TASK\] Read row files/);
+		await fireEvent.click(summary);
+		await waitFor(() => expect(queryByText(/\[TASK\] Read row files/)).toBeNull());
+		await fireEvent.click(summary);
+		expect(await findByText(/\[TASK\] Read row files/)).toBeTruthy();
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
 });
 
 describe('TicketPanel', () => {
@@ -1284,13 +1365,61 @@ describe('RepoPanel, tasks with no ticket', () => {
 	it('gives a task that names no ticket a place', () => {
 		const tasks = [
 			...WORK.tasks,
-			{ ...WORK.tasks[1], id: 't3', ticket: '', title: 'Check the bucket policy' }
+			{
+				...WORK.tasks[1],
+				id: 't3',
+				ticket: '',
+				title: 'Check the bucket policy',
+				asked_at: '2026-12-01T10:00:00Z'
+			}
 		];
 		const { container } = render(RepoPanel, {
 			props: { work: { ...WORK, tasks }, repo: 'infra', joined: true, now: NOW }
 		});
 		expect(container.textContent).toMatch(/Tasks with no ticket/);
 		expect(container.textContent).toMatch(/Check the bucket policy/);
+	});
+	it('shows a latest task that names no ticket once, and then has no such section', () => {
+		const tasks = [
+			...WORK.tasks,
+			{
+				...WORK.tasks[1],
+				id: 't3',
+				ticket: '',
+				title: 'Check the bucket policy',
+				asked_at: '2026-12-01T12:30:00Z'
+			}
+		];
+		const { container } = render(RepoPanel, {
+			props: { work: { ...WORK, tasks }, repo: 'infra', joined: true, now: NOW }
+		});
+		const titles = [...container.querySelectorAll('[data-task] h3')].map((h) => h.textContent);
+		expect(titles).toEqual(['Check the bucket policy']);
+		expect(container.querySelector('[aria-labelledby="repo-latest-heading"]')).not.toBeNull();
+		expect(container.textContent).not.toMatch(/Tasks with no ticket/);
+	});
+	it('lists the other tasks that name no ticket, latest first, under the latest one', () => {
+		const loose = (id: string, asked_at: string) => ({
+			...WORK.tasks[1],
+			id,
+			ticket: '',
+			title: `Ask ${id}`,
+			asked_at
+		});
+		const tasks = [
+			...WORK.tasks,
+			loose('a', '2026-12-01T08:00:00Z'),
+			loose('c', '2026-12-01T12:30:00Z'),
+			loose('b', '2026-12-01T09:00:00Z')
+		];
+		const { container } = render(RepoPanel, {
+			props: { work: { ...WORK, tasks }, repo: 'infra', joined: true, now: NOW }
+		});
+		const section = container.querySelector('[aria-labelledby="repo-loose-heading"]')!;
+		expect([...section.querySelectorAll('[data-task] h3')].map((h) => h.textContent)).toEqual([
+			'Ask b',
+			'Ask a'
+		]);
 	});
 	it('has no such section when every task has a ticket', () => {
 		const { container } = render(RepoPanel, {
@@ -1352,5 +1481,30 @@ describe('RepoPanel, a repo with only stage 1 data', () => {
 		const latest = container.querySelector('[aria-labelledby="repo-latest-heading"]')!;
 		expect(latest.textContent).toMatch(/Newest ask/);
 		expect(latest.textContent).not.toMatch(/Oldest ask/);
+	});
+});
+
+describe('panels, and keeping the window still', () => {
+	const keeps = (el: Element | null | undefined) => !!el?.closest('[data-sveltekit-noscroll]');
+	it('RepoPanel keeps the window still for the links in Needs you, not for the session link', () => {
+		const { container } = render(RepoPanel, {
+			props: { work: WORK, repo: 'infra', joined: true, now: NOW }
+		});
+		expect(keeps(container.querySelector('[aria-label="Needs you"]'))).toBe(true);
+		expect(keeps(container.querySelector('a[data-session]'))).toBe(false);
+	});
+	it('TicketPanel keeps the window still for the links in Needs you, not for the session and tracker links', () => {
+		const { container } = render(TicketPanel, {
+			props: { work: WORK, repo: 'infra', ticket: 'ENG-104', joined: true, now: NOW }
+		});
+		expect(keeps(container.querySelector('[aria-label="Needs you"]'))).toBe(true);
+		expect(keeps(container.querySelector('a[data-session]'))).toBe(false);
+		expect(keeps(container.querySelector('a[data-tracker]'))).toBe(false);
+	});
+	it('TicketPanel does not keep the window still for the link to the session that answered', () => {
+		const { container } = render(TicketPanel, {
+			props: { work: WORK, repo: 'exporter', ticket: 'ENG-102', joined: true, now: NOW }
+		});
+		expect(keeps(container.querySelector('a[data-task-session]'))).toBe(false);
 	});
 });
