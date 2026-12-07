@@ -186,6 +186,7 @@
 								scopeLabel="this Work"
 								now={ctx.now}
 								nextKnown={unknownNext ? false : undefined}
+								here={workHref(work)}
 							/>
 							<DevLog entries={devLog} now={ctx.now} />
 						</div>

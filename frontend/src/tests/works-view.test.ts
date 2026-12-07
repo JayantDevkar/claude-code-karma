@@ -16,6 +16,7 @@ import {
 	ownerWords,
 	parentPath,
 	repoHref,
+	peerState,
 	repoState,
 	repoTone,
 	stepHref,
@@ -411,6 +412,49 @@ describe('works view: one rule for a repo state', () => {
 		for (const repo of ['collector', 'exporter', 'scheduler', 'infra']) {
 			expect(repoTone(WORK, repo)).toBe(repoState(WORK, repo).tone);
 		}
+	});
+});
+
+describe("works view: one rule for an agent's own state", () => {
+	const peer = (repo: string) => WORK.peers.find((p) => p.repo === repo)!;
+	const waiting = [{ name: 'prove', state: 'waiting', count: 1, at: '', on: '', since: '' }];
+
+	it('reads every agent of a closed Work as closed', () => {
+		const closed = { ...WORK, closed: '2026-12-02' };
+		expect(peerState(closed, { ...peer('exporter'), needs: 'Which bucket?' })).toEqual({
+			tone: 'idle',
+			label: 'Closed'
+		});
+	});
+	it('says an agent needs you only when it asks something', () => {
+		expect(peerState(WORK, { ...peer('infra'), needs: 'Which bucket?' })).toEqual({
+			tone: 'needs',
+			label: 'Needs you'
+		});
+		expect(peerState(WORK, peer('infra'))).toEqual({ tone: 'idle', label: 'Idle' });
+	});
+	it('says a busy agent is working', () => {
+		expect(peerState(WORK, peer('exporter'))).toEqual({ tone: 'working', label: 'Working' });
+	});
+	it('says an agent whose routine waits is waiting', () => {
+		expect(peerState(WORK, { ...peer('infra'), routine: waiting })).toEqual({
+			tone: 'waiting',
+			label: 'Waiting'
+		});
+	});
+	it('says an idle agent is idle', () => {
+		expect(peerState(WORK, peer('collector'))).toEqual({ tone: 'idle', label: 'Idle' });
+	});
+	it("gives any other state the agent's own word", () => {
+		expect(peerState(WORK, peer('scheduler'))).toEqual({ tone: 'idle', label: 'Stopped' });
+		expect(peerState(WORK, { ...peer('scheduler'), state: 'state unknown' })).toEqual({
+			tone: 'idle',
+			label: 'State unknown'
+		});
+		expect(peerState(WORK, { ...peer('scheduler'), state: '' })).toEqual({
+			tone: 'idle',
+			label: 'State unknown'
+		});
 	});
 });
 

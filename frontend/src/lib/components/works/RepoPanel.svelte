@@ -11,8 +11,8 @@
 		latestTask,
 		needItems,
 		nextUnknown,
+		peerState,
 		repoHref,
-		repoState,
 		workRepos
 	} from '$lib/utils/works-view';
 	import DecisionList from './DecisionList.svelte';
@@ -58,8 +58,6 @@
 			decisions.length ? '' : 'decisions'
 		].filter(Boolean)
 	);
-
-	const state = $derived(repoState(work, repo));
 
 	const routineLine = (peer: WorkPeer) =>
 		peer.routine.map((r) => `${r.name} ${r.count}`).join(' · ');
@@ -252,7 +250,7 @@
 								>{peer.name || 'unnamed agent'}</span
 							>
 						{/if}
-						<StateChip tone={state.tone} label={state.label} />
+						<StateChip {...peerState(work, peer)} />
 						{#if peer.doing || peer.since}
 							<span
 								class="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]"

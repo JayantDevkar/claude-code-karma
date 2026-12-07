@@ -1,4 +1,4 @@
-import type { Work, WorkStepRec, WorkTask } from '$lib/api-types';
+import type { Work, WorkPeer, WorkStepRec, WorkTask } from '$lib/api-types';
 
 export type ViewTone = 'needs' | 'working' | 'waiting' | 'idle' | 'open';
 
@@ -240,18 +240,30 @@ export function workRepos(work: Work): string[] {
 	return [...new Set(repos.filter(Boolean))];
 }
 
-/** The one rule for a repo's state, in tone and words; the first rule that holds wins */
+/** One agent's own state, in tone and words; the first rule that holds wins */
+export function peerState(work: Work, peer: WorkPeer): { tone: ViewTone; label: string } {
+	if (work.closed) return { tone: 'idle', label: 'Closed' };
+	if (peer.needs) return { tone: 'needs', label: 'Needs you' };
+	if (peer.state === 'busy') return { tone: 'working', label: 'Working' };
+	if (peer.routine.some((r) => r.state === 'waiting'))
+		return { tone: 'waiting', label: 'Waiting' };
+	if (peer.state === 'idle') return { tone: 'idle', label: 'Idle' };
+	const word = peer.state.trim() || 'state unknown';
+	return { tone: 'idle', label: word[0].toUpperCase() + word.slice(1) };
+}
+
+/** A repo's state: closed, then anything that needs you, then its agents' own states */
 export function repoState(work: Work, repo: string): { tone: ViewTone; label: string } {
 	if (work.closed) return { tone: 'idle', label: 'Closed' };
 	if (needItems(work, { repo }).length) return { tone: 'needs', label: 'Needs you' };
-	const peers = work.peers.filter((p) => p.repo === repo);
-	if (peers.some((p) => p.state === 'busy')) return { tone: 'working', label: 'Working' };
-	if (peers.some((p) => p.routine.some((r) => r.state === 'waiting')))
-		return { tone: 'waiting', label: 'Waiting' };
-	if (peers.some((p) => p.state === 'idle')) return { tone: 'idle', label: 'Idle' };
-	if (!peers.length) return { tone: 'idle', label: 'No agent' };
-	const word = peers[0].state.trim() || 'state unknown';
-	return { tone: 'idle', label: word[0].toUpperCase() + word.slice(1) };
+	const states = work.peers.filter((p) => p.repo === repo).map((p) => peerState(work, p));
+	if (!states.length) return { tone: 'idle', label: 'No agent' };
+	return (
+		states.find((s) => s.tone === 'working') ??
+		states.find((s) => s.tone === 'waiting') ??
+		states.find((s) => s.label === 'Idle') ??
+		states[0]
+	);
 }
 
 export function repoTone(work: Work, repo: string): ViewTone {

@@ -1306,6 +1306,26 @@ describe('RepoPanel, layout and rules', () => {
 		const chip = agentChip(panel('collector', w).container);
 		expect([chip.textContent, chip.getAttribute('data-tone')]).toEqual(['Needs you', 'needs']);
 	});
+	it("gives the agent its own state while the repo's recorded step needs you", () => {
+		const { container } = panel('infra');
+		const chip = agentChip(container);
+		expect([chip.textContent, chip.getAttribute('data-tone')]).toEqual(['Idle', 'idle']);
+		expect(container.querySelector('[aria-label="Needs you"]')).not.toBeNull();
+		cleanup();
+		const map = render(WorkMap, { props: { work: WORK, joined: true } });
+		const node = map.container.querySelector('a[data-repo="infra"] [data-tone]')!;
+		expect([node.textContent, node.getAttribute('data-tone')]).toEqual(['Needs you', 'needs']);
+	});
+	it('reads an agent that asks something as needing you in the agent section', () => {
+		const w = {
+			...WORK,
+			peers: WORK.peers.map((p) =>
+				p.repo === 'exporter' ? { ...p, needs: 'Which bucket do I read?' } : p
+			)
+		};
+		const chip = agentChip(panel('exporter', w).container);
+		expect([chip.textContent, chip.getAttribute('data-tone')]).toEqual(['Needs you', 'needs']);
+	});
 	it('says what the agent is doing and for how long, after its state', () => {
 		const { container } = panel('exporter');
 		const section = container.querySelector('[aria-labelledby="repo-agent-heading"]')!;

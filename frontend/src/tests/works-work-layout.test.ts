@@ -169,6 +169,17 @@ describe('one Work: layer 2', () => {
 		expect(need.closest('[data-sveltekit-noscroll]')).not.toBeNull();
 	});
 
+	it("does not repeat the Work's key in its items' where lines, and still names their repo", () => {
+		const { container } = render(Harness, {
+			props: { res: answer(), status: 'ready', now: NOW }
+		});
+		const wheres = [
+			...container.querySelectorAll('[aria-label="Needs you"] [data-need-where]')
+		].map((e) => e.textContent);
+		expect(wheres).toEqual(['collector · ENG-101 · 3 h ago', 'infra · ENG-104 · 1 h ago']);
+		for (const where of wheres) expect(where?.startsWith('ENG-100')).toBe(false);
+	});
+
 	it('does not link a url that is not http', () => {
 		const work = { ...WORK, url: 'javascript:alert(1)' };
 		const { queryByRole } = render(Harness, {
