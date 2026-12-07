@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	age,
+	ago,
 	allNeeds,
 	changedSince,
 	checks,
@@ -16,8 +17,11 @@ import {
 	stepHref,
 	stepStatus,
 	workCounts,
+	workHref,
 	workRepos
 } from '$lib/utils/works-view';
+import { markSeen, readSeen } from '$lib/utils/works-seen';
+import { installMemoryStorage, MemoryStorage } from './fixtures/memory-storage';
 import { unrecorded, WORK } from './fixtures/works-command-center';
 
 const NOW = Date.parse('2026-12-01T13:00:00Z');
@@ -33,6 +37,12 @@ describe('works view', () => {
 		expect(age('2026-12-01T14:00:00Z', NOW)).toBe('');
 		expect(age('', NOW)).toBe('');
 		expect(age('not a date', NOW)).toBe('');
+	});
+
+	it('words an age for a sentence', () => {
+		expect(ago('2026-12-01T10:00:00Z', NOW)).toBe('3 h ago');
+		expect(ago('2026-12-01T12:59:40Z', NOW)).toBe('just now');
+		expect(ago('', NOW)).toBe('');
 	});
 
 	it('words each state', () => {
@@ -230,6 +240,7 @@ describe('works view', () => {
 		expect(stepHref(WORK, step('s3'))).toBe('/works/ENG-100/infra');
 		expect(stepHref(WORK, step('s7'))).toBe('/works/ENG-100');
 		expect(repoHref({ ...WORK, key: 'A B' }, 'x/y', 'T#1')).toBe('/works/A%20B/x%2Fy/T%231');
+		expect(workHref({ ...WORK, key: 'A B' })).toBe('/works/A%20B');
 	});
 
 	it('knows the layer and the way up', () => {
@@ -247,5 +258,48 @@ describe('works view', () => {
 			steps: 4
 		});
 		expect(changedSince(WORK, '')).toEqual({ tasks: 0, decisions: 0, steps: 0 });
+	});
+});
+
+describe('works seen', () => {
+	beforeEach(() => {
+		installMemoryStorage();
+	});
+	afterEach(() => {
+		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
+	});
+
+	it('remembers when each Work was last looked at', () => {
+		expect(readSeen('ENG-100')).toBe('');
+		markSeen('ENG-100', '2026-12-01T11:00:00Z');
+		markSeen('ENG-200', '2026-12-02T08:00:00Z');
+		expect(readSeen('ENG-100')).toBe('2026-12-01T11:00:00Z');
+		expect(JSON.parse(localStorage.getItem('karma:works:seen')!)).toEqual({
+			'ENG-100': '2026-12-01T11:00:00Z',
+			'ENG-200': '2026-12-02T08:00:00Z'
+		});
+	});
+
+	it('reads nothing from an entry that is not a map of times', () => {
+		localStorage.setItem('karma:works:seen', '[1]');
+		expect(readSeen('ENG-100')).toBe('');
+		localStorage.setItem('karma:works:seen', '{"ENG-100": 5}');
+		expect(readSeen('ENG-100')).toBe('');
+		expect(readSeen('constructor')).toBe('');
+		localStorage.setItem('karma:works:seen', 'not json');
+		expect(readSeen('ENG-100')).toBe('');
+	});
+
+	it('swallows storage errors', () => {
+		vi.spyOn(MemoryStorage.prototype, 'getItem').mockImplementation(() => {
+			throw new Error('blocked');
+		});
+		expect(readSeen('ENG-100')).toBe('');
+		expect(() => markSeen('ENG-100', '2026-12-01T11:00:00Z')).not.toThrow();
+		vi.spyOn(MemoryStorage.prototype, 'setItem').mockImplementation(() => {
+			throw new Error('full');
+		});
+		expect(() => markSeen('ENG-100', '2026-12-01T11:00:00Z')).not.toThrow();
 	});
 });

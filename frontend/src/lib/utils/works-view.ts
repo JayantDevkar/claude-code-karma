@@ -36,6 +36,12 @@ export function age(iso: string, now: number): string {
 	return hours < 24 ? `${hours} h` : `${Math.floor(hours / 24)} d`;
 }
 
+/** "just now" or "3 h ago", for a sentence; empty when `age` is */
+export function ago(iso: string, now: number): string {
+	const a = age(iso, now);
+	return !a || a === 'just now' ? a : `${a} ago`;
+}
+
 const hasEvidence = (step: WorkStepRec) => step.evidence.trim() !== '';
 
 const isProven = (step: WorkStepRec) => step.state === 'proven' && hasEvidence(step);
@@ -115,7 +121,7 @@ export function needsYou(work: Work, scope?: Scope): WorkStepRec[] {
 	return work.steps.filter((s) => asksTheUser(s) && inScope(s.repo, s.ticket, scope)).sort(byAt);
 }
 
-function workHref(work: Work): string {
+export function workHref(work: Work): string {
 	return `/works/${encodeURIComponent(work.key)}`;
 }
 
