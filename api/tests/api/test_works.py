@@ -324,9 +324,10 @@ def test_a_task_session_is_linked_when_karma_knows_it(monkeypatch):
         CREATE TABLE tickets (provider TEXT, external_key TEXT);
         """
     )
+    answerer = "99999999-2222-3333-4444-555555555555"
     conn.execute(
         "INSERT INTO sessions VALUES (?, ?, ?, ?, ?)",
-        ("22222222-2222-3333-4444-555555555555", "-Users-me-exporter", None, "exporter-peer", None),
+        (answerer, "-Users-me-exporter", None, "exporter-answer", None),
     )
 
     class Shared:
@@ -341,8 +342,10 @@ def test_a_task_session_is_linked_when_karma_knows_it(monkeypatch):
     import db.connection
 
     monkeypatch.setattr(db.connection, "create_read_connection", lambda: Shared())
-    w = built(fixture_work())
-    assert w.tasks[0].session_ref.uuid == "22222222-2222-3333-4444-555555555555"
+    raw = fixture_work()
+    raw["tasks"][0]["session"] = answerer
+    w = built(raw)
+    assert w.tasks[0].session_ref.uuid == answerer
     assert w.tasks[1].session_ref is None
 
 
