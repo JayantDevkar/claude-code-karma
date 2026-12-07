@@ -18,6 +18,7 @@ const ROUTE_TITLES = new Map<string, string>([
 	['cron', 'Cron Jobs'],
 	['shells', 'Background Shells'],
 	['tickets', 'Tickets'],
+	['works', 'Works'],
 	['archived', 'Archived'],
 	['settings', 'Settings'],
 	['about', 'About']

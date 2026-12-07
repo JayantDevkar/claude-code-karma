@@ -29,6 +29,7 @@
 			items: [
 				{ href: '/projects',  label: 'Projects',  icon: 'projects',  color: 'blue'  },
 				{ href: '/sessions',  label: 'Sessions',  icon: 'sessions',  color: 'teal'  },
+				{ href: '/works',     label: 'Works',     icon: 'works',     color: 'indigo' },
 				{ href: '/analytics', label: 'Analytics', icon: 'analytics', color: 'green' },
 				{ href: '/archived',  label: 'Archived',  icon: 'archived',  color: 'gray'  },
 			]
