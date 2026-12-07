@@ -1,0 +1,267 @@
+import type { Work, WorkStepRec, WorkTask } from '$lib/api-types';
+
+export type ViewTone = 'needs' | 'working' | 'waiting' | 'idle' | 'open';
+
+export interface Scope {
+	repo?: string;
+	ticket?: string;
+}
+
+export interface NeedItem {
+	work: Work;
+	word: string;
+	text: string;
+	at: string;
+	href: string;
+	step?: WorkStepRec;
+}
+
+const PR_WORDS = /^PR #(\d+)\s+(\w+)/;
+
+/** NaN for an empty or unreadable time */
+function timeOf(iso: string): number {
+	return iso ? Date.parse(iso) : NaN;
+}
+
+/** "just now", "12 min", "3 h", "2 d"; empty for a missing, unreadable or well-ahead time */
+export function age(iso: string, now: number): string {
+	const t = timeOf(iso);
+	if (Number.isNaN(t)) return '';
+	const ms = now - t;
+	if (ms < -60_000) return '';
+	if (ms < 60_000) return 'just now';
+	const minutes = Math.floor(ms / 60_000);
+	if (minutes < 60) return `${minutes} min`;
+	const hours = Math.floor(minutes / 60);
+	return hours < 24 ? `${hours} h` : `${Math.floor(hours / 24)} d`;
+}
+
+const hasEvidence = (step: WorkStepRec) => step.evidence.trim() !== '';
+
+const isProven = (step: WorkStepRec) => step.state === 'proven' && hasEvidence(step);
+
+/** Done or proven, whether or not it says how it knows */
+export function isSettled(step: WorkStepRec): boolean {
+	return step.state === 'done' || step.state === 'proven';
+}
+
+export function stepStatus(step: WorkStepRec): { label: string; tone: ViewTone } {
+	if (step.kind === 'check') {
+		return isProven(step)
+			? { label: 'Proven', tone: 'idle' }
+			: { label: 'Not proven yet', tone: 'open' };
+	}
+	if (step.kind === 'handoff') {
+		return isProven(step)
+			? { label: 'Matched', tone: 'idle' }
+			: { label: 'Not confirmed', tone: 'open' };
+	}
+	if (isSettled(step)) {
+		return hasEvidence(step)
+			? { label: 'Done', tone: 'idle' }
+			: { label: 'Not confirmed', tone: 'open' };
+	}
+	if (step.state === 'approved') return { label: 'Approved', tone: 'waiting' };
+	if (step.state === 'proposed') {
+		if (step.ready && step.owner_kind === 'user') return { label: 'Needs you', tone: 'needs' };
+		return { label: step.ready ? 'Next' : 'Later', tone: 'idle' };
+	}
+	return { label: step.raw_state || 'Unknown', tone: 'idle' };
+}
+
+const NEED_WORDS: Record<string, string> = {
+	decision: 'Decide',
+	approval: 'Approve',
+	merge: 'Merge',
+	message: 'Send',
+	check: 'Check',
+	handoff: 'Confirm'
+};
+
+/** The verb for what a step asks of the user */
+export function needWord(step: WorkStepRec): string {
+	return NEED_WORDS[step.kind] ?? 'Do';
+}
+
+export function ownerWords(step: WorkStepRec): string {
+	switch (step.owner_kind) {
+		case 'peer':
+			return step.repo ? `${step.repo} agent` : 'agent';
+		case 'lead':
+			return 'lead';
+		case 'user':
+			return 'you';
+		case 'person':
+			return step.owner_name;
+		default:
+			return step.raw_owner;
+	}
+}
+
+function inScope(repo: string, ticket: string, scope?: Scope): boolean {
+	return (!scope?.repo || repo === scope.repo) && (!scope?.ticket || ticket === scope.ticket);
+}
+
+/** Oldest first; a time that is empty or unreadable goes last */
+function byAt(a: { at: string }, b: { at: string }): number {
+	const [x, y] = [timeOf(a.at), timeOf(b.at)].map((t) => (Number.isNaN(t) ? Infinity : t));
+	return x === y ? 0 : x < y ? -1 : 1;
+}
+
+/** The recorded steps the user owns that can start now */
+export function needsYou(work: Work, scope?: Scope): WorkStepRec[] {
+	if (work.closed) return [];
+	return work.steps
+		.filter(
+			(s) =>
+				s.owner_kind === 'user' &&
+				s.ready &&
+				s.state === 'proposed' &&
+				inScope(s.repo, s.ticket, scope)
+		)
+		.sort(byAt);
+}
+
+function workHref(work: Work): string {
+	return `/works/${encodeURIComponent(work.key)}`;
+}
+
+export function repoHref(work: Work, repo: string, ticket?: string): string {
+	const base = `${workHref(work)}/${encodeURIComponent(repo)}`;
+	return ticket ? `${base}/${encodeURIComponent(ticket)}` : base;
+}
+
+export function stepHref(work: Work, step: WorkStepRec): string {
+	return step.repo ? repoHref(work, step.repo, step.ticket || undefined) : workHref(work);
+}
+
+/** Steps for the user, then agents blocked on the user, then (while nothing is recorded) tasks handed back */
+export function needItems(work: Work, scope?: Scope): NeedItem[] {
+	if (work.closed) return [];
+	const items: NeedItem[] = needsYou(work, scope).map((step) => ({
+		work,
+		word: needWord(step),
+		text: step.text,
+		at: step.at,
+		href: stepHref(work, step),
+		step
+	}));
+	for (const peer of work.peers) {
+		if (!peer.needs || (scope?.repo && peer.repo !== scope.repo)) continue;
+		items.push({
+			work,
+			word: 'Answer',
+			text: peer.needs,
+			at: '',
+			href: repoHref(work, peer.repo)
+		});
+	}
+	if (work.steps.length) return items;
+	const asked = (t: WorkTask) => {
+		const time = timeOf(t.asked_at);
+		return Number.isNaN(time) ? -Infinity : time;
+	};
+	const latest = new Map<string, WorkTask>();
+	for (const task of work.tasks) {
+		const prior = latest.get(task.repo);
+		if (!prior || asked(task) >= asked(prior)) latest.set(task.repo, task);
+	}
+	for (const task of latest.values()) {
+		if (!task.ready_for_you || !inScope(task.repo, task.ticket, scope)) continue;
+		items.push({
+			work,
+			word: 'Do',
+			text: task.ready_for_you,
+			at: task.answered_at,
+			href: repoHref(work, task.repo, task.ticket || undefined)
+		});
+	}
+	return items;
+}
+
+export function allNeeds(works: Work[]): NeedItem[] {
+	return works.flatMap((w) => needItems(w)).sort(byAt);
+}
+
+/** Repos in the order of the record's parts, then its peers, then its tickets */
+export function workRepos(work: Work): string[] {
+	const repos = [...work.parts, ...work.peers, ...work.tickets].map((x) => x.repo);
+	return [...new Set(repos.filter(Boolean))];
+}
+
+export function repoTone(work: Work, repo: string): ViewTone {
+	if (work.closed) return 'idle';
+	if (needItems(work, { repo }).length) return 'needs';
+	const peers = work.peers.filter((p) => p.repo === repo);
+	if (peers.some((p) => p.state === 'busy')) return 'working';
+	if (peers.some((p) => p.routine.some((r) => r.state === 'waiting'))) return 'waiting';
+	return 'idle';
+}
+
+export function handoffs(work: Work): WorkStepRec[] {
+	return work.steps.filter((s) => s.kind === 'handoff');
+}
+
+export function checks(work: Work): WorkStepRec[] {
+	return work.steps.filter((s) => s.kind === 'check');
+}
+
+export function workCounts(
+	work: Work,
+	joined: boolean
+): {
+	prsOpen: number;
+	prsMerged: number;
+	ticketsNotStarted: number;
+	checks: number;
+	checksProven: number;
+	needs: number;
+} {
+	const prs = new Map<string, string>();
+	for (const ticket of work.tickets) {
+		for (const branch of ticket.branches) {
+			const m = PR_WORDS.exec(branch.pr);
+			if (m) prs.set(`${branch.repo || ticket.repo}#${m[1]}`, m[2].toLowerCase());
+		}
+	}
+	const states = [...prs.values()];
+	const all = checks(work);
+	return {
+		prsOpen: states.filter((s) => s === 'open').length,
+		prsMerged: states.filter((s) => s === 'merged').length,
+		ticketsNotStarted: joined ? work.tickets.filter((t) => !t.branches.length).length : 0,
+		checks: all.length,
+		checksProven: all.filter(isProven).length,
+		needs: needItems(work).length
+	};
+}
+
+/** 1 all Works, 2 one Work, 3 one repo, 4 one ticket */
+export function layerOf(params: { key?: string; repo?: string; ticket?: string }): 1 | 2 | 3 | 4 {
+	if (!params.key) return 1;
+	if (!params.repo) return 2;
+	return params.ticket ? 4 : 3;
+}
+
+/** The page one layer up, ignoring a trailing slash; null at the top */
+export function parentPath(pathname: string): string | null {
+	const path = pathname.replace(/\/+$/, '');
+	const cut = path.lastIndexOf('/');
+	return cut > 0 ? path.slice(0, cut) : null;
+}
+
+export function changedSince(
+	work: Work,
+	seenIso: string
+): { tasks: number; decisions: number; steps: number } {
+	const seen = timeOf(seenIso);
+	const later = (iso: string) => {
+		const t = timeOf(iso);
+		return !Number.isNaN(seen) && !Number.isNaN(t) && t > seen;
+	};
+	return {
+		tasks: work.tasks.filter((t) => later(t.asked_at) || later(t.answered_at)).length,
+		decisions: work.decisions.filter((d) => later(d.at)).length,
+		steps: work.steps.filter((s) => later(s.at)).length
+	};
+}

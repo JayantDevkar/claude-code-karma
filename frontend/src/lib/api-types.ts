@@ -2194,6 +2194,16 @@ export interface WorkTicket {
 	karma_ticket: { provider: string; external_key: string } | null;
 }
 
+/** One step of a peer's routine; `on` and `since` say what a waiting step waits on */
+export interface RoutineStep {
+	name: string;
+	state: string;
+	count: number;
+	at?: string;
+	on?: string;
+	since?: string;
+}
+
 export interface WorkPeer {
 	repo: string;
 	name: string;
@@ -2210,7 +2220,106 @@ export interface WorkPeer {
 	/** First line of its reply; empty while it has not replied */
 	replied: string;
 	replied_at: string;
+	routine: RoutineStep[];
 	session: WorkSessionRef | null;
+}
+
+/** What is wrong now, and what will be true when the Work is done */
+export interface WorkBrief {
+	before: string;
+	after: string;
+	at: string;
+}
+
+/** The repo a part hands its output to, and what that output is */
+export interface WorkFeed {
+	repo: string;
+	label: string;
+}
+
+export interface WorkPart {
+	repo: string;
+	part: string;
+	feeds: WorkFeed[];
+}
+
+/** One request from the lead to a peer and what came back; the raw texts are served apart */
+export interface WorkTask {
+	id: string;
+	repo: string;
+	ticket: string;
+	asked_by: string;
+	asked_at: string;
+	answered_at: string;
+	title: string;
+	goal: string;
+	need: string;
+	outcome: string;
+	changed: string;
+	tests: string;
+	committed: string;
+	not_verified: string;
+	/** What the peer handed back to the user; empty when nothing */
+	ready_for_you: string;
+	/** local-agent cut the raw text it kept */
+	cut: boolean;
+	has_text: boolean;
+}
+
+export interface WorkDecision {
+	id: string;
+	/** choice | approval | dev_action | rule | agreement | design_call | other */
+	kind: string;
+	/** The kind as recorded, when it is not one karma knows */
+	raw_kind: string;
+	who: string;
+	at: string;
+	repo: string;
+	ticket: string;
+	task: string;
+	files: string[];
+	question: string;
+	text: string;
+	replaces: string;
+	/** local-agent read it from a transcript rather than being told */
+	derived: boolean;
+}
+
+export interface WorkStepRec {
+	id: string;
+	/** action | decision | approval | merge | message | handoff | check | other */
+	kind: string;
+	raw_kind: string;
+	repo: string;
+	ticket: string;
+	to_repo: string;
+	/** peer | lead | user | person | other */
+	owner_kind: string;
+	owner_name: string;
+	raw_owner: string;
+	/** proposed | approved | done | proven | other */
+	state: string;
+	raw_state: string;
+	after: string[];
+	text: string;
+	evidence: string;
+	/** The last state change */
+	at: string;
+	added_at: string;
+	recipient: string;
+	draft: string;
+	/** The command that approves the step */
+	command: string;
+	/** local-agent listed the step as one that can start now */
+	ready: boolean;
+}
+
+export interface DevLogEntry {
+	at: string;
+	repo: string;
+	text: string;
+	step: string;
+	tool: string;
 }
 
 export interface Work {
@@ -2226,6 +2335,17 @@ export interface Work {
 	closed: string;
 	tickets: WorkTicket[];
 	peers: WorkPeer[];
+	/** null when the record has no brief */
+	brief: WorkBrief | null;
+	parts: WorkPart[];
+	tasks: WorkTask[];
+	decisions: WorkDecision[];
+	steps: WorkStepRec[];
+	dev_log: DevLogEntry[];
+	/** False when local-agent did not say which steps are next, so no step is marked ready */
+	next_known: boolean;
+	/** What in the record could not be read */
+	problems: string[];
 	lead_session_ref: WorkSessionRef | null;
 }
 
