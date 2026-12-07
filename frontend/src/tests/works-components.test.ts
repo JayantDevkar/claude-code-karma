@@ -21,6 +21,18 @@ describe('ZoomBar', () => {
 		]);
 		expect(container.querySelector('[aria-current="page"]')?.textContent).toMatch(/ENG-104/);
 	});
+	it('draws the focus ring inside each link, where the scrolling bar cannot clip it', () => {
+		const { container } = render(ZoomBar, {
+			props: { workKey: 'ENG-100', repo: 'infra', ticket: 'ENG-104' }
+		});
+		const links = [...container.querySelectorAll('a')];
+		expect(links).toHaveLength(3);
+		for (const link of links) {
+			expect(link.classList).toContain(
+				'focus-visible:[box-shadow:inset_0_0_0_2px_var(--accent)]!'
+			);
+		}
+	});
 	it('encodes odd names', () => {
 		const { container } = render(ZoomBar, { props: { workKey: 'A B', repo: 'x/y' } });
 		expect(container.querySelectorAll('a')[1].getAttribute('href')).toBe('/works/A%20B');

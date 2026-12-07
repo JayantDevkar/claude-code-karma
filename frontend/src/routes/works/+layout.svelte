@@ -34,7 +34,8 @@
 		keepAnswer(answer);
 	}
 
-	async function ask(refresh: boolean): Promise<void> {
+	/** True when the API answered, even if a later answer was already on screen */
+	async function ask(refresh: boolean): Promise<boolean> {
 		const all = wantAll;
 		const mine = ++sent;
 		const search = new URLSearchParams();
@@ -46,15 +47,17 @@
 			const r = await fetch(`${API_BASE}/works${query ? `?${query}` : ''}`, {
 				signal: controller.signal
 			});
-			if (!r.ok) return;
+			if (!r.ok) return false;
 			const answer: WorksResponse = await r.json();
 			// An answer to a later question is already on screen
-			if (mine < applied) return;
+			if (mine < applied) return true;
 			applied = mine;
 			closedIn = all;
 			take(answer);
+			return true;
 		} catch {
 			// Keep what is on screen; the next poll tries again
+			return false;
 		} finally {
 			inFlight--;
 		}
@@ -67,8 +70,10 @@
 	}
 
 	async function loadClosed(): Promise<void> {
+		const before = wantAll;
 		wantAll = true;
-		await ask(false);
+		// A failed ask must not leave every later poll asking for closed Works too
+		if (!(await ask(false))) wantAll = before;
 	}
 
 	setWorksCtx({

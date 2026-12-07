@@ -56,7 +56,7 @@
 				{#if layer.n < current}
 					<a
 						href={layer.href}
-						class="block px-3 py-2 text-[var(--accent)] hover:bg-[var(--bg-muted)]"
+						class="block px-3 py-2 text-[var(--accent)] hover:bg-[var(--bg-muted)] focus-visible:[box-shadow:inset_0_0_0_2px_var(--accent)]!"
 					>
 						{@render cell(layer)}
 					</a>

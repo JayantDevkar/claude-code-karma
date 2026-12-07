@@ -265,6 +265,29 @@ describe('works layout: the shared answer', () => {
 		expect(fetchMock.mock.calls[3][0]).toMatch(/\/works\?all=true&refresh=true$/);
 	});
 
+	it.each([
+		['rejects', () => fetchMock.mockRejectedValueOnce(new Error('too slow'))],
+		['answers not ok', () => fetchMock.mockResolvedValueOnce(reply({}, false))]
+	])('goes back to open Works when the request for closed Works %s', async (_name, failNext) => {
+		const { container, getByText } = render(Harness, {
+			props: { data: { works: Promise.resolve(answer()) } }
+		});
+		await settle();
+
+		failNext();
+		await fireEvent.click(getByText('closed'));
+		await settle();
+		expect(fetchMock.mock.calls[0][0]).toMatch(/\/works\?all=true$/);
+		expect(text(container, 'count')).toBe('1');
+		expect(text(container, 'closed')).toBe('false');
+
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(fetchMock.mock.calls[1][0]).toMatch(/\/works$/);
+		await fireEvent.click(getByText('refresh'));
+		await settle();
+		expect(fetchMock.mock.calls[2][0]).toMatch(/\/works\?refresh=true$/);
+	});
+
 	it('keeps the answer for the next visit in the browser only', async () => {
 		render(Harness, { props: { data: { works: Promise.resolve(answer()) } } });
 		await settle();
