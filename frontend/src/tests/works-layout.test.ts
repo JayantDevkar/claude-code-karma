@@ -79,11 +79,35 @@ afterEach(() => {
 describe('works layout: Esc', () => {
 	const open = () => render(Harness, { props: { data: { works: Promise.resolve(answer()) } } });
 
-	it('goes up one layer', () => {
+	it('goes up from a Work to all work, with the plain call', () => {
+		at('/works/ENG-100', { key: 'ENG-100' });
+		open();
+		esc();
+		expect(goto).toHaveBeenCalledTimes(1);
+		expect(goto).toHaveBeenCalledWith('/works');
+	});
+
+	it('closes a repo panel without moving the window, like the Back link', () => {
 		at('/works/ENG-100/infra', { key: 'ENG-100', repo: 'infra' });
 		open();
 		esc();
-		expect(goto).toHaveBeenCalledWith('/works/ENG-100');
+		expect(goto).toHaveBeenCalledTimes(1);
+		expect(goto).toHaveBeenCalledWith('/works/ENG-100', { noScroll: true });
+	});
+
+	it('closes a ticket panel without moving the window', () => {
+		at('/works/ENG-100/infra/ENG-104', { key: 'ENG-100', repo: 'infra', ticket: 'ENG-104' });
+		open();
+		esc();
+		expect(goto).toHaveBeenCalledTimes(1);
+		expect(goto).toHaveBeenCalledWith('/works/ENG-100/infra', { noScroll: true });
+	});
+
+	it('ignores a trailing slash when it decides', () => {
+		at('/works/ENG-100/infra/', { key: 'ENG-100', repo: 'infra' });
+		open();
+		esc();
+		expect(goto).toHaveBeenCalledWith('/works/ENG-100', { noScroll: true });
 	});
 
 	it('does nothing on the top layer', () => {

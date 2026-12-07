@@ -120,7 +120,10 @@
 		const up = parentPath($page.url.pathname);
 		if (up === null || isTyping() || commandPalette.getIsOpen()) return;
 		if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
-		void goto(up);
+		// Leaving a repo or ticket panel keeps the window where it was, like the Back link
+		const leaving = $page.url.pathname.replace(/\/+$/, '').split('/');
+		if (leaving.length > 3) void goto(up, { noScroll: true });
+		else void goto(up);
 	}
 
 	onMount(() => {

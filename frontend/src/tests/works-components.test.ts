@@ -3,6 +3,7 @@ import { render, cleanup, fireEvent } from '@testing-library/svelte';
 import CopyLine from '$lib/components/works/CopyLine.svelte';
 import DecisionList from '$lib/components/works/DecisionList.svelte';
 import NeedsYou from '$lib/components/works/NeedsYou.svelte';
+import RepoPanel from '$lib/components/works/RepoPanel.svelte';
 import StepList from '$lib/components/works/StepList.svelte';
 import WorkBrief from '$lib/components/works/WorkBrief.svelte';
 import WorkMap from '$lib/components/works/WorkMap.svelte';
@@ -778,5 +779,252 @@ describe('ZoomBar inside a Work', () => {
 				a.hasAttribute('data-sveltekit-noscroll')
 			)
 		).toEqual([false, true, true]);
+	});
+});
+
+describe('RepoPanel', () => {
+	const panel = (repo: string, work = WORK, joined = true) =>
+		render(RepoPanel, { props: { work, repo, joined, now: NOW } });
+	it('shows the repo part, tickets, steps and agent', () => {
+		const { getByText, container } = panel('infra');
+		expect(getByText('Provides the bucket and the job')).toBeTruthy();
+		expect(
+			[...container.querySelectorAll('a[data-ticket]')].map((a) => a.getAttribute('href'))
+		).toEqual(['/works/ENG-100/infra/ENG-104', '/works/ENG-100/infra/ENG-105']);
+		expect(container.textContent).toMatch(/PR #230 open/);
+		expect(container.textContent).toMatch(/Not started/);
+		expect(getByText('local-agent work approve ENG-100 s4')).toBeTruthy();
+		expect(getByText('The job is renamed export-large')).toBeTruthy();
+		expect(container.querySelector('a[data-session]')?.getAttribute('href')).toBe(
+			'/s/44444444-2222-3333-4444-555555555555'
+		);
+	});
+	it('names an agent karma has not indexed without linking it', () => {
+		const { container } = panel('collector');
+		expect(container.querySelector('a[data-session]')).toBeNull();
+		expect(container.textContent).toMatch(/eng-100-collector/);
+	});
+	it('gives the agent routine one grey line', () =>
+		expect(panel('exporter').container.textContent).toMatch(/look 12 · change 5/));
+	it('says what a waiting agent waits on, and since when', () => {
+		const peers = WORK.peers.map((p) =>
+			p.repo === 'exporter'
+				? {
+						...p,
+						routine: [
+							{
+								name: 'prove',
+								state: 'waiting',
+								count: 1,
+								at: '',
+								on: 'build',
+								since: '2026-12-01T12:40:00Z'
+							}
+						]
+					}
+				: p
+		);
+		expect(panel('exporter', { ...WORK, peers }).container.textContent).toMatch(
+			/waiting on build · 20 min/
+		);
+	});
+	it('does not call a ticket "not started" without the joined view', () => {
+		expect(panel('infra', WORK, false).container.textContent).not.toMatch(/Not started/);
+	});
+	it('falls back to what the agent last said when no steps are recorded', () => {
+		const w = unrecorded();
+		w.peers = w.peers.map((p) =>
+			p.repo === 'collector'
+				? {
+						...p,
+						state: 'blocked',
+						needs: 'Which bucket do I read?',
+						asked: 'Write row files per account',
+						replied: 'BLOCKED: need the bucket name'
+					}
+				: p
+		);
+		const { container } = panel('collector', w);
+		expect(container.textContent).toMatch(/Which bucket do I read\?/);
+		expect(container.textContent).toMatch(/BLOCKED: need the bucket name/);
+		expect(container.textContent).toMatch(/No steps recorded yet/);
+	});
+	it('unknown repo', () =>
+		expect(panel('ghost').getByText('ENG-100 has no repo called ghost')).toBeTruthy());
+});
+
+describe('RepoPanel, layout and rules', () => {
+	const panel = (repo: string, work = WORK, joined = true) =>
+		render(RepoPanel, { props: { work, repo, joined, now: NOW } });
+	const flat = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim();
+	const withPeer = (repo: string, over: Partial<(typeof WORK.peers)[number]>) => ({
+		...WORK,
+		peers: WORK.peers.map((p) => (p.repo === repo ? { ...p, ...over } : p))
+	});
+	const stepIds = (el: Element) =>
+		[...el.querySelectorAll('[data-step]')].map((li) => li.getAttribute('data-step'));
+
+	it('leads with the repo name in the first heading, which can take focus', () => {
+		const first = panel('infra').container.querySelector('h1, h2')!;
+		expect(first.tagName).toBe('H2');
+		expect(first.getAttribute('tabindex')).toBe('-1');
+		expect(flat(first)).toBe('infra in ENG-100');
+	});
+	it('puts the same focusable heading on the message for an unknown repo', () => {
+		const first = panel('ghost').container.querySelector('h1, h2')!;
+		expect(first.getAttribute('tabindex')).toBe('-1');
+		expect(flat(first)).toBe('ENG-100 has no repo called ghost');
+	});
+	it('keeps its sections in order', () => {
+		const { container } = panel('infra');
+		expect([...container.querySelectorAll('h2')].map(flat)).toEqual([
+			'infra in ENG-100',
+			'Needs you',
+			'Next steps',
+			'Tickets',
+			'Hand-offs that touch this repo',
+			'Decisions',
+			'The agent'
+		]);
+	});
+	it('says when no part is recorded', () => {
+		expect(
+			panel('infra', { ...WORK, parts: [] }).getByText('No part recorded yet')
+		).toBeTruthy();
+	});
+	it('lists the unsettled steps of the repo, ready ones first, and leaves out settled steps and checks', () => {
+		const steps = [...WORK.steps, { ...WORK.steps[6], id: 's11', repo: 'infra' }];
+		const { container } = panel('infra', { ...WORK, steps });
+		const next = container.querySelector('[aria-labelledby="repo-steps-heading"]')!;
+		expect(stepIds(next)).toEqual(['s4', 's5', 's10']);
+	});
+	it('says nothing is waiting when every recorded step is settled', () => {
+		const steps = WORK.steps.filter((s) => s.id === 's1');
+		expect(panel('infra', { ...WORK, steps }).container.textContent).toMatch(
+			/No steps waiting/
+		);
+	});
+	it('counts only checks as no steps, and still falls back to what the agent said', () => {
+		const steps = [{ ...WORK.steps[6], id: 's11', repo: 'infra' }];
+		const base = withPeer('infra', { asked: 'Add the bucket', replied: 'DONE: bucket added' });
+		const { container } = panel('infra', { ...base, steps });
+		expect(container.textContent).toMatch(/No steps recorded yet/);
+		expect(container.textContent).toMatch(/Add the bucket/);
+		expect(container.textContent).toMatch(/DONE: bucket added/);
+	});
+	it('leaves out what the agent last said once steps are recorded', () => {
+		const { container } = panel('infra', withPeer('infra', { asked: 'Add the bucket' }));
+		expect(container.textContent).not.toMatch(/Add the bucket/);
+	});
+	it('says who asked and how long ago, and that nobody replied yet', () => {
+		const base = unrecorded();
+		const peers = base.peers.map((p) =>
+			p.repo === 'collector'
+				? {
+						...p,
+						asked: 'Write row files',
+						asked_by: 'export-lead',
+						asked_at: '2026-12-01T11:00:00Z'
+					}
+				: p
+		);
+		const { container } = panel('collector', { ...base, peers });
+		expect(container.textContent).toMatch(/export-lead/);
+		expect(container.textContent).toMatch(/2 h ago/);
+		expect(container.textContent).toMatch(/No reply yet/);
+	});
+	it('shows hand-offs from and to the repo', () => {
+		const handoffIds = (repo: string) =>
+			stepIds(panel(repo).container).filter((id) => id === 's2' || id === 's3');
+		expect(handoffIds('collector')).toEqual(['s2']);
+		expect(handoffIds('exporter')).toEqual(['s2']);
+		expect(handoffIds('scheduler')).toEqual(['s3']);
+	});
+	it('says so when no hand-off touches the repo', () => {
+		const steps = WORK.steps.filter((s) => s.kind !== 'handoff');
+		const { container } = panel('infra', { ...WORK, steps });
+		const section = container.querySelector('[aria-labelledby="repo-handoffs-heading"]')!;
+		expect(section.textContent).toMatch(/None recorded yet/);
+	});
+	it("shows only the repo's own decisions", () => {
+		const { container } = panel('exporter');
+		expect(
+			[...container.querySelectorAll('[data-decision]')].map((li) =>
+				li.getAttribute('data-decision')
+			)
+		).toEqual(['d4']);
+	});
+	it('folds a long list of decisions after five', () => {
+		const decisions = Array.from({ length: 7 }, (_, i) => ({
+			...WORK.decisions[3],
+			id: `x${i}`,
+			repo: 'infra',
+			text: `Call ${i}`
+		}));
+		const { container, getByText } = panel('infra', { ...WORK, decisions });
+		expect(container.querySelectorAll('[data-decision]')).toHaveLength(5);
+		expect(getByText('Show all 7 decisions')).toBeTruthy();
+	});
+	it('keeps the window still when a ticket opens, but not when the session does', () => {
+		const { container } = panel('infra');
+		const tickets = [...container.querySelectorAll('a[data-ticket]')];
+		expect(tickets).toHaveLength(2);
+		for (const a of tickets) expect(a.hasAttribute('data-sveltekit-noscroll')).toBe(true);
+		const session = container.querySelector('a[data-session]')!;
+		expect(session.hasAttribute('data-sveltekit-noscroll')).toBe(false);
+	});
+	it('asks nothing of you in a closed Work', () => {
+		const { container } = panel('infra', { ...WORK, closed: '2026-12-05' });
+		expect(container.querySelector('[aria-label="Needs you"]')).toBeNull();
+		expect(container.textContent).toMatch(/Not done/);
+		expect(container.textContent).not.toMatch(/Needs you/);
+	});
+	it('says the next steps are unknown, as layer 2 does', () => {
+		expect(panel('infra', { ...WORK, next_known: false }).container.textContent).toMatch(
+			/local-agent did not say which steps are next/
+		);
+	});
+	it('shows a short worktree name, a linked mark and a missing-branch warning', () => {
+		const tickets = WORK.tickets.map((t) =>
+			t.key === 'ENG-104'
+				? {
+						...t,
+						branches: [
+							{ ...t.branches[0], where: '~/work/infra-sam-eng-104-bucket (clean)' },
+							{
+								name: 'sam/eng-104-extra',
+								repo: 'infra',
+								where: 'no such branch in worker',
+								pr: '',
+								linked: true
+							}
+						]
+					}
+				: t
+		);
+		const { container } = panel('infra', { ...WORK, tickets });
+		expect(container.textContent).toMatch(/infra-sam-eng-104-bucket \(clean\)/);
+		expect(container.textContent).not.toMatch(/~\/work/);
+		expect(container.textContent).toMatch(/no such branch in worker/);
+		expect(container.textContent).toMatch(/linked/);
+	});
+	it('shows hand-linked branches, and says branches were not read, without the joined view', () => {
+		const tickets = WORK.tickets.map((t) =>
+			t.key === 'ENG-105'
+				? { ...t, links: [{ repo: 'infra', branch: 'sam/eng-105-memory' }] }
+				: { ...t, branches: [] }
+		);
+		const { container } = panel('infra', { ...WORK, tickets }, false);
+		expect(container.textContent).toMatch(/sam\/eng-105-memory/);
+		expect(container.textContent).toMatch(/Branches not read/);
+	});
+	it('says when the repo has no agent', () => {
+		const peers = WORK.peers.filter((p) => p.repo !== 'scheduler');
+		expect(panel('scheduler', { ...WORK, peers }).container.textContent).toMatch(
+			/No agent: the lead works here/
+		);
+	});
+	it('does not say a routine waits when none does', () => {
+		expect(panel('exporter').container.textContent).not.toMatch(/waiting on/);
 	});
 });
