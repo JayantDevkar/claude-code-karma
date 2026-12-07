@@ -130,6 +130,136 @@ describe('map geometry: arrows', () => {
 	});
 });
 
+/** hub hands off twice: to left and right, one row apart in the next column, or twice to left */
+function handsOff(targets: string[]): Work {
+	const base = WORK.steps.find((s) => s.id === 's2')!;
+	return {
+		...WORK,
+		tickets: [],
+		peers: [],
+		steps: targets.map((to, i) => ({
+			...base,
+			id: `h${i}`,
+			repo: 'hub',
+			to_repo: to,
+			ticket: ''
+		})),
+		parts: [
+			{
+				repo: 'hub',
+				part: 'Sends',
+				feeds: [
+					{ repo: 'left', label: 'rows' },
+					{ repo: 'right', label: 'counts' }
+				]
+			},
+			{ repo: 'left', part: 'Reads', feeds: [] },
+			{ repo: 'right', part: 'Counts', feeds: [] }
+		]
+	};
+}
+
+/** top, middle and bottom, one column, all feed sink */
+function fanIn(): Work {
+	return {
+		...WORK,
+		tickets: [],
+		peers: [],
+		steps: [],
+		parts: [
+			{ repo: 'top', part: '', feeds: [{ repo: 'sink', label: '' }] },
+			{ repo: 'middle', part: '', feeds: [{ repo: 'sink', label: '' }] },
+			{ repo: 'bottom', part: '', feeds: [{ repo: 'sink', label: '' }] },
+			{ repo: 'sink', part: '', feeds: [] }
+		]
+	};
+}
+
+const apart = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const lastPoint = (path: { segments: { to: Point }[] }) =>
+	path.segments[path.segments.length - 1].to;
+
+describe('map geometry: hand-off numbers', () => {
+	const spaced = (work: Work) => {
+		for (const size of [FULL, COMPACT]) {
+			const g = geometry(work, size);
+			expect(g.routes).toHaveLength(2);
+			const [a, b] = g.routes.map((r) => r.mark);
+			expect(apart(a, b)).toBeGreaterThanOrEqual(2 * size.r + 4);
+			for (const { mark } of g.routes) {
+				const circle = {
+					x: mark[0] - size.r,
+					y: mark[1] - size.r,
+					w: 2 * size.r,
+					h: 2 * size.r
+				};
+				for (const n of g.nodes.values()) expect(overlap(circle, n)).toBe(false);
+			}
+		}
+	};
+	it('keeps apart the numbers of two hand-offs from one repo to two repos in the next column', () =>
+		spaced(handsOff(['left', 'right'])));
+	it('keeps apart the numbers of two hand-offs between one pair of repos', () =>
+		spaced(handsOff(['left', 'left'])));
+	it('keeps the numbers of three hand-offs from one repo apart at full size', () => {
+		const g = geometry(handsOff(['left', 'right', 'left']));
+		const marks = g.routes.map((r) => r.mark);
+		for (let i = 0; i < marks.length; i++) {
+			for (let j = i + 1; j < marks.length; j++) {
+				expect(apart(marks[i], marks[j])).toBeGreaterThanOrEqual(2 * FULL.r + 4);
+			}
+		}
+	});
+});
+
+describe('map geometry: arrows into one repo', () => {
+	it('starts each arrow with a short straight run, 12 px at full size', () => {
+		expect([FULL.run, COMPACT.run]).toEqual([12, 0]);
+	});
+
+	it('ends the arrows from three rows on three points of the target edge, in row order', () => {
+		for (const size of [FULL, COMPACT]) {
+			const g = geometry(fanIn(), size);
+			const sink = g.nodes.get('sink')!;
+			const ends = ['top', 'middle', 'bottom'].map((repo) =>
+				lastPoint(g.flows.find((f) => f.from === repo)!.path)
+			);
+			for (const [x, y] of ends) {
+				expect(x).toBe(sink.x - 1);
+				expect(y).toBeGreaterThanOrEqual(sink.y + sink.h * 0.2);
+				expect(y).toBeLessThanOrEqual(sink.y + sink.h * 0.8);
+			}
+			expect(ends[1][1] - ends[0][1]).toBeGreaterThanOrEqual(8);
+			expect(ends[2][1] - ends[1][1]).toBeGreaterThanOrEqual(8);
+		}
+	});
+
+	it('keeps the last third of those arrows apart from each other', () => {
+		for (const size of [FULL, COMPACT]) {
+			const g = geometry(fanIn(), size);
+			const tails = g.flows.map((f) => {
+				const points = samplePath(f.path, 24);
+				return points.slice(Math.floor((points.length * 2) / 3));
+			});
+			for (let i = 0; i < tails.length; i++) {
+				for (let j = i + 1; j < tails.length; j++) {
+					for (const p of tails[i])
+						for (const q of tails[j]) expect(apart(p, q)).toBeGreaterThan(3);
+				}
+			}
+		}
+	});
+
+	it('still ends a single arrow at the middle of its target', () => {
+		for (const size of [FULL, COMPACT]) {
+			const g = geometry(chain(), size);
+			const beta = g.nodes.get('beta')!;
+			const into = g.flows.find((f) => f.to === 'beta')!;
+			expect(lastPoint(into.path)[1]).toBe(beta.y + beta.h / 2);
+		}
+	});
+});
+
 describe('map geometry: lines that skip a column', () => {
 	it('runs a feed that skips a column under the grid, never behind the repo between', () => {
 		for (const size of [FULL, COMPACT]) {

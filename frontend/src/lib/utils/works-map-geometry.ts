@@ -15,7 +15,7 @@ export interface MapSize {
 	run: number;
 }
 
-export const FULL: MapSize = { w: 210, h: 136, colGap: 93, rowGap: 40, reach: 18, r: 10, run: 60 };
+export const FULL: MapSize = { w: 210, h: 136, colGap: 93, rowGap: 40, reach: 18, r: 10, run: 12 };
 export const COMPACT: MapSize = { w: 132, h: 56, colGap: 24, rowGap: 40, reach: 16, r: 8, run: 0 };
 
 const GUTTER = 28;
@@ -106,36 +106,45 @@ export function samplePath(path: MapPath, perSegment = 24): Point[] {
 	return points;
 }
 
-/** The point at `x` on a path that only moves rightwards */
-function pointAtX(path: MapPath, x: number): Point {
-	let from = path.start;
-	for (const { to, c1, c2 } of path.segments) {
-		if (x >= from[0] && x <= to[0]) {
-			if (!(c1 && c2)) {
-				const t = to[0] === from[0] ? 0 : (x - from[0]) / (to[0] - from[0]);
-				return [x, from[1] + (to[1] - from[1]) * t];
-			}
-			let [lo, hi] = [0, 1];
-			for (let i = 0; i < 30; i++) {
-				const mid = (lo + hi) / 2;
-				if (cubicAt(from, c1, c2, to, mid)[0] < x) lo = mid;
-				else hi = mid;
-			}
-			return cubicAt(from, c1, c2, to, (lo + hi) / 2);
-		}
-		from = to;
-	}
-	return from;
+const line = (to: Point): Segment => ({ to });
+
+const apart = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+/** Where on a path, between `lo` and `hi` in x (and at `y` when given), its number goes */
+interface Stretch {
+	lo: number;
+	hi: number;
+	y?: number;
 }
 
-const line = (to: Point): Segment => ({ to });
+/** The point of the stretch nearest its middle, by length along the path, at least `gap` from each mark in `taken` */
+function markAlong(path: MapPath, stretch: Stretch, taken: Point[], gap: number): Point {
+	const points = samplePath(path, 96);
+	const length = [0];
+	for (let i = 1; i < points.length; i++)
+		length.push(length[i - 1] + apart(points[i - 1], points[i]));
+	const fits = points
+		.map((_, i) => i)
+		.filter((i) => {
+			const [x, y] = points[i];
+			return (
+				x >= stretch.lo && x <= stretch.hi && (stretch.y === undefined || y === stretch.y)
+			);
+		});
+	if (!fits.length) return points[Math.floor(points.length / 2)];
+	const middle = (length[fits[0]] + length[fits[fits.length - 1]]) / 2;
+	fits.sort((i, j) => Math.abs(length[i] - middle) - Math.abs(length[j] - middle));
+	const free = fits.find((i) => taken.every((m) => apart(m, points[i]) >= gap));
+	return points[free ?? fits[0]];
+}
 
 /** Where every node, arrow and hand-off of the map goes, in px */
 export function mapGeometry(work: Work, layout: MapLayout, size: MapSize): MapGeometry {
-	const { w, h, colGap, rowGap, reach, run } = size;
+	const { w, h, colGap, rowGap, reach, run, r } = size;
 	const left = (col: number) => GUTTER + col * (w + colGap);
 	const top = (row: number) => PAD + row * (h + rowGap);
 	const colOf = new Map(layout.nodes.map((n) => [n.repo, n.col]));
+	const rowOf = new Map(layout.nodes.map((n) => [n.repo, n.row]));
 	const nodes = new Map<string, Box>(
 		layout.nodes.map((n) => [n.repo, { x: left(n.col), y: top(n.row), w, h }])
 	);
@@ -147,12 +156,12 @@ export function mapGeometry(work: Work, layout: MapLayout, size: MapSize): MapGe
 		return { low: gridBottom + LANE_DEPTH + k * LANE_STEP, shift: (k % 4) * 5 };
 	};
 
-	/** Right edge to left edge, `dy` below the middles; under the grid when a column lies between */
-	function across(from: string, to: string, dy: number, inset: number) {
+	/** Right edge to left edge, `dy` below the middles or ending at `endY`; under the grid when a column lies between */
+	function across(from: string, to: string, dy: number, inset: number, endY?: number) {
 		const a = nodes.get(from)!;
 		const b = nodes.get(to)!;
 		const start: Point = [a.x + w, a.y + h / 2 + dy];
-		const end: Point = [b.x - inset, b.y + h / 2 + dy];
+		const end: Point = [b.x - inset, endY ?? b.y + h / 2 + dy];
 		if (colOf.get(to)! - colOf.get(from)! > 1) {
 			const { low, shift } = lane();
 			const down = start[0] + run + 6 + shift;
@@ -164,20 +173,38 @@ export function mapGeometry(work: Work, layout: MapLayout, size: MapSize): MapGe
 				line([up, end[1]]),
 				line(end)
 			];
-			return { path: { start, segments }, under: [(down + up) / 2, low] as Point };
+			const stretch: Stretch = { lo: down + r, hi: up - r, y: low };
+			return { path: { start, segments }, stretch };
 		}
 		const bend = start[0] + run;
 		const mid = (bend + end[0]) / 2;
 		const segments: Segment[] = run ? [line([bend, start[1]])] : [];
 		segments.push({ c1: [mid, start[1]], c2: [mid, end[1]], to: end });
-		return { path: { start, segments }, under: null };
+		const stretch: Stretch = { lo: start[0] + r, hi: b.x - r };
+		return { path: { start, segments }, stretch };
 	}
 
 	const pairs = new Map<string, { from: string; to: string }>();
 	for (const { from, to } of layout.flows) pairs.set(JSON.stringify([from, to]), { from, to });
 
+	// Arrows into one repo end apart, over the middle 60% of its edge, in the order of their sources' rows
+	const endY = new Map<string, number>();
+	const into = new Map<string, { from: string; to: string }[]>();
+	for (const pair of pairs.values()) into.set(pair.to, [...(into.get(pair.to) ?? []), pair]);
+	for (const [to, list] of into) {
+		const b = nodes.get(to)!;
+		list.sort(
+			(p, q) =>
+				rowOf.get(p.from)! - rowOf.get(q.from)! || colOf.get(p.from)! - colOf.get(q.from)!
+		);
+		list.forEach((pair, i) => {
+			const at = list.length === 1 ? h / 2 : h * (0.2 + (0.6 * (i + 0.5)) / list.length);
+			endY.set(JSON.stringify([pair.from, to]), b.y + at);
+		});
+	}
+
 	const flows: DrawnFlow[] = [...pairs.values()].map(({ from, to }) => {
-		const { path } = across(from, to, 0, 1);
+		const { path } = across(from, to, 0, 1, endY.get(JSON.stringify([from, to])));
 		const end = path.segments[path.segments.length - 1].to;
 		return {
 			from,
@@ -205,23 +232,34 @@ export function mapGeometry(work: Work, layout: MapLayout, size: MapSize): MapGe
 
 	const steps = new Map(work.steps.map((s) => [s.id, s]));
 	const repeats = new Map<string, number>();
-	const routes: DrawnRoute[] = layout.routes.map((r) => {
-		const step = steps.get(r.id);
+	const gap = 2 * r + 4;
+	// A repeated forward hand-off between one pair runs beside the first, one number and a gap away
+	const lanesBeside = [
+		DROP,
+		-DROP,
+		DROP + gap,
+		-DROP - gap,
+		DROP + 2 * gap,
+		-DROP - 2 * gap
+	].filter((dy) => Math.abs(dy) <= h / 2 - 2);
+	const marks: Point[] = [];
+	const routes: DrawnRoute[] = layout.routes.map((route) => {
+		const step = steps.get(route.id);
 		const open = !step || stepStatus(step).tone === 'open';
-		const pair = JSON.stringify([r.shape, r.from, r.to]);
+		const pair = JSON.stringify([route.shape, route.from, route.to]);
 		const k = repeats.get(pair) ?? 0;
 		repeats.set(pair, k + 1);
 		const along = Math.min(0.5 + k * 0.18, 0.86);
 		let path: MapPath;
 		let mark: Point;
-		if (r.shape === 'forward') {
-			const drawn = across(r.from, r.to, DROP, 0);
+		if (route.shape === 'forward') {
+			const dy = lanesBeside[k % lanesBeside.length];
+			const drawn = across(route.from, route.to, dy, 0);
 			path = drawn.path;
-			const end = path.segments[path.segments.length - 1].to;
-			mark = drawn.under ?? pointAtX(path, path.start[0] + (end[0] - path.start[0]) * along);
-		} else if (r.shape === 'side') {
-			const { x, y } = nodes.get(r.from)!;
-			const target = nodes.get(r.to)!;
+			mark = markAlong(path, drawn.stretch, marks, gap);
+		} else if (route.shape === 'side') {
+			const { x, y } = nodes.get(route.from)!;
+			const target = nodes.get(route.to)!;
 			const [y1, y2] = [y + h / 2 + DROP, target.y + h / 2 + DROP];
 			const out = x - (reach * 4) / 3;
 			const start: Point = [x, y1];
@@ -234,14 +272,15 @@ export function mapGeometry(work: Work, layout: MapLayout, size: MapSize): MapGe
 			mark = cubicAt(start, segment.c1, segment.c2, segment.to, along);
 		} else {
 			const { low } = lane();
-			const out = leg(r.from);
-			const back = leg(r.to).reverse();
+			const out = leg(route.from);
+			const back = leg(route.to).reverse();
 			const [sx, tx] = [out[out.length - 1][0], back[0][0]];
 			const points: Point[] = [...out, [sx, low], [tx, low], ...back];
 			path = { start: points[0], segments: points.slice(1).map(line) };
 			mark = [(sx + tx) / 2, low];
 		}
-		return { n: r.n, open, path, d: pathD(path), mark };
+		marks.push(mark);
+		return { n: route.n, open, path, d: pathD(path), mark };
 	});
 
 	const bottom = lanes ? gridBottom + LANE_DEPTH + (lanes - 1) * LANE_STEP + size.r : gridBottom;
