@@ -41,10 +41,11 @@
 	}
 
 	$effect(() => {
-		if (ctx.status !== 'ready' || work || ctx.hasClosed) return;
+		// closedPending is read here so a load that settles runs this again for the key now open
+		if (ctx.status !== 'ready' || work || ctx.hasClosed || closedPending) return;
 		const wanted = key;
 		untrack(() => {
-			if (!closedPending && failedFor !== wanted) void loadClosed(wanted);
+			if (failedFor !== wanted) void loadClosed(wanted);
 		});
 	});
 
@@ -56,8 +57,11 @@
 		return failedFor === key ? 'down' : 'loading';
 	});
 
+	// A boolean, so a poll that brings a new copy of the Work does not mark it again
+	const found = $derived(!!work);
+
 	$effect(() => {
-		markSeen(key, new Date().toISOString());
+		if (found) markSeen(key, new Date().toISOString());
 	});
 
 	type Params = Record<string, string | undefined>;
@@ -235,7 +239,7 @@
 					data-works-panel
 					bind:this={panel}
 					aria-label="{[repo, params.ticket].filter(Boolean).join(' · ')} in {work.key}"
-					class="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-4 min-[1000px]:sticky min-[1000px]:top-[72px] min-[1000px]:max-h-[calc(100vh-88px)] min-[1000px]:overflow-y-auto min-[1000px]:pb-[calc(44px+var(--spacing-5)+var(--spacing-3))]"
+					class="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-4 min-[1000px]:sticky min-[1000px]:top-[72px] min-[1000px]:max-h-[calc(100vh_-_72px_-_44px_-_var(--spacing-5)_-_var(--spacing-3))] min-[1000px]:overflow-y-auto"
 				>
 					<a
 						href={workHref(work)}

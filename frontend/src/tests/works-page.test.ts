@@ -79,7 +79,6 @@ describe('works page: states', () => {
 		});
 		expect(getByText('All work')).toBeTruthy();
 		expect(getByText('1 Work open · 2 things wait on you')).toBeTruthy();
-		expect(getByText('Read 3 min ago')).toBeTruthy();
 		const needs = container.querySelector('[aria-label="Needs you"]')!;
 		const row = container.querySelector('[data-work]')!;
 		expect(needs.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -121,13 +120,13 @@ describe('works page: states', () => {
 		expect(queryByText(/did not say which steps are next/)).toBeNull();
 	});
 
-	it('asks local-agent again on Refresh', async () => {
-		const refresh = vi.fn().mockResolvedValue(undefined);
-		const { getByRole } = render(Harness, {
-			props: { res: answer(), status: 'ready', now: NOW, refresh }
+	it('leaves how old the page is, and Refresh, to the bar every layer shares', () => {
+		const { queryByRole, queryByText, getByRole } = render(Harness, {
+			props: { res: answer(), status: 'ready', now: NOW }
 		});
-		await fireEvent.click(getByRole('button', { name: 'Refresh' }));
-		expect(refresh).toHaveBeenCalledTimes(1);
+		expect(queryByRole('button', { name: 'Refresh' })).toBeNull();
+		expect(queryByText(/^Read /)).toBeNull();
+		expect(getByRole('link', { name: 'Show closed' })).toBeTruthy();
 	});
 });
 

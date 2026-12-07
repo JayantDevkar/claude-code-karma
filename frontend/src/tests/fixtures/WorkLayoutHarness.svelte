@@ -31,9 +31,8 @@
 		get now() {
 			return props.now;
 		},
-		get refreshing() {
-			return false;
-		},
+		refreshing: false,
+		stale: false,
 		refresh: async () => {},
 		loadClosed: async () => {
 			if (await props.loadClosed?.()) arrived = true;

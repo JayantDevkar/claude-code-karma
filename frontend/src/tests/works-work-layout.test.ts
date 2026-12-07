@@ -3,7 +3,7 @@ import { render, cleanup, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import type { Writable } from 'svelte/store';
 import type { Work, WorksResponse } from '$lib/api-types';
-import { installMemoryStorage } from './fixtures/memory-storage';
+import { installMemoryStorage, MemoryStorage } from './fixtures/memory-storage';
 import { unrecorded, WORK } from './fixtures/works-command-center';
 import Harness from './fixtures/WorkLayoutHarness.svelte';
 
@@ -73,6 +73,84 @@ describe('one Work: the gate', () => {
 		});
 		expect(await findByText('Could not load Works')).toBeTruthy();
 		expect(loadClosed).toHaveBeenCalledTimes(1);
+	});
+
+	it('asks for the second missing key once the load for the first one fails, and does not stay a skeleton', async () => {
+		at({ key: 'ENG-300' });
+		const releases: ((arrived: boolean) => void)[] = [];
+		const loadClosed = vi.fn(() => new Promise<boolean>((resolve) => releases.push(resolve)));
+		const { container, findByText } = render(Harness, {
+			props: { res: answer(), status: 'ready', now: NOW, loadClosed }
+		});
+		await tick();
+		expect(loadClosed).toHaveBeenCalledTimes(1);
+		at({ key: 'ENG-301' });
+		await tick();
+		expect(loadClosed).toHaveBeenCalledTimes(1);
+		releases[0](false);
+		await waitFor(() => expect(loadClosed).toHaveBeenCalledTimes(2));
+		expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+		releases[1](false);
+		expect(await findByText('Could not load Works')).toBeTruthy();
+	});
+});
+
+describe('one Work: the seen mark', () => {
+	const seen = () => JSON.parse(localStorage.getItem('karma:works:seen') ?? '{}');
+
+	it('writes nothing while Works load', async () => {
+		render(Harness, { props: { res: null, status: 'loading', now: NOW } });
+		await tick();
+		expect(seen()).toEqual({});
+	});
+
+	it('writes nothing when the API did not answer', async () => {
+		const { findByText } = render(Harness, { props: { res: null, status: 'down', now: NOW } });
+		expect(await findByText('Could not load Works')).toBeTruthy();
+		expect(seen()).toEqual({});
+	});
+
+	it('writes nothing for a key no Work has', async () => {
+		at({ key: 'ENG-999' });
+		const { findByText } = render(Harness, {
+			props: {
+				res: answer(),
+				status: 'ready',
+				now: NOW,
+				loadClosed: vi.fn().mockResolvedValue(true)
+			}
+		});
+		expect(await findByText('No Work with the key ENG-999')).toBeTruthy();
+		expect(seen()).toEqual({});
+	});
+
+	it('writes once for a Work that is found, however often it is polled', async () => {
+		const write = vi.spyOn(MemoryStorage.prototype, 'setItem');
+		const { rerender } = render(Harness, {
+			props: { res: answer(), status: 'ready', now: NOW }
+		});
+		await tick();
+		await rerender({ res: answer([{ ...WORK }]), status: 'ready', now: NOW + 30_000 });
+		await tick();
+		await rerender({ res: answer([{ ...WORK }]), status: 'ready', now: NOW + 60_000 });
+		await tick();
+		expect(write.mock.calls.filter(([name]) => name === 'karma:works:seen')).toHaveLength(1);
+		expect(Object.keys(seen())).toEqual(['ENG-100']);
+		write.mockRestore();
+	});
+});
+
+describe('one Work: the panel', () => {
+	it('ends its height above the live dock instead of padding its end', () => {
+		at({ key: 'ENG-100', repo: 'infra' });
+		const { container } = render(Harness, {
+			props: { res: answer(), status: 'ready', now: NOW }
+		});
+		const panel = container.querySelector('aside[data-works-panel]')!;
+		expect(panel.className).toContain(
+			'min-[1000px]:max-h-[calc(100vh_-_72px_-_44px_-_var(--spacing-5)_-_var(--spacing-3))]'
+		);
+		expect(panel.className).not.toMatch(/\bpb-|:pb-/);
 	});
 });
 

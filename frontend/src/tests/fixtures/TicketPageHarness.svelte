@@ -26,6 +26,7 @@
 			return props.now;
 		},
 		refreshing: false,
+		stale: false,
 		refresh: async () => {},
 		loadClosed: async () => {},
 		find: (key) => props.res?.works.find((w) => w.key === key) ?? null

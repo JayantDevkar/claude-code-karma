@@ -77,99 +77,225 @@ afterEach(() => {
 });
 
 describe('works layout: Esc', () => {
-	const open = () => render(Harness, { props: { data: { works: Promise.resolve(answer()) } } });
+	const open = (escTaker = false) =>
+		render(Harness, { props: { data: { works: Promise.resolve(answer()) }, escTaker } });
+	/** Esc, then the rest of the event's listeners, then the layout's decision */
+	async function escAndWait(init: KeyboardEventInit = {}) {
+		const event = esc(init);
+		await vi.advanceTimersByTimeAsync(0);
+		return event;
+	}
 
-	it('goes up from a Work to all work, with the plain call', () => {
+	it('goes up from a Work to all work, with the plain call', async () => {
 		at('/works/ENG-100', { key: 'ENG-100' });
 		open();
-		esc();
+		await escAndWait();
 		expect(goto).toHaveBeenCalledTimes(1);
 		expect(goto).toHaveBeenCalledWith('/works');
 	});
 
-	it('closes a repo panel without moving the window, like the Back link', () => {
+	it('closes a repo panel without moving the window, like the Back link', async () => {
 		at('/works/ENG-100/infra', { key: 'ENG-100', repo: 'infra' });
 		open();
-		esc();
+		await escAndWait();
 		expect(goto).toHaveBeenCalledTimes(1);
 		expect(goto).toHaveBeenCalledWith('/works/ENG-100', { noScroll: true });
 	});
 
-	it('closes a ticket panel without moving the window', () => {
+	it('closes a ticket panel without moving the window', async () => {
 		at('/works/ENG-100/infra/ENG-104', { key: 'ENG-100', repo: 'infra', ticket: 'ENG-104' });
 		open();
-		esc();
+		await escAndWait();
 		expect(goto).toHaveBeenCalledTimes(1);
 		expect(goto).toHaveBeenCalledWith('/works/ENG-100/infra', { noScroll: true });
 	});
 
-	it('ignores a trailing slash when it decides', () => {
+	it('ignores a trailing slash when it decides', async () => {
 		at('/works/ENG-100/infra/', { key: 'ENG-100', repo: 'infra' });
 		open();
-		esc();
+		await escAndWait();
 		expect(goto).toHaveBeenCalledWith('/works/ENG-100', { noScroll: true });
 	});
 
-	it('does nothing on the top layer', () => {
+	it('does nothing on the top layer', async () => {
 		open();
-		esc();
+		await escAndWait();
 		expect(goto).not.toHaveBeenCalled();
 	});
 
-	it('ignores other keys and keys already handled', () => {
+	it('ignores other keys and keys already handled', async () => {
 		at('/works/ENG-100', { key: 'ENG-100' });
 		open();
-		esc({ key: 'Enter' });
+		await escAndWait({ key: 'Enter' });
 		const handled = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
 		handled.preventDefault();
 		window.dispatchEvent(handled);
+		await vi.advanceTimersByTimeAsync(0);
 		expect(goto).not.toHaveBeenCalled();
 	});
 
-	it('leaves Esc to a field being typed in', () => {
+	it('leaves Esc to a field being typed in', async () => {
 		at('/works/ENG-100', { key: 'ENG-100' });
 		const { container } = open();
 		const input = document.createElement('input');
 		container.append(input);
 		input.focus();
-		esc();
+		await escAndWait();
 		expect(goto).not.toHaveBeenCalled();
 	});
 
-	it('leaves Esc to the command palette', () => {
+	it('leaves Esc to the command palette, even when the palette closes on the same key', async () => {
 		at('/works/ENG-100', { key: 'ENG-100' });
 		open();
 		commandPalette.open();
 		esc();
+		commandPalette.close();
+		await vi.advanceTimersByTimeAsync(0);
 		expect(goto).not.toHaveBeenCalled();
 	});
 
-	it.each(['dialog', 'alertdialog'])('leaves Esc to an open %s', (role) => {
+	it.each(['dialog', 'alertdialog'])('leaves Esc to an open %s', async (role) => {
 		at('/works/ENG-100', { key: 'ENG-100' });
 		open();
 		const box = document.createElement('div');
 		box.setAttribute('role', role);
 		document.body.append(box);
 		esc();
+		box.remove();
+		await vi.advanceTimersByTimeAsync(0);
 		expect(goto).not.toHaveBeenCalled();
 	});
 
-	it('stops listening once the layout is gone', () => {
+	it('stops listening once the layout is gone', async () => {
 		at('/works/ENG-100', { key: 'ENG-100' });
 		const { unmount } = open();
 		unmount();
-		esc();
+		await escAndWait();
 		expect(goto).not.toHaveBeenCalled();
 	});
 
-	it('runs after a handler that was added earlier and marks Esc handled', () => {
+	it('does not go up when the layout is gone before it decides', async () => {
+		at('/works/ENG-100', { key: 'ENG-100' });
+		const { unmount } = open();
+		esc();
+		unmount();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(goto).not.toHaveBeenCalled();
+	});
+
+	it('runs after a handler that was added earlier and marks Esc handled', async () => {
 		const earlier = (e: KeyboardEvent) => e.preventDefault();
 		window.addEventListener('keydown', earlier);
 		at('/works/ENG-100', { key: 'ENG-100' });
 		open();
-		esc();
+		await escAndWait();
 		window.removeEventListener('keydown', earlier);
 		expect(goto).not.toHaveBeenCalled();
+	});
+
+	it('respects a handler added after the layout that marks Esc handled', async () => {
+		at('/works/ENG-100', { key: 'ENG-100' });
+		open();
+		const later = (e: KeyboardEvent) => e.preventDefault();
+		window.addEventListener('keydown', later);
+		await escAndWait();
+		window.removeEventListener('keydown', later);
+		expect(goto).not.toHaveBeenCalled();
+	});
+
+	it('respects a handler on the document that marks Esc handled', async () => {
+		at('/works/ENG-100', { key: 'ENG-100' });
+		open();
+		const onDocument = (e: KeyboardEvent) => e.preventDefault();
+		document.addEventListener('keydown', onDocument);
+		document.body.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+		);
+		await vi.advanceTimersByTimeAsync(0);
+		document.removeEventListener('keydown', onDocument);
+		expect(goto).not.toHaveBeenCalled();
+	});
+
+	it('respects a sibling rendered after the layout whose window handler marks Esc handled', async () => {
+		at('/works/ENG-100', { key: 'ENG-100' });
+		open(true);
+		await escAndWait();
+		expect(goto).not.toHaveBeenCalled();
+	});
+
+	it('gives focus to the node of the repo whose panel it closed', async () => {
+		at('/works/ENG-100/infra', { key: 'ENG-100', repo: 'infra' });
+		open();
+		const nodes = ['collector', 'infra'].map((repo) => {
+			const a = document.createElement('a');
+			a.href = `/works/ENG-100/${repo}`;
+			a.dataset.repo = repo;
+			document.body.append(a);
+			return a;
+		});
+		await escAndWait();
+		await tick();
+		expect(document.activeElement).toBe(nodes[1]);
+	});
+
+	it('leaves focus to the panel when it goes from a ticket to its repo', async () => {
+		at('/works/ENG-100/infra/ENG-104', { key: 'ENG-100', repo: 'infra', ticket: 'ENG-104' });
+		open();
+		const node = document.createElement('a');
+		node.dataset.repo = 'infra';
+		document.body.append(node);
+		await escAndWait();
+		await tick();
+		expect(document.activeElement).not.toBe(node);
+	});
+});
+
+describe('works layout: how old the page is', () => {
+	const open = () => render(Harness, { props: { data: { works: Promise.resolve(answer()) } } });
+
+	it('says when the answer was read, with a Refresh button, on a layer-2 path', async () => {
+		vi.setSystemTime(new Date('2026-12-07T10:03:00Z'));
+		at('/works/ENG-100', { key: 'ENG-100' });
+		const { getByText, getByRole } = open();
+		await settle();
+		expect(getByText('Read 3 min ago')).toBeTruthy();
+		const button = getByRole('button', { name: 'Refresh' });
+		expect(button.classList).toContain('min-h-11');
+		await fireEvent.click(button);
+		await settle();
+		expect(fetchMock.mock.calls[0][0]).toMatch(/\/works\?refresh=true$/);
+	});
+
+	it('says it could not refresh after a failed poll, keeps what is on screen, and clears on a good one', async () => {
+		vi.setSystemTime(new Date('2026-12-07T10:03:00Z'));
+		at('/works/ENG-100/infra', { key: 'ENG-100', repo: 'infra' });
+		const { container, getByText, queryByText } = open();
+		await settle();
+		const text = (id: string) => container.querySelector(`[data-testid="${id}"]`)?.textContent;
+		expect(queryByText('Could not refresh')).toBeNull();
+		expect(text('stale')).toBe('false');
+
+		fetchMock.mockRejectedValueOnce(new Error('down'));
+		await vi.advanceTimersByTimeAsync(30_000);
+		const note = getByText('Could not refresh');
+		expect(note.className).toContain('--warning');
+		expect(text('stale')).toBe('true');
+		expect([text('status'), text('count')]).toEqual(['ready', '1']);
+		expect(getByText(/^Read \d+ min ago$/)).toBeTruthy();
+
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(queryByText('Could not refresh')).toBeNull();
+		expect(text('stale')).toBe('false');
+	});
+
+	it('says it could not refresh when Refresh gets an error status', async () => {
+		at('/works', {});
+		const { getByRole, getByText } = open();
+		await settle();
+		fetchMock.mockResolvedValueOnce(reply({}, false));
+		await fireEvent.click(getByRole('button', { name: 'Refresh' }));
+		await settle();
+		expect(getByText('Could not refresh')).toBeTruthy();
 	});
 });
 
@@ -264,7 +390,8 @@ describe('works layout: the shared answer', () => {
 		expect(text(container, 'refreshing')).toBe('false');
 	});
 
-	it('asks with refresh=true, and loads closed Works once, which later polls keep', async () => {
+	it('asks with refresh=true, and loads closed Works once, which later polls keep while they are shown', async () => {
+		at('/works?closed=1');
 		const { container, getByText } = render(Harness, {
 			props: { data: { works: Promise.resolve(answer()) } }
 		});
@@ -332,8 +459,9 @@ describe('works layout: the shared answer', () => {
 		expect(text(container, 'count')).toBe('2');
 	});
 
-	it('keeps closed Works from an earlier visit on screen and asks for them again', async () => {
+	it('keeps closed Works from an earlier visit on screen and asks for them again, while they are shown', async () => {
 		env.browser = true;
+		at('/works?closed=1');
 		keepAnswer(answer({ works: [WORK, { ...WORK, key: 'ENG-400', closed: '2026-12-01' }] }));
 		const { container } = render(Harness, {
 			props: { data: { works: Promise.resolve(answer()) } }
@@ -341,5 +469,57 @@ describe('works layout: the shared answer', () => {
 		await settle();
 		expect(fetchMock.mock.calls[0][0]).toMatch(/\/works\?all=true$/);
 		expect(text(container, 'closed')).toBe('true');
+	});
+
+	it('takes the open Works and asks for no closed ones when an earlier visit had them but this page does not show them', async () => {
+		env.browser = true;
+		keepAnswer(answer({ works: [WORK, { ...WORK, key: 'ENG-400', closed: '2026-12-01' }] }));
+		const { container } = render(Harness, {
+			props: { data: { works: Promise.resolve(answer()) } }
+		});
+		await settle();
+		expect(fetchMock).not.toHaveBeenCalled();
+		expect([text(container, 'count'), text(container, 'closed')]).toEqual(['1', 'false']);
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(fetchMock.mock.calls[0][0]).toMatch(/\/works$/);
+	});
+});
+
+describe('works layout: asking for closed Works only while they are wanted', () => {
+	const CLOSED = { ...WORK, key: 'ENG-400', closed: '2026-12-01' };
+	const lastUrl = () => fetchMock.mock.calls[fetchMock.mock.calls.length - 1][0] as string;
+
+	async function visitClosedWork() {
+		at('/works/ENG-400', { key: 'ENG-400' });
+		const view = render(Harness, { props: { data: { works: Promise.resolve(answer()) } } });
+		await settle();
+		fetchMock.mockResolvedValueOnce(reply(answer({ works: [WORK, CLOSED] })));
+		await fireEvent.click(view.getByText('closed'));
+		await settle();
+		expect(lastUrl()).toMatch(/\/works\?all=true$/);
+		return view;
+	}
+
+	it('keeps asking for them while a closed Work is open', async () => {
+		await visitClosedWork();
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(lastUrl()).toMatch(/\/works\?all=true$/);
+	});
+
+	it('stops asking once you go to all work without asking to see them', async () => {
+		const { container } = await visitClosedWork();
+		at('/works');
+		await settle();
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(lastUrl()).toMatch(/\/works$/);
+		expect(container.querySelector('[data-testid="closed"]')?.textContent).toBe('false');
+	});
+
+	it('stops asking once an open Work is opened', async () => {
+		await visitClosedWork();
+		at('/works/ENG-100', { key: 'ENG-100' });
+		await settle();
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(lastUrl()).toMatch(/\/works$/);
 	});
 });

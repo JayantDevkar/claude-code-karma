@@ -11,8 +11,6 @@
 		hasClosed?: boolean;
 		/** Resolves true when the closed Works arrived */
 		loadClosed?: () => Promise<boolean>;
-		refresh?: () => Promise<void>;
-		refreshing?: boolean;
 	}
 
 	let props: Props = $props();
@@ -34,10 +32,9 @@
 		get now() {
 			return props.now;
 		},
-		get refreshing() {
-			return props.refreshing ?? false;
-		},
-		refresh: async () => props.refresh?.(),
+		refreshing: false,
+		stale: false,
+		refresh: async () => {},
 		loadClosed: async () => {
 			if (await props.loadClosed?.()) arrived = true;
 		},

@@ -10,5 +10,6 @@
 <p data-testid="joined">{ctx.joined}</p>
 <p data-testid="found">{ctx.find('ENG-100')?.key ?? 'none'}</p>
 <p data-testid="refreshing">{ctx.refreshing}</p>
+<p data-testid="stale">{ctx.stale}</p>
 <button onclick={() => ctx.refresh()}>refresh</button>
 <button onclick={() => ctx.loadClosed()}>closed</button>

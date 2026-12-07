@@ -16,9 +16,11 @@ export interface WorksCtx {
 	/** Ticks every 15 s, for ages */
 	readonly now: number;
 	readonly refreshing: boolean;
-	/** Asks again with refresh=true, keeping all=true once closed Works were loaded */
+	/** True after a poll or refresh failed, false again after one is answered */
+	readonly stale: boolean;
+	/** Asks again with refresh=true, keeping all=true while closed Works are wanted */
 	refresh(): Promise<void>;
-	/** Asks once with all=true; later polls keep it */
+	/** Asks once with all=true; later polls keep it while closed Works are shown or open */
 	loadClosed(): Promise<void>;
 	find(key: string): Work | null;
 }

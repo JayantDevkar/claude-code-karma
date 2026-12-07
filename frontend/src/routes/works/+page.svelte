@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { LoaderCircle, RefreshCw } from 'lucide-svelte';
+	import { LoaderCircle } from 'lucide-svelte';
 	import { browser } from '$app/environment';
 	import { page } from '$app/stores';
 	import DevLog from '$lib/components/works/DevLog.svelte';
@@ -9,7 +9,7 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import { getWorksCtx } from '$lib/utils/works-context';
 	import { readSeen } from '$lib/utils/works-seen';
-	import { ago, allNeeds, nextUnknown } from '$lib/utils/works-view';
+	import { allNeeds, nextUnknown } from '$lib/utils/works-view';
 
 	const ctx = getWorksCtx();
 
@@ -42,7 +42,6 @@
 	const needs = $derived(allNeeds(open));
 	const unknownFor = $derived(open.filter((w) => nextUnknown(w)).map((w) => w.key));
 	const devLog = $derived(open.flatMap((w) => w.dev_log.map((e) => ({ ...e, work: w.key }))));
-	const readAgo = $derived(ctx.res ? ago(ctx.res.fetched_at, ctx.now) : '');
 </script>
 
 <div class="space-y-6">
@@ -60,23 +59,6 @@
 		<div
 			class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-[var(--text-secondary)]"
 		>
-			{#if readAgo}
-				<span>Read {readAgo}</span>
-			{/if}
-			<button
-				type="button"
-				onclick={() => ctx.refresh()}
-				disabled={ctx.refreshing}
-				class="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-[var(--border)] px-3 hover:text-[var(--text-primary)] disabled:opacity-60"
-				title="Ask local-agent again for branches, PRs and peer states"
-			>
-				<RefreshCw
-					size={13}
-					class={ctx.refreshing ? 'animate-spin' : ''}
-					aria-hidden="true"
-				/>
-				Refresh
-			</button>
 			<a
 				href={showClosed ? '/works' : '/works?closed=1'}
 				aria-busy={closedPending}
