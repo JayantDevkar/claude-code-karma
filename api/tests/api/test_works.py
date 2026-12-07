@@ -1,14 +1,18 @@
 """Tests for the read-only Works view (routers/works.py)."""
 
 import json
+import os
 import sqlite3
 import subprocess
+import time
+from pathlib import Path
 
 import pytest
 
 from config import settings
 from routers import works
 
+FIXTURE = Path(__file__).parent.parent / "fixtures" / "works_command_center.json"
 LEAD = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 PEER = "11111111-2222-3333-4444-555555555555"
 
@@ -48,6 +52,25 @@ def runner(stdout: str = "", returncode: int = 0, stderr: str = "", calls: list 
         return subprocess.CompletedProcess(cmd, returncode, stdout=stdout, stderr=stderr)
 
     return run
+
+
+def fixture_work(**changes) -> dict:
+    """The fixture's one Work, with top-level overrides; `...` deletes the key."""
+    work = json.loads(FIXTURE.read_text())[0]
+    for key, value in changes.items():
+        if value is ...:
+            del work[key]
+        else:
+            work[key] = value
+    return work
+
+
+def built(raw: dict) -> works.Work:
+    return works.build_works([raw])[0]
+
+
+def step(work: works.Work, step_id: str):
+    return next(s for s in work.steps if s.id == step_id)
 
 
 def test_reads_the_records_when_local_agent_cannot_print_json():
@@ -198,3 +221,157 @@ def test_endpoint_takes_all_as_the_query_name(monkeypatch):
     client = TestClient(app)
     assert client.get("/works?all=true").status_code == 200
     assert seen and seen[0][-1] == "--all"
+
+
+def test_recorded_fields_pass_through():
+    w = built(fixture_work())
+    assert w.brief.before.startswith("An export of a large account")
+    assert [p.repo for p in w.parts] == ["collector", "scheduler", "infra", "exporter"]
+    assert w.parts[0].feeds[0].label == "row files"
+    assert [t.id for t in w.tasks] == ["t1", "t2"]
+    assert w.tasks[0].tests == "pytest -q -> 58 passed"
+    assert len(w.decisions) == 5
+    assert w.decisions[4].replaces == "d1"
+    assert (len(w.steps), len(w.dev_log), w.problems) == (10, 2, [])
+    assert [r.name for r in w.peers[1].routine] == ["look", "change"]
+
+
+def test_input_names_are_mapped():
+    raw = fixture_work()
+    w = built(raw)
+    assert w.tasks[0].answered_at == "2026-12-01T09:40:00Z"
+    assert step(w, "s4").command == "local-agent work approve ENG-100 s4"
+    assert (w.decisions[0].question, w.decisions[0].derived) == (
+        "One bucket per environment, or one per account?",
+        True,
+    )
+    raw["peers"][1]["steps"] = raw["peers"][1].pop("routine")
+    assert [r.name for r in built(raw).peers[1].routine] == ["look", "change"]
+
+
+def test_raw_task_text_stays_out_of_the_list():
+    w = built(fixture_work())
+    assert w.tasks[0].has_text is True
+    assert "request" not in w.model_dump()["tasks"][0]
+
+
+def test_task_text_is_served_on_its_own():
+    out = json.dumps([fixture_work()])
+    assert works.task_text("ENG-100", "t1", run=runner(out)).request.startswith("[TASK]")
+    assert works.task_text("ENG-100", "t9", run=runner(out)) is None
+
+
+def test_task_text_route(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from main import app
+
+    monkeypatch.setattr(works, "_run", runner(json.dumps([fixture_work()])))
+    client = TestClient(app)
+    listed = client.get("/works").json()["works"][0]["tasks"][0]
+    assert "request" not in listed and "reply" not in listed
+    assert client.get("/works/ENG-100/tasks/t1").json()["reply"].startswith("DONE:")
+    assert client.get("/works/ENG-100/tasks/t9").status_code == 404
+
+
+def test_owner_is_split():
+    raw = fixture_work()
+    raw["steps"][0]["owner"] = "team:infra"
+    raw["steps"][1]["owner"] = "person:"
+    w = built(raw)
+    assert (step(w, "s10").owner_kind, step(w, "s10").owner_name) == ("person", "Sam")
+    assert (step(w, "s4").owner_kind, step(w, "s4").owner_name) == ("user", "")
+    assert (step(w, "s1").owner_kind, step(w, "s1").raw_owner) == ("other", "team:infra")
+    assert (step(w, "s2").owner_kind, step(w, "s2").owner_name) == ("person", "someone")
+
+
+def test_ready_comes_from_next():
+    w = built(fixture_work())
+    assert {s.id for s in w.steps if s.ready} == {"s4", "s6", "s7"}
+    assert w.next_known is True
+
+
+def test_no_next_is_said():
+    w = built(fixture_work(next=...))
+    assert not any(s.ready for s in w.steps)
+    assert w.next_known is False
+    assert any("did not say which steps are next" in p for p in w.problems)
+
+
+def test_unknown_words_become_other():
+    raw = fixture_work()
+    raw["steps"][3].update(kind="ritual", state="pondering")
+    raw["decisions"][0]["kind"] = "hunch"
+    w = built(raw)
+    s4 = step(w, "s4")
+    assert (s4.kind, s4.raw_kind, s4.state, s4.raw_state) == (
+        "other",
+        "ritual",
+        "other",
+        "pondering",
+    )
+    assert (w.decisions[0].kind, w.decisions[0].raw_kind) == ("other", "hunch")
+
+
+def test_bad_entries_are_skipped():
+    raw = fixture_work()
+    raw["steps"] += [
+        "not a step",
+        {"kind": "action", "text": "no id"},
+        {"id": "s1", "text": "a second s1"},
+    ]
+    raw["decisions"].append({"id": "d9", "files": "reader.py", "text": "files is not a list"})
+    w = built(raw)
+    assert (len(w.steps), len(w.decisions)) == (10, 5)
+    assert step(w, "s1").text == "Push the bucket change to dev"
+    assert any("2 steps in the record could not be read" in p for p in w.problems)
+    assert any("1 step in the record repeats an id" in p for p in w.problems)
+    assert any("1 decision in the record could not be read" in p for p in w.problems)
+
+
+def test_nulls_and_wrong_shapes_do_not_fail():
+    raw = fixture_work(brief="", parts={"a": 1}, dev_log=None)
+    raw["steps"][0]["evidence"] = None
+    raw["peers"][1]["routine"] = [{"name": "look", "count": None}]
+    w = built(raw)
+    assert (w.brief, w.parts, w.dev_log) == (None, [], [])
+    assert step(w, "s1").evidence == ""
+    assert w.peers[1].routine[0].count == 0
+    assert any("parts" in p for p in w.problems)
+
+
+def test_one_bad_work_does_not_hide_the_others():
+    both = works.build_works(
+        [{"key": "ENG-200", "title": "Broken", "tickets": "oops"}, fixture_work()]
+    )
+    assert sorted(w.key for w in both) == ["ENG-100", "ENG-200"]
+    broken = next(w for w in both if w.key == "ENG-200")
+    assert broken.title == "Broken"
+    assert any("could not be read" in p for p in broken.problems)
+
+
+def test_url_must_be_http():
+    assert built(fixture_work(url="javascript:alert(1)")).url == ""
+
+
+def test_record_without_new_fields():
+    w = built(RECORD)
+    assert w.brief is None
+    assert (w.parts, w.tasks, w.decisions, w.steps, w.dev_log, w.problems) == (
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+    )
+
+
+def test_a_newer_record_refreshes_the_cache():
+    calls: list = []
+    write_record(RECORD)
+    works.load_works(include_closed=False, run=runner("[]", calls=calls))
+    write_record({**RECORD, "title": "Billing export, renamed"})
+    os.utime(works.works_dir() / "ENG-101.json", (time.time() + 5, time.time() + 5))
+    works.load_works(include_closed=False, run=runner("[]", calls=calls))
+    assert len(calls) == 2
