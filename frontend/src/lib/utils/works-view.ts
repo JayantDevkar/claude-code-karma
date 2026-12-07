@@ -141,6 +141,33 @@ export function hasActionSteps(work: Work): boolean {
 	return work.steps.some((s) => s.kind !== 'check');
 }
 
+/** An open Work with steps to do, where local-agent did not say which are next */
+export function nextUnknown(work: Work): boolean {
+	return !work.closed && hasActionSteps(work) && !work.next_known;
+}
+
+/** When a task was asked, for ordering; a missing or unreadable time is lowest */
+function askedTime(task: WorkTask): number {
+	const time = timeOf(task.asked_at);
+	return Number.isNaN(time) ? -Infinity : time;
+}
+
+/** Newest asked first; among tasks asked at the same time, the one recorded last comes first */
+export function latestFirst(tasks: WorkTask[]): WorkTask[] {
+	return tasks
+		.map((task, i) => ({ task, i }))
+		.sort((a, b) => {
+			const [x, y] = [askedTime(a.task), askedTime(b.task)];
+			return x === y ? b.i - a.i : y < x ? -1 : 1;
+		})
+		.map(({ task }) => task);
+}
+
+/** The task of a repo that was asked last; null when the repo has none */
+export function latestTask(work: Work, repo: string): WorkTask | null {
+	return latestFirst(work.tasks.filter((t) => t.repo === repo))[0] ?? null;
+}
+
 /** Steps for you, agents waiting on you, then (until action steps are recorded) hand-backs and open choices */
 export function needItems(work: Work, scope?: Scope): NeedItem[] {
 	if (work.closed) return [];
@@ -165,14 +192,10 @@ export function needItems(work: Work, scope?: Scope): NeedItem[] {
 		});
 	}
 	if (hasActionSteps(work)) return items;
-	const asked = (t: WorkTask) => {
-		const time = timeOf(t.asked_at);
-		return Number.isNaN(time) ? -Infinity : time;
-	};
 	const latest = new Map<string, WorkTask>();
 	for (const task of work.tasks) {
 		const prior = latest.get(task.repo);
-		if (!prior || asked(task) >= asked(prior)) latest.set(task.repo, task);
+		if (!prior || askedTime(task) >= askedTime(prior)) latest.set(task.repo, task);
 	}
 	for (const task of latest.values()) {
 		if (!task.ready_for_you || !inScope(task.repo, task.ticket, scope)) continue;

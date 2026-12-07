@@ -5,10 +5,12 @@ import {
 	exchangeTime,
 	isMissingBranch,
 	isWorktreePath,
+	linearUrl,
 	peerExchange,
 	shortWhere,
 	ticketBranches
 } from '$lib/utils/works';
+import { WORK } from './fixtures/works-command-center';
 
 const branch = (over: Partial<WorkBranch> = {}): WorkBranch => ({
 	name: 'sam/eng-105-export-button',
@@ -142,5 +144,25 @@ describe('peerExchange', () => {
 	it('leaves out a time it cannot read', () => {
 		expect(exchangeTime('')).toBe('');
 		expect(exchangeTime('yesterday')).toBe('');
+	});
+});
+
+describe('linearUrl', () => {
+	it('gives the address of another ticket in the same workspace', () => {
+		expect(linearUrl(WORK, 'ENG-104')).toBe('https://linear.app/x/issue/ENG-104');
+		expect(
+			linearUrl({ ...WORK, url: 'https://linear.app/x/issue/ENG-100/some-title' }, 'ENG-104')
+		).toBe('https://linear.app/x/issue/ENG-104');
+	});
+
+	it('gives nothing when the Work is not a Linear issue', () => {
+		for (const url of [
+			'',
+			'https://example.com/ENG-100',
+			'http://linear.app/x/issue/ENG-100',
+			'https://linear.app/x/project/p'
+		]) {
+			expect(linearUrl({ ...WORK, url }, 'ENG-104')).toBeNull();
+		}
 	});
 });

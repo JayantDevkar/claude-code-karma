@@ -1,28 +1,16 @@
 <script lang="ts">
-	import {
-		ChevronRight,
-		FolderGit2,
-		GitBranch,
-		GitPullRequest,
-		Link2,
-		TriangleAlert
-	} from 'lucide-svelte';
+	import { ChevronRight } from 'lucide-svelte';
 	import type { Work, WorkPeer } from '$lib/api-types';
-	import {
-		branchMark,
-		exchangeTime,
-		isMissingBranch,
-		isWorktreePath,
-		shortWhere,
-		ticketBranches
-	} from '$lib/utils/works';
+	import { exchangeTime } from '$lib/utils/works';
 	import {
 		age,
 		ago,
 		handoffs,
-		hasActionSteps,
 		isSettled,
+		latestFirst,
+		latestTask,
 		needItems,
+		nextUnknown,
 		repoHref,
 		workRepos,
 		type ViewTone
@@ -31,6 +19,8 @@
 	import NeedsYou from './NeedsYou.svelte';
 	import StateChip from './StateChip.svelte';
 	import StepList from './StepList.svelte';
+	import TaskDigest from './TaskDigest.svelte';
+	import TicketBranches from './TicketBranches.svelte';
 
 	interface Props {
 		work: Work;
@@ -45,7 +35,6 @@
 	const known = $derived(workRepos(work).includes(repo));
 	const part = $derived(work.parts.find((p) => p.repo === repo)?.part.trim() ?? '');
 	const needs = $derived(needItems(work, { repo }));
-	const nextUnknown = $derived(!work.closed && hasActionSteps(work) && !work.next_known);
 	const hasSteps = $derived(work.steps.some((s) => s.repo === repo && s.kind !== 'check'));
 	const next = $derived(
 		work.steps
@@ -53,9 +42,18 @@
 			.sort((a, b) => Number(b.ready) - Number(a.ready))
 	);
 	const tickets = $derived(work.tickets.filter((t) => t.repo === repo));
+	const latest = $derived(latestTask(work, repo));
+	const loose = $derived(latestFirst(work.tasks.filter((t) => t.repo === repo && !t.ticket)));
 	const hands = $derived(handoffs(work).filter((s) => s.repo === repo || s.to_repo === repo));
 	const decisions = $derived(work.decisions.filter((d) => d.repo === repo));
 	const peers = $derived(work.peers.filter((p) => p.repo === repo));
+	const missing = $derived(
+		[
+			hasSteps ? '' : 'next steps',
+			hands.length ? '' : 'hand-offs',
+			decisions.length ? '' : 'decisions'
+		].filter(Boolean)
+	);
 
 	function chip(peer: WorkPeer): { tone: ViewTone; label: string } {
 		const label = peer.state === 'busy' ? 'working' : peer.state || 'state unknown';
@@ -111,20 +109,37 @@
 			items={needs}
 			scopeLabel={repo}
 			{now}
-			nextKnown={nextUnknown ? false : undefined}
+			nextKnown={nextUnknown(work) ? false : undefined}
 			expanded
 		/>
 
-		<section aria-labelledby="repo-steps-heading" class="space-y-1">
-			<h2 id="repo-steps-heading" class="text-base font-semibold text-[var(--text-primary)]">
-				Next steps
-			</h2>
-			{#if next.length}
-				<StepList steps={next} {now} closed={!!work.closed} />
-			{:else}
-				{@render empty(hasSteps ? 'No steps waiting' : 'No steps recorded yet')}
-			{/if}
-		</section>
+		{#if latest}
+			<section aria-labelledby="repo-latest-heading" class="space-y-2">
+				<h2
+					id="repo-latest-heading"
+					class="text-base font-semibold text-[var(--text-primary)]"
+				>
+					Latest task
+				</h2>
+				<TaskDigest task={latest} workKey={work.key} {now} />
+			</section>
+		{/if}
+
+		{#if hasSteps}
+			<section aria-labelledby="repo-steps-heading" class="space-y-1">
+				<h2
+					id="repo-steps-heading"
+					class="text-base font-semibold text-[var(--text-primary)]"
+				>
+					Next steps
+				</h2>
+				{#if next.length}
+					<StepList steps={next} {now} closed={!!work.closed} />
+				{:else}
+					{@render empty('No steps waiting')}
+				{/if}
+			</section>
+		{/if}
 
 		<section aria-labelledby="repo-tickets-heading" class="space-y-1">
 			<h2
@@ -135,122 +150,29 @@
 			</h2>
 			{#if tickets.length}
 				<ul class="divide-y divide-[var(--border)]">
-					{#each tickets as ticket, i (i)}
-						{@const branches = ticketBranches(ticket, joined)}
+					{#each tickets as ticket (ticket.key)}
 						<li class="space-y-1 py-1.5">
-							<div
-								class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
+							<a
+								data-ticket
+								data-sveltekit-noscroll
+								href={repoHref(work, repo, ticket.key)}
+								class="inline-flex min-h-11 w-full min-w-0 items-center gap-2 rounded-md hover:underline"
 							>
-								<a
-									data-ticket
-									data-sveltekit-noscroll
-									href={repoHref(work, repo, ticket.key)}
-									class="inline-flex min-h-11 min-w-0 flex-1 basis-48 items-center gap-2 rounded-md hover:underline"
+								<span
+									class="font-mono text-xs font-medium text-[var(--text-secondary)]"
+									>{ticket.key}</span
 								>
-									<span
-										class="font-mono text-xs font-medium text-[var(--text-secondary)]"
-										>{ticket.key}</span
-									>
-									<span
-										class="min-w-0 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]"
-										>{ticket.title}</span
-									>
-									<ChevronRight
-										size={14}
-										class="shrink-0 text-[var(--text-muted)]"
-										aria-hidden="true"
-									/>
-								</a>
-								{#if ticket.status}
-									<StateChip tone="idle" label={ticket.status} />
-								{/if}
-							</div>
-							{#if branches.length}
-								<ul class="space-y-1.5">
-									{#each branches as branch, j (j)}
-										{@const mark = branchMark(branch, ticket.repo)}
-										<li class="min-w-0 text-xs">
-											<div
-												class="flex flex-wrap items-center gap-x-3 gap-y-1"
-											>
-												<span
-													class="inline-flex min-w-0 items-center gap-1 font-mono text-[var(--text-primary)] [overflow-wrap:anywhere]"
-												>
-													<GitBranch
-														size={12}
-														class="shrink-0 text-[var(--text-muted)]"
-														aria-hidden="true"
-													/>
-													{branch.name}
-												</span>
-												{#if mark}
-													<span
-														class="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-1.5 text-[11px] leading-[18px] text-[var(--text-secondary)]"
-														title={branch.linked
-															? `Linked to ${ticket.key} by hand; the branch is in ${branch.repo || ticket.repo}`
-															: `The branch is in ${branch.repo}`}
-													>
-														{#if branch.linked}
-															<Link2
-																size={11}
-																class="shrink-0"
-																aria-hidden="true"
-															/>
-														{/if}
-														{mark}
-													</span>
-												{/if}
-												{#if branch.pr}
-													<span
-														class="inline-flex items-center gap-1 text-[var(--text-secondary)]"
-													>
-														<GitPullRequest
-															size={12}
-															class="shrink-0 text-[var(--text-muted)]"
-															aria-hidden="true"
-														/>
-														{branch.pr}
-													</span>
-												{/if}
-											</div>
-											{#if branch.where && isWorktreePath(branch.where)}
-												<div
-													class="mt-0.5 flex min-w-0 items-center gap-1 text-[var(--text-muted)]"
-													title={branch.where}
-												>
-													<FolderGit2
-														size={12}
-														class="shrink-0"
-														aria-hidden="true"
-													/>
-													<span class="truncate font-mono"
-														>{shortWhere(branch.where)}</span
-													>
-												</div>
-											{:else if branch.where && isMissingBranch(branch.where)}
-												<div
-													class="mt-0.5 flex min-w-0 items-center gap-1 text-[var(--warning)]"
-												>
-													<TriangleAlert
-														size={12}
-														class="shrink-0"
-														aria-hidden="true"
-													/>
-													<span>{branch.where}</span>
-												</div>
-											{:else if branch.where}
-												<div class="mt-0.5 text-[var(--text-muted)]">
-													{branch.where}
-												</div>
-											{/if}
-										</li>
-									{/each}
-								</ul>
-							{:else}
-								<p class="text-xs text-[var(--text-muted)]">
-									{joined ? 'Not started' : 'Branches not read'}
-								</p>
-							{/if}
+								<span
+									class="min-w-0 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]"
+									>{ticket.title}</span
+								>
+								<ChevronRight
+									size={14}
+									class="shrink-0 text-[var(--text-muted)]"
+									aria-hidden="true"
+								/>
+							</a>
+							<TicketBranches {work} {ticket} {joined} />
 						</li>
 					{/each}
 				</ul>
@@ -259,33 +181,45 @@
 			{/if}
 		</section>
 
-		<section aria-labelledby="repo-handoffs-heading" class="space-y-1">
-			<h2
-				id="repo-handoffs-heading"
-				class="text-base font-semibold text-[var(--text-primary)]"
-			>
-				Hand-offs that touch this repo
-			</h2>
-			{#if hands.length}
-				<StepList steps={hands} {now} closed={!!work.closed} />
-			{:else}
-				{@render empty('None recorded yet')}
-			{/if}
-		</section>
+		{#if loose.length}
+			<section aria-labelledby="repo-loose-heading" class="space-y-2">
+				<h2
+					id="repo-loose-heading"
+					class="text-base font-semibold text-[var(--text-primary)]"
+				>
+					Tasks with no ticket
+				</h2>
+				<ul class="space-y-3">
+					{#each loose as task (task.id)}
+						<li><TaskDigest {task} workKey={work.key} {now} /></li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
 
-		<section aria-labelledby="repo-decisions-heading" class="space-y-1">
-			<h2
-				id="repo-decisions-heading"
-				class="text-base font-semibold text-[var(--text-primary)]"
-			>
-				Decisions
-			</h2>
-			{#if decisions.length}
+		{#if hands.length}
+			<section aria-labelledby="repo-handoffs-heading" class="space-y-1">
+				<h2
+					id="repo-handoffs-heading"
+					class="text-base font-semibold text-[var(--text-primary)]"
+				>
+					Hand-offs that touch this repo
+				</h2>
+				<StepList steps={hands} {now} closed={!!work.closed} />
+			</section>
+		{/if}
+
+		{#if decisions.length}
+			<section aria-labelledby="repo-decisions-heading" class="space-y-1">
+				<h2
+					id="repo-decisions-heading"
+					class="text-base font-semibold text-[var(--text-primary)]"
+				>
+					Decisions
+				</h2>
 				<DecisionList {decisions} all={work.decisions} {now} limit={5} />
-			{:else}
-				{@render empty('None recorded yet')}
-			{/if}
-		</section>
+			</section>
+		{/if}
 
 		<section aria-labelledby="repo-agent-heading" class="space-y-2">
 			<h2 id="repo-agent-heading" class="text-base font-semibold text-[var(--text-primary)]">
@@ -353,5 +287,9 @@
 				{@render empty(joined ? 'No agent: the lead works here' : 'Agents not read')}
 			{/each}
 		</section>
+
+		{#if missing.length}
+			<p class="text-xs text-[var(--text-muted)]">Not recorded yet: {missing.join(', ')}</p>
+		{/if}
 	</div>
 {/if}

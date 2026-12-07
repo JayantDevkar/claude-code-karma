@@ -7,8 +7,10 @@ import {
 	checks,
 	handoffs,
 	hasActionSteps,
+	latestTask,
 	layerOf,
 	needItems,
+	nextUnknown,
 	needsYou,
 	needWord,
 	ownerWords,
@@ -292,6 +294,34 @@ describe('works view', () => {
 			steps: 4
 		});
 		expect(changedSince(WORK, '')).toEqual({ tasks: 0, decisions: 0, steps: 0 });
+	});
+
+	it('says the next steps are unknown only for an open Work with steps to do', () => {
+		expect(nextUnknown(WORK)).toBe(false);
+		expect(nextUnknown({ ...WORK, next_known: false })).toBe(true);
+		expect(nextUnknown({ ...WORK, next_known: false, closed: '2026-12-05' })).toBe(false);
+		expect(nextUnknown({ ...unrecorded(), next_known: false })).toBe(false);
+		const checksOnly = {
+			...WORK,
+			next_known: false,
+			steps: WORK.steps.filter((s) => s.kind === 'check')
+		};
+		expect(nextUnknown(checksOnly)).toBe(false);
+	});
+
+	it('finds the latest task of a repo by when it was asked, a missing time lowest', () => {
+		const [t1, t2] = WORK.tasks;
+		const older = { ...t2, id: 'older', asked_at: '2026-12-01T08:00:00Z' };
+		const undated = { ...t2, id: 'undated', asked_at: '' };
+		expect(latestTask(WORK, 'infra')?.id).toBe('t2');
+		expect(latestTask({ ...WORK, tasks: [t2, older, undated] }, 'infra')?.id).toBe('t2');
+		expect(latestTask({ ...WORK, tasks: [undated, older] }, 'infra')?.id).toBe('older');
+		expect(
+			latestTask({ ...WORK, tasks: [undated, { ...undated, id: 'also' }] }, 'infra')?.id
+		).toBe('also');
+		expect(latestTask({ ...WORK, tasks: [t1, t2] }, 'exporter')?.id).toBe('t1');
+		expect(latestTask(WORK, 'collector')).toBeNull();
+		expect(latestTask(unrecorded(), 'exporter')).toBeNull();
 	});
 });
 

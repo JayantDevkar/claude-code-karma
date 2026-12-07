@@ -4,6 +4,7 @@ import type { Writable } from 'svelte/store';
 import type { WorksResponse } from '$lib/api-types';
 import { WORK } from './fixtures/works-command-center';
 import Harness from './fixtures/RepoPageHarness.svelte';
+import TicketHarness from './fixtures/TicketPageHarness.svelte';
 
 vi.mock('$app/stores', async () => {
 	const { writable } = await import('svelte/store');
@@ -55,6 +56,44 @@ describe('works repo page', () => {
 		cleanup();
 		at('ENG-100', 'infra');
 		const loading = render(Harness, { props: { res: null, status: 'loading', now: NOW } });
+		expect(loading.container.textContent?.trim()).toBe('');
+	});
+});
+
+describe('works ticket page', () => {
+	function atTicket(key: string, repo: string, ticket: string) {
+		(page as unknown as Writable<unknown>).set({
+			url: new URL(`http://localhost/works/${key}/${repo}/${ticket}`),
+			params: { key, repo, ticket }
+		});
+	}
+
+	it('draws the ticket the address names, and passes on whether local-agent joined', () => {
+		atTicket('ENG-100', 'infra', 'ENG-104');
+		const { getByText, container } = render(TicketHarness, {
+			props: { res: answer(), status: 'ready', now: NOW }
+		});
+		expect(getByText('Infra: export bucket and job role')).toBeTruthy();
+		expect(container.textContent).toMatch(/PR #230 open/);
+		cleanup();
+		atTicket('ENG-100', 'infra', 'ENG-105');
+		const records = render(TicketHarness, {
+			props: { res: answer('records'), status: 'ready', now: NOW }
+		});
+		expect(records.container.textContent).toMatch(/Branches not read/);
+	});
+
+	it('draws nothing for a Work that is not there, or before the answer arrives', () => {
+		atTicket('ENG-999', 'infra', 'ENG-104');
+		const missing = render(TicketHarness, {
+			props: { res: answer(), status: 'ready', now: NOW }
+		});
+		expect(missing.container.textContent?.trim()).toBe('');
+		cleanup();
+		atTicket('ENG-100', 'infra', 'ENG-104');
+		const loading = render(TicketHarness, {
+			props: { res: null, status: 'loading', now: NOW }
+		});
 		expect(loading.container.textContent?.trim()).toBe('');
 	});
 });

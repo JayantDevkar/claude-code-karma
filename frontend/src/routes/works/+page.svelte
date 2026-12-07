@@ -9,7 +9,7 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import { getWorksCtx } from '$lib/utils/works-context';
 	import { readSeen } from '$lib/utils/works-seen';
-	import { ago, allNeeds, hasActionSteps } from '$lib/utils/works-view';
+	import { ago, allNeeds, nextUnknown } from '$lib/utils/works-view';
 
 	const ctx = getWorksCtx();
 
@@ -40,9 +40,7 @@
 	const open = $derived(works.filter((w) => !w.closed));
 	const shown = $derived(showClosed ? [...open, ...works.filter((w) => w.closed)] : open);
 	const needs = $derived(allNeeds(open));
-	const unknownFor = $derived(
-		open.filter((w) => hasActionSteps(w) && !w.next_known).map((w) => w.key)
-	);
+	const unknownFor = $derived(open.filter((w) => nextUnknown(w)).map((w) => w.key));
 	const devLog = $derived(open.flatMap((w) => w.dev_log.map((e) => ({ ...e, work: w.key }))));
 	const readAgo = $derived(ctx.res ? ago(ctx.res.fetched_at, ctx.now) : '');
 </script>

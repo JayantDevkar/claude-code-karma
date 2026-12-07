@@ -1,4 +1,10 @@
-import type { WorkBranch, WorkPeer, WorkTicket } from '$lib/api-types';
+import type { Work, WorkBranch, WorkPeer, WorkTicket } from '$lib/api-types';
+
+/** A sub-ticket lives under the same Linear workspace as its Work; null when the Work is not a Linear issue */
+export function linearUrl(work: Work, key: string): string | null {
+	const base = work.url.match(/^(https:\/\/linear\.app\/[^/]+\/issue\/)/)?.[1];
+	return base ? `${base}${key}` : null;
+}
 
 /** The branches to show for a ticket; without the joined view, the hand-linked ones are all that is known */
 export function ticketBranches(ticket: WorkTicket, joined: boolean): WorkBranch[] {

@@ -3,7 +3,7 @@
 	import {
 		ago,
 		changedSince,
-		hasActionSteps,
+		nextUnknown,
 		repoTone,
 		workCounts,
 		workHref,
@@ -40,8 +40,7 @@
 				label: counts.needs === 1 ? '1 needs you' : `${counts.needs} need you`
 			};
 		if (repos.some((r) => r.tone === 'working')) return { tone: 'working', label: 'Working' };
-		if (hasActionSteps(work) && !work.next_known)
-			return { tone: 'open', label: 'Next steps unknown' };
+		if (nextUnknown(work)) return { tone: 'open', label: 'Next steps unknown' };
 		return { tone: 'idle', label: 'Idle' };
 	});
 

@@ -5,6 +5,8 @@ import DecisionList from '$lib/components/works/DecisionList.svelte';
 import NeedsYou from '$lib/components/works/NeedsYou.svelte';
 import RepoPanel from '$lib/components/works/RepoPanel.svelte';
 import StepList from '$lib/components/works/StepList.svelte';
+import TaskDigest from '$lib/components/works/TaskDigest.svelte';
+import TicketPanel from '$lib/components/works/TicketPanel.svelte';
 import WorkBrief from '$lib/components/works/WorkBrief.svelte';
 import WorkMap from '$lib/components/works/WorkMap.svelte';
 import WorkRow from '$lib/components/works/WorkRow.svelte';
@@ -847,7 +849,7 @@ describe('RepoPanel', () => {
 		const { container } = panel('collector', w);
 		expect(container.textContent).toMatch(/Which bucket do I read\?/);
 		expect(container.textContent).toMatch(/BLOCKED: need the bucket name/);
-		expect(container.textContent).toMatch(/No steps recorded yet/);
+		expect(container.textContent).toMatch(/Not recorded yet: next steps, hand-offs, decisions/);
 	});
 	it('unknown repo', () =>
 		expect(panel('ghost').getByText('ENG-100 has no repo called ghost')).toBeTruthy());
@@ -880,8 +882,24 @@ describe('RepoPanel, layout and rules', () => {
 		expect([...container.querySelectorAll('h2')].map(flat)).toEqual([
 			'infra in ENG-100',
 			'Needs you',
+			'Latest task',
 			'Next steps',
 			'Tickets',
+			'Hand-offs that touch this repo',
+			'The agent'
+		]);
+	});
+	it('keeps every section in order when a repo has them all', () => {
+		const decisions = [...WORK.decisions, { ...WORK.decisions[3], id: 'x1', repo: 'infra' }];
+		const tasks = [...WORK.tasks, { ...WORK.tasks[1], id: 't3', ticket: '' }];
+		const { container } = panel('infra', { ...WORK, decisions, tasks });
+		expect([...container.querySelectorAll('h2')].map(flat)).toEqual([
+			'infra in ENG-100',
+			'Needs you',
+			'Latest task',
+			'Next steps',
+			'Tickets',
+			'Tasks with no ticket',
 			'Hand-offs that touch this repo',
 			'Decisions',
 			'The agent'
@@ -912,7 +930,7 @@ describe('RepoPanel, layout and rules', () => {
 		const steps = [{ ...WORK.steps[6], id: 's11', repo: 'infra' }];
 		const base = withPeer('infra', { asked: 'Add the bucket', replied: 'DONE: bucket added' });
 		const { container } = panel('infra', { ...base, steps });
-		expect(container.textContent).toMatch(/No steps recorded yet/);
+		expect(container.textContent).toMatch(/Not recorded yet: next steps/);
 		expect(container.textContent).toMatch(/Add the bucket/);
 		expect(container.textContent).toMatch(/DONE: bucket added/);
 	});
@@ -944,11 +962,11 @@ describe('RepoPanel, layout and rules', () => {
 		expect(handoffIds('exporter')).toEqual(['s2']);
 		expect(handoffIds('scheduler')).toEqual(['s3']);
 	});
-	it('says so when no hand-off touches the repo', () => {
+	it('leaves out the hand-offs section, and names it, when no hand-off touches the repo', () => {
 		const steps = WORK.steps.filter((s) => s.kind !== 'handoff');
-		const { container } = panel('infra', { ...WORK, steps });
-		const section = container.querySelector('[aria-labelledby="repo-handoffs-heading"]')!;
-		expect(section.textContent).toMatch(/None recorded yet/);
+		const { container, getByText } = panel('infra', { ...WORK, steps });
+		expect(container.querySelector('[aria-labelledby="repo-handoffs-heading"]')).toBeNull();
+		expect(getByText('Not recorded yet: hand-offs, decisions')).toBeTruthy();
 	});
 	it("shows only the repo's own decisions", () => {
 		const { container } = panel('exporter');
@@ -1036,5 +1054,303 @@ describe('RepoPanel, layout and rules', () => {
 	});
 	it('does not say a routine waits when none does', () => {
 		expect(panel('exporter').container.textContent).not.toMatch(/waiting on/);
+	});
+});
+
+describe('TaskDigest', () => {
+	const [t1, t2] = WORK.tasks;
+	afterEach(() => vi.unstubAllGlobals());
+	const texts = (request = '[TASK] Read row files', reply = 'DONE: ok') =>
+		vi.fn().mockResolvedValue({ ok: true, json: async () => ({ request, reply }) });
+	it('digests a recorded task and keeps the raw text closed', () => {
+		const { container } = render(TaskDigest, {
+			props: { task: t1, workKey: 'ENG-100', now: NOW }
+		});
+		expect([...container.querySelectorAll('dt')].map((d) => d.textContent)).toEqual([
+			'Why',
+			'Asked for',
+			'Outcome',
+			'Evidence',
+			'Not verified',
+			'Dev evidence',
+			'Left for you to decide',
+			'Grounding'
+		]);
+		expect(container.querySelector('a[data-task-session]')?.getAttribute('href')).toBe(
+			'/s/22222222-2222-3333-4444-555555555555'
+		);
+		expect(container.textContent).toMatch(/pytest -q -> 58 passed/);
+		expect(container.textContent).toMatch(/answered in 40 min/);
+		expect(container.querySelector('details')?.hasAttribute('open')).toBe(false);
+	});
+	it('fetches the raw text only when it is opened', async () => {
+		const fetchMock = texts();
+		vi.stubGlobal('fetch', fetchMock);
+		const { container, findByText } = render(TaskDigest, {
+			props: { task: t1, workKey: 'ENG-100', now: NOW }
+		});
+		expect(fetchMock).not.toHaveBeenCalled();
+		await fireEvent.click(container.querySelector('summary')!);
+		expect(await findByText(/\[TASK\] Read row files/)).toBeTruthy();
+		expect(fetchMock.mock.calls[0][0]).toMatch(/\/works\/ENG-100\/tasks\/t1$/);
+	});
+	it('says when the raw text could not be loaded', async () => {
+		vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')));
+		const { container, findByText } = render(TaskDigest, {
+			props: { task: t1, workKey: 'ENG-100', now: NOW }
+		});
+		await fireEvent.click(container.querySelector('summary')!);
+		expect(await findByText('Could not load the text')).toBeTruthy();
+	});
+	it('shows what was handed back, and says when the text was cut', async () => {
+		vi.stubGlobal('fetch', texts('r', 'p'));
+		const task = { ...t1, ready_for_you: 'Apply the change in dev.', cut: true };
+		const { container, findByText } = render(TaskDigest, {
+			props: { task, workKey: 'ENG-100', now: NOW }
+		});
+		expect([...container.querySelectorAll('dt')].map((d) => d.textContent)).toContain(
+			'Handed back to you'
+		);
+		await fireEvent.click(container.querySelector('summary')!);
+		expect(await findByText(/cut at 8,000 characters/)).toBeTruthy();
+	});
+	it('shows only what a task has', () => {
+		const { container, getByText } = render(TaskDigest, {
+			props: { task: t2, workKey: 'ENG-100', now: NOW }
+		});
+		expect(getByText('Add the export bucket')).toBeTruthy();
+		expect(container.textContent).toMatch(/No reply yet/);
+		expect(container.querySelectorAll('dt')).toHaveLength(0);
+	});
+	it('asks once, however often the text is opened and closed', async () => {
+		const fetchMock = texts();
+		vi.stubGlobal('fetch', fetchMock);
+		const { container, findByText } = render(TaskDigest, {
+			props: { task: t1, workKey: 'ENG-100', now: NOW }
+		});
+		const summary = container.querySelector('summary')!;
+		await fireEvent.click(summary);
+		await findByText(/\[TASK\] Read row files/);
+		await fireEvent.click(summary);
+		await fireEvent.click(summary);
+		expect(container.querySelector('details')?.hasAttribute('open')).toBe(true);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+	it('shows the request and reply as plain text, with line breaks kept', async () => {
+		vi.stubGlobal('fetch', texts('Ask <b>now</b>\nthen wait', 'DONE'));
+		const { container, findByText } = render(TaskDigest, {
+			props: { task: t1, workKey: 'ENG-100', now: NOW }
+		});
+		await fireEvent.click(container.querySelector('summary')!);
+		const request = await findByText(/Ask <b>now<\/b>/);
+		expect(container.querySelector('details b')).toBeNull();
+		expect(request.classList).toContain('whitespace-pre-wrap');
+	});
+	it('keeps the line breaks of its long fields and never cuts them', () => {
+		const task = { ...t1, ready_for_you: 'Apply in dev.\nThen tell Sam.' };
+		const { container } = render(TaskDigest, {
+			props: { task, workKey: 'ENG-100', now: NOW }
+		});
+		const dd = (label: string) =>
+			[...container.querySelectorAll('dt')].find((d) => d.textContent === label)!
+				.nextElementSibling!;
+		for (const label of ['Handed back to you', 'Dev evidence', 'Outcome']) {
+			expect(dd(label).classList).toContain('whitespace-pre-line');
+			expect(dd(label).className).not.toMatch(/line-clamp|truncate/);
+		}
+	});
+	it('links the session only when karma has indexed it', () => {
+		const { container } = render(TaskDigest, {
+			props: { task: t2, workKey: 'ENG-100', now: NOW }
+		});
+		expect(container.querySelector('a[data-task-session]')).toBeNull();
+	});
+	it('does not carry one task raw text over to another', async () => {
+		vi.stubGlobal('fetch', texts());
+		const { container, findByText, queryByText, rerender } = render(TaskDigest, {
+			props: { task: t1, workKey: 'ENG-100', now: NOW }
+		});
+		await fireEvent.click(container.querySelector('summary')!);
+		await findByText(/\[TASK\] Read row files/);
+		vi.stubGlobal('fetch', texts('[TASK] Add the bucket', 'DONE: added'));
+		await rerender({ task: t2, workKey: 'ENG-100', now: NOW });
+		expect(await findByText(/\[TASK\] Add the bucket/)).toBeTruthy();
+		expect(queryByText(/Read row files/)).toBeNull();
+	});
+});
+
+describe('TicketPanel', () => {
+	const panel = (ticket: string, work = WORK, repo = 'infra', joined = true) =>
+		render(TicketPanel, { props: { work, repo, ticket, joined, now: NOW } });
+	it('shows the ticket, what it needs from you, its tasks and the way deeper', () => {
+		const { getByText, container } = panel('ENG-104');
+		expect(getByText('Infra: export bucket and job role')).toBeTruthy();
+		expect(getByText('local-agent work approve ENG-100 s4')).toBeTruthy();
+		expect(getByText('Add the export bucket')).toBeTruthy();
+		expect(container.querySelector('a[data-session]')?.getAttribute('href')).toBe(
+			'/s/44444444-2222-3333-4444-555555555555'
+		);
+		expect(container.querySelector('a[data-tracker]')?.getAttribute('href')).toBe(
+			'https://linear.app/x/issue/ENG-104'
+		);
+	});
+	it('says when no task was recorded for the ticket', () =>
+		expect(panel('ENG-105').getByText('No task recorded for this ticket yet')).toBeTruthy());
+	it('unknown ticket', () =>
+		expect(panel('ENG-999').getByText('infra has no ticket ENG-999 in ENG-100')).toBeTruthy());
+	it('leads with the ticket title in the first heading, which can take focus', () => {
+		for (const ticket of ['ENG-104', 'ENG-999']) {
+			const first = panel(ticket).container.querySelector('h1, h2')!;
+			expect(first.tagName).toBe('H2');
+			expect(first.getAttribute('tabindex')).toBe('-1');
+		}
+		const known = panel('ENG-104').container.querySelector('h2')!;
+		expect(known.textContent?.trim()).toBe('Infra: export bucket and job role');
+	});
+	it('opens the tracker in a new tab and keeps the window moving to the top', () => {
+		const tracker = panel('ENG-104').container.querySelector('a[data-tracker]')!;
+		expect(tracker.getAttribute('target')).toBe('_blank');
+		expect(tracker.getAttribute('rel')).toBe('noopener noreferrer');
+		expect(tracker.hasAttribute('data-sveltekit-noscroll')).toBe(false);
+	});
+	it("links to karma's ticket page when karma knows the ticket", () => {
+		const tickets = WORK.tickets.map((t) =>
+			t.key === 'ENG-104'
+				? { ...t, karma_ticket: { provider: 'linear', external_key: 'ENG-104' } }
+				: t
+		);
+		const { container } = panel('ENG-104', { ...WORK, tickets });
+		const link = container.querySelector('a[data-karma-ticket]')!;
+		expect(link.getAttribute('href')).toBe('/tickets/linear/ENG-104');
+		expect(link.hasAttribute('data-sveltekit-noscroll')).toBe(false);
+		expect(container.querySelector('a[data-tracker]')).toBeNull();
+	});
+	it('names the ticket without a link when the Work has no tracker address', () => {
+		const { container, getByText } = panel('ENG-104', { ...WORK, url: '' });
+		expect(container.querySelector('a[data-tracker], a[data-karma-ticket]')).toBeNull();
+		expect(getByText('ENG-104')).toBeTruthy();
+	});
+	it('shows the status, PR and branch of the ticket', () => {
+		const { container } = panel('ENG-104');
+		expect(container.textContent).toMatch(/In Review/);
+		expect(container.textContent).toMatch(/sam\/eng-104-bucket/);
+		expect(container.textContent).toMatch(/PR #230 open/);
+	});
+	it('links the agent session only when karma has indexed it, and keeps scrolling to the top', () => {
+		const session = panel('ENG-102', WORK, 'exporter').container.querySelector(
+			'a[data-session]'
+		)!;
+		expect(session.hasAttribute('data-sveltekit-noscroll')).toBe(false);
+		const none = panel('ENG-101', WORK, 'collector').container;
+		expect(none.querySelector('a[data-session]')).toBeNull();
+		expect(none.textContent).toMatch(/eng-100-collector/);
+	});
+	it('lists the tasks of the ticket, latest first', () => {
+		const tasks = [
+			{ ...WORK.tasks[1], id: 'old', title: 'Older ask', asked_at: '2026-12-01T08:00:00Z' },
+			{ ...WORK.tasks[1], id: 'new', title: 'Newer ask', asked_at: '2026-12-01T12:00:00Z' },
+			{ ...WORK.tasks[1], id: 'none', title: 'Undated ask', asked_at: '' }
+		];
+		const { container } = panel('ENG-104', { ...WORK, tasks });
+		const titles = [...container.querySelectorAll('[data-task] h3')].map((h) => h.textContent);
+		expect(titles).toEqual(['Newer ask', 'Older ask', 'Undated ask']);
+	});
+	it("shows the ticket's own decisions", () => {
+		const { container } = panel('ENG-102', WORK, 'exporter');
+		expect(
+			[...container.querySelectorAll('[data-decision]')].map((li) =>
+				li.getAttribute('data-decision')
+			)
+		).toEqual(['d4']);
+	});
+	it('says the next steps are unknown only when the Work is open and has steps', () => {
+		const said = /local-agent did not say which steps are next/;
+		expect(panel('ENG-104', { ...WORK, next_known: false }).container.textContent).toMatch(
+			said
+		);
+		expect(panel('ENG-104').container.textContent).not.toMatch(said);
+		const closed = { ...WORK, next_known: false, closed: '2026-12-05' };
+		expect(panel('ENG-104', closed).container.textContent).not.toMatch(said);
+	});
+	it('shows the PR text under the way deeper', () => {
+		const { container } = panel('ENG-104');
+		const deeper = container.querySelector('[aria-labelledby="ticket-deeper-heading"]')!;
+		expect(deeper.textContent).toMatch(/PR #230 open/);
+		expect(deeper.textContent).toMatch(/Every tool call and message behind this ticket/);
+	});
+});
+
+describe('RepoPanel, tasks with no ticket', () => {
+	it('gives a task that names no ticket a place', () => {
+		const tasks = [
+			...WORK.tasks,
+			{ ...WORK.tasks[1], id: 't3', ticket: '', title: 'Check the bucket policy' }
+		];
+		const { container } = render(RepoPanel, {
+			props: { work: { ...WORK, tasks }, repo: 'infra', joined: true, now: NOW }
+		});
+		expect(container.textContent).toMatch(/Tasks with no ticket/);
+		expect(container.textContent).toMatch(/Check the bucket policy/);
+	});
+	it('has no such section when every task has a ticket', () => {
+		const { container } = render(RepoPanel, {
+			props: { work: WORK, repo: 'infra', joined: true, now: NOW }
+		});
+		expect(container.textContent).not.toMatch(/Tasks with no ticket/);
+	});
+});
+
+describe('RepoPanel, a repo with only stage 1 data', () => {
+	const bare = () => ({ ...unrecorded(), tasks: WORK.tasks });
+	it('leads with the latest task and names what is not recorded in one line', () => {
+		const { container, getByText } = render(RepoPanel, {
+			props: { work: bare(), repo: 'exporter', joined: true, now: NOW }
+		});
+		expect(getByText('Latest task')).toBeTruthy();
+		expect(container.textContent).toMatch(/pytest -q -> 58 passed/);
+		expect(getByText('Not recorded yet: next steps, hand-offs, decisions')).toBeTruthy();
+		expect(container.textContent).not.toMatch(/None recorded yet/);
+		expect(container.textContent).not.toMatch(/Next steps/);
+	});
+	it('names only what is missing', () => {
+		const { container, getByText } = render(RepoPanel, {
+			props: { work: WORK, repo: 'infra', joined: true, now: NOW }
+		});
+		// the fixture records no decision for infra, so that is the one that is missing
+		expect(getByText('Not recorded yet: decisions')).toBeTruthy();
+		expect(container.textContent).not.toMatch(/Not recorded yet: .*(next steps|hand-offs)/);
+	});
+	it('names nothing when every part is recorded', () => {
+		const decisions = [...WORK.decisions, { ...WORK.decisions[3], id: 'x1', repo: 'infra' }];
+		const { container } = render(RepoPanel, {
+			props: { work: { ...WORK, decisions }, repo: 'infra', joined: true, now: NOW }
+		});
+		expect(container.textContent).not.toMatch(/Not recorded yet/);
+	});
+	it('has no latest task when the repo has none', () => {
+		const { container } = render(RepoPanel, {
+			props: { work: unrecorded(), repo: 'exporter', joined: true, now: NOW }
+		});
+		expect(container.textContent).not.toMatch(/Latest task/);
+	});
+	it('keeps "No steps waiting" when steps were recorded and all are settled', () => {
+		const steps = WORK.steps.filter((s) => s.id === 's1');
+		const { container } = render(RepoPanel, {
+			props: { work: { ...WORK, steps }, repo: 'infra', joined: true, now: NOW }
+		});
+		expect(container.textContent).toMatch(/No steps waiting/);
+		expect(container.textContent).not.toMatch(/Not recorded yet: next steps/);
+	});
+	it('shows the latest task of the repo, not an earlier one', () => {
+		const tasks = [
+			{ ...WORK.tasks[1], id: 'new', title: 'Newest ask', asked_at: '2026-12-01T12:30:00Z' },
+			{ ...WORK.tasks[1], id: 'old', title: 'Oldest ask', asked_at: '2026-12-01T08:00:00Z' }
+		];
+		const { container } = render(RepoPanel, {
+			props: { work: { ...WORK, tasks }, repo: 'infra', joined: true, now: NOW }
+		});
+		const latest = container.querySelector('[aria-labelledby="repo-latest-heading"]')!;
+		expect(latest.textContent).toMatch(/Newest ask/);
+		expect(latest.textContent).not.toMatch(/Oldest ask/);
 	});
 });
