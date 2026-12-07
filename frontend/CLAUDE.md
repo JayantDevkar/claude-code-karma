@@ -136,20 +136,24 @@ Filters and view state persisted via URL search params for shareable links.
 
 ## Routes
 
-| Route                                       | Description                  |
-| ------------------------------------------- | ---------------------------- |
-| `/`                                         | Home page                    |
-| `/projects`                                 | Project listing              |
-| `/projects/[encoded_name]`                  | Project detail with sessions |
-| `/projects/[encoded_name]/agents`           | Project agents               |
-| `/projects/[encoded_name]/agents/[name]`    | Agent detail                 |
-| `/projects/[encoded_name]/skills`           | Project skills               |
-| `/projects/[encoded_name]/skills/[...path]` | Skill detail                 |
-| `/agents`                                   | Global agents view           |
-| `/analytics`                                | Global analytics             |
-| `/settings`                                 | User settings                |
-| `/skills`                                   | Global skills view           |
-| `/skills/[...path]`                         | Skill detail                 |
+| Route                                       | Description                                     |
+| ------------------------------------------- | ----------------------------------------------- |
+| `/`                                         | Home page                                       |
+| `/projects`                                 | Project listing                                 |
+| `/projects/[encoded_name]`                  | Project detail with sessions                    |
+| `/projects/[encoded_name]/agents`           | Project agents                                  |
+| `/projects/[encoded_name]/agents/[name]`    | Agent detail                                    |
+| `/projects/[encoded_name]/skills`           | Project skills                                  |
+| `/projects/[encoded_name]/skills/[...path]` | Skill detail                                    |
+| `/agents`                                   | Global agents view                              |
+| `/analytics`                                | Global analytics                                |
+| `/works`                                    | All Works, and what needs you                   |
+| `/works/[key]`                              | One Work: brief, repo map, hand-offs, decisions |
+| `/works/[key]/[repo]`                       | Repo panel beside the map                       |
+| `/works/[key]/[repo]/[ticket]`              | Ticket panel beside the map                     |
+| `/settings`                                 | User settings                                   |
+| `/skills`                                   | Global skills view                              |
+| `/skills/[...path]`                         | Skill detail                                    |
 
 ## API Integration
 
