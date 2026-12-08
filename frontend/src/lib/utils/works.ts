@@ -14,7 +14,8 @@ export function ticketBranches(ticket: WorkTicket, joined: boolean): WorkBranch[
 		repo: link.repo || ticket.repo,
 		where: '',
 		pr: '',
-		linked: true
+		linked: true,
+		stages: []
 	}));
 }
 

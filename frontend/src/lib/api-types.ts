@@ -2165,6 +2165,97 @@ export interface WorkSessionRef {
 	title: string | null;
 }
 
+/** One stage a branch has reached on its way to main */
+export interface WorkStage {
+	/** branch | pr | dev | main */
+	stage: string;
+	at: string;
+	/** reached | first_seen | latest_commit */
+	at_kind: string;
+	/** No longer on its delivery branch */
+	lost: boolean;
+}
+
+export interface WorkCommit {
+	/** "repo:sha:ticket", unique within a Work */
+	id: string;
+	repo: string;
+	sha: string;
+	at: string;
+	subject: string;
+	ticket: string;
+	branches: string[];
+	/** Set on a copy onto a delivery branch */
+	copied_from: string;
+	/** here | gone | rewritten | other */
+	found: string;
+	raw_found: string;
+	/** output | moment | timing | none | other */
+	way: string;
+	raw_way: string;
+	/** Session id; empty when none */
+	session: string;
+	/** That session's name, when the record gives one */
+	who: string;
+}
+
+export interface WorkSession {
+	id: string;
+	name: string;
+	/** lead | agent | named | took_lead | commit | other */
+	how: string;
+	raw_how: string;
+	/** An agent's repo */
+	repo: string;
+	replaced_at: string;
+	reads_decisions: boolean;
+	leads: boolean;
+	/** Copies left out */
+	commits: number;
+	/** How many of those are credited by timing */
+	timing: number;
+	ref: WorkSessionRef | null;
+}
+
+export interface RepoCredit {
+	repo: string;
+	session: string;
+	who: string;
+	/** Copies left out */
+	commits: number;
+	timing: number;
+	last_at: string;
+}
+
+/** A branch that is no longer a live branch of its ticket */
+export interface WorkKeptBranch {
+	name: string;
+	repo: string;
+	pr: string;
+	/** gone | history | origin (a counting branch that is only on origin) */
+	mark: 'gone' | 'history' | 'origin';
+	gone_at: string;
+	stages: WorkStage[];
+}
+
+export interface DroppedTicket {
+	key: string;
+	repo: string;
+	title: string;
+	reached: string;
+}
+
+/** A hand-back id found on a delivery branch */
+export interface TaskProof {
+	/** The id as the hand-back wrote it */
+	names: string;
+	/** The delivery branch it was found on */
+	branch: string;
+	at: string;
+	who: string;
+	way: string;
+}
+
 export interface WorkBranch {
 	name: string;
 	/** The repo the branch lives in; a linked branch can be in another repo than its ticket */
@@ -2175,6 +2266,7 @@ export interface WorkBranch {
 	pr: string;
 	/** Linked to the ticket by hand rather than found by its name */
 	linked: boolean;
+	stages: WorkStage[];
 }
 
 /** A branch linked to a ticket by hand */
@@ -2192,6 +2284,17 @@ export interface WorkTicket {
 	links: WorkLink[];
 	/** Set when karma already knows this ticket */
 	karma_ticket: { provider: string; external_key: string } | null;
+	/** The Work was read but this ticket's stages are not known */
+	unread: boolean;
+	/** The furthest stage reached: empty, branch, pr, dev or main */
+	reached: string;
+	stages: WorkStage[];
+	/** Branches that are gone, only in history, or only on origin; `branches` holds the live ones */
+	kept_branches: WorkKeptBranch[];
+	/** Newest first, copies included, at most ten */
+	commits: WorkCommit[];
+	/** All of the ticket's commits, copies included */
+	commit_count: number;
 }
 
 /** One step of a peer's routine; `on` and `since` say what a waiting step waits on */
@@ -2286,6 +2389,7 @@ export interface WorkTask {
 	/** local-agent cut the raw text it kept */
 	cut: boolean;
 	has_text: boolean;
+	proofs: TaskProof[];
 }
 
 export interface WorkDecision {
@@ -2370,6 +2474,18 @@ export interface Work {
 	/** What in the record could not be read */
 	problems: string[];
 	lead_session_ref: WorkSessionRef | null;
+	/** kept | older | none: how much of the commit record was read; counts are exact only when kept */
+	read: 'kept' | 'older' | 'none';
+	sessions: WorkSession[];
+	/** Commits whose session is not known */
+	unknown_commits: number;
+	repo_credits: RepoCredit[];
+	dropped: DroppedTicket[];
+	/** The newest commit of each repo, copies included */
+	repo_last: WorkCommit[];
+	lead_busy: boolean;
+	/** null when the record does not say */
+	lead_reads_decisions: boolean | null;
 }
 
 export interface WorksResponse {

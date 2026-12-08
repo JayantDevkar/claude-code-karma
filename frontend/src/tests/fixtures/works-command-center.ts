@@ -22,11 +22,18 @@ export const WORK: Work = {
 					repo: 'collector',
 					where: '',
 					pr: 'PR #41 open',
-					linked: false
+					linked: false,
+					stages: []
 				}
 			],
 			links: [],
-			karma_ticket: null
+			karma_ticket: null,
+			unread: false,
+			reached: '',
+			stages: [],
+			kept_branches: [],
+			commits: [],
+			commit_count: 0
 		},
 		{
 			key: 'ENG-102',
@@ -39,11 +46,18 @@ export const WORK: Work = {
 					repo: 'exporter',
 					where: '',
 					pr: 'PR #17 open',
-					linked: false
+					linked: false,
+					stages: []
 				}
 			],
 			links: [],
-			karma_ticket: null
+			karma_ticket: null,
+			unread: false,
+			reached: '',
+			stages: [],
+			kept_branches: [],
+			commits: [],
+			commit_count: 0
 		},
 		{
 			key: 'ENG-103',
@@ -56,11 +70,18 @@ export const WORK: Work = {
 					repo: 'scheduler',
 					where: '',
 					pr: 'PR #88 merged',
-					linked: false
+					linked: false,
+					stages: []
 				}
 			],
 			links: [],
-			karma_ticket: null
+			karma_ticket: null,
+			unread: false,
+			reached: '',
+			stages: [],
+			kept_branches: [],
+			commits: [],
+			commit_count: 0
 		},
 		{
 			key: 'ENG-104',
@@ -73,11 +94,18 @@ export const WORK: Work = {
 					repo: 'infra',
 					where: '',
 					pr: 'PR #230 open',
-					linked: false
+					linked: false,
+					stages: []
 				}
 			],
 			links: [],
-			karma_ticket: null
+			karma_ticket: null,
+			unread: false,
+			reached: '',
+			stages: [],
+			kept_branches: [],
+			commits: [],
+			commit_count: 0
 		},
 		{
 			key: 'ENG-105',
@@ -86,7 +114,13 @@ export const WORK: Work = {
 			status: 'Backlog',
 			branches: [],
 			links: [],
-			karma_ticket: null
+			karma_ticket: null,
+			unread: false,
+			reached: '',
+			stages: [],
+			kept_branches: [],
+			commits: [],
+			commit_count: 0
 		}
 	],
 	peers: [
@@ -229,7 +263,8 @@ export const WORK: Work = {
 			extra: [{ label: 'Dev evidence', text: 'Ran a 2 GB account in dev: 41 minutes.' }],
 			open: ['Keep the old reader behind a flag, or delete it? That is your call.'],
 			cut: false,
-			has_text: true
+			has_text: true,
+			proofs: []
 		},
 		{
 			id: 't2',
@@ -254,7 +289,8 @@ export const WORK: Work = {
 			extra: [],
 			open: [],
 			cut: false,
-			has_text: true
+			has_text: true,
+			proofs: []
 		}
 	],
 	decisions: [
@@ -579,7 +615,15 @@ export const WORK: Work = {
 	],
 	next_known: true,
 	problems: [],
-	lead_session_ref: null
+	lead_session_ref: null,
+	read: 'none',
+	sessions: [],
+	unknown_commits: 0,
+	repo_credits: [],
+	dropped: [],
+	repo_last: [],
+	lead_busy: false,
+	lead_reads_decisions: null
 };
 
 /** The same Work as local-agent reports it before anything is recorded: no brief, parts, tasks, decisions or steps. */

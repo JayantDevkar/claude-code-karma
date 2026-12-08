@@ -1253,7 +1253,8 @@ describe('RepoPanel, layout and rules', () => {
 								repo: 'infra',
 								where: 'no such branch in worker',
 								pr: '',
-								linked: true
+								linked: true,
+								stages: []
 							}
 						]
 					}

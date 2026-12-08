@@ -17,6 +17,7 @@ const branch = (over: Partial<WorkBranch> = {}): WorkBranch => ({
 	where: '',
 	pr: '',
 	linked: false,
+	stages: [],
 	...over
 });
 
@@ -28,6 +29,12 @@ const ticket = (over: Partial<WorkTicket> = {}): WorkTicket => ({
 	branches: [],
 	links: [],
 	karma_ticket: null,
+	unread: false,
+	reached: '',
+	stages: [],
+	kept_branches: [],
+	commits: [],
+	commit_count: 0,
 	...over
 });
 
@@ -58,7 +65,14 @@ describe('ticketBranches', () => {
 
 	it('falls back to the hand-linked branches without the joined view', () => {
 		expect(ticketBranches(ticket({ links }), false)).toEqual([
-			{ name: 'sam/shared-queue', repo: 'worker', where: '', pr: '', linked: true }
+			{
+				name: 'sam/shared-queue',
+				repo: 'worker',
+				where: '',
+				pr: '',
+				linked: true,
+				stages: []
+			}
 		]);
 	});
 
