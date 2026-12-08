@@ -1,4 +1,5 @@
 import type {
+	TaskProof,
 	Work,
 	WorkCommit,
 	WorkSession,
@@ -171,6 +172,23 @@ export function credit(
 		};
 	}
 	return { mark: 'solid', words: name, name, ...found };
+}
+
+/** How a found hand-back id is credited; the same words as `credit` gives a commit */
+export function proofWords(proof: Pick<TaskProof, 'who' | 'way'>): string {
+	if (proof.way === 'none' || !proof.who) return 'no session found';
+	return proof.way === 'timing' ? `${proof.who} · by timing` : proof.who;
+}
+
+/** "commit a1a1a1a is on dev · eng-100-exporter · Dec 6"; the id is as the hand-back wrote it */
+export function proofLine(proof: TaskProof): string {
+	return [
+		`commit ${proof.names.slice(0, 7)} is on ${proof.branch}`,
+		proofWords(proof),
+		stageDate(proof.at)
+	]
+		.filter(Boolean)
+		.join(' · ');
 }
 
 export function lastCommit(ticket: WorkTicket): WorkCommit | null {

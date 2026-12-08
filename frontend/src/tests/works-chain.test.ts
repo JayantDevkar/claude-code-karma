@@ -11,6 +11,8 @@ import {
 	lastCommit,
 	nextStep,
 	notStartedWord,
+	proofLine,
+	proofWords,
 	railNoted,
 	railStops,
 	railText,
@@ -355,6 +357,65 @@ describe('credit', () => {
 		expect(words['4ENG-103']).toMatchObject({ mark: 'ring', words: 'sam-spare · pairing' });
 		expect(words['8ENG-104']).toMatchObject({ mark: 'dashed', letter: '' });
 		expect(words['1ENG-103']).toMatchObject({ mark: 'solid', words: 'export-lead' });
+	});
+});
+
+describe('proofWords', () => {
+	const found = { who: 'eng-100-exporter' };
+
+	it('is the name alone for output and moment', () => {
+		for (const way of ['output', 'moment']) {
+			expect(proofWords({ ...found, way })).toBe('eng-100-exporter');
+		}
+	});
+
+	it('adds "by timing" for timing', () => {
+		expect(proofWords({ ...found, way: 'timing' })).toBe('eng-100-exporter · by timing');
+	});
+
+	it('says "no session found" for way none and for no name', () => {
+		expect(proofWords({ ...found, way: 'none' })).toBe('no session found');
+		for (const way of ['output', 'moment', 'timing', 'other']) {
+			expect(proofWords({ who: '', way })).toBe('no session found');
+		}
+	});
+
+	it('words a proof as credit words a commit with the same name and way', () => {
+		for (const way of ['output', 'moment', 'timing', 'none']) {
+			const c = { way, who: found.who, session: IDS.exporter };
+			expect(proofWords({ ...found, way })).toBe(credit(KEPT, c).words);
+		}
+	});
+});
+
+describe('proofLine', () => {
+	const proof = {
+		names: 'a1a1a1a',
+		branch: 'dev',
+		at: noon(6),
+		who: 'eng-100-exporter',
+		way: 'output'
+	};
+
+	it('reads the id, the branch, how it is credited and the date', () => {
+		expect(proofLine(proof)).toBe(
+			`commit a1a1a1a is on dev · eng-100-exporter · ${day(noon(6))}`
+		);
+		expect(proofLine({ ...proof, way: 'timing' })).toBe(
+			`commit a1a1a1a is on dev · eng-100-exporter · by timing · ${day(noon(6))}`
+		);
+	});
+
+	it('cuts the id the hand-back wrote to 7 characters', () => {
+		expect(proofLine({ ...proof, names: 'a1a1a1a9c8d7e6' })).toMatch(/^commit a1a1a1a is on /);
+		expect(proofLine({ ...proof, names: 'a1a1' })).toMatch(/^commit a1a1 is on /);
+	});
+
+	it('leaves the date out when the time is missing or unreadable', () => {
+		expect(proofLine({ ...proof, at: '' })).toBe('commit a1a1a1a is on dev · eng-100-exporter');
+		expect(proofLine({ ...proof, at: 'soon', who: '' })).toBe(
+			'commit a1a1a1a is on dev · no session found'
+		);
 	});
 });
 

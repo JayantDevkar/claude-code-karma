@@ -3,6 +3,7 @@
 	import type { WorkTask } from '$lib/api-types';
 	import { API_BASE } from '$lib/config';
 	import { exchangeTime } from '$lib/utils/works';
+	import { proofLine } from '$lib/utils/works-chain';
 	import { age, ago } from '$lib/utils/works-view';
 	import ClampText from './ClampText.svelte';
 
@@ -91,6 +92,7 @@
 			evidence.length ||
 			task.not_verified ||
 			task.ready_for_you ||
+			task.proofs.length ||
 			extra.length ||
 			task.open.length ||
 			task.grounding
@@ -174,8 +176,23 @@
 			{#if task.not_verified}
 				{@render field('Not verified', task.not_verified)}
 			{/if}
-			{#if task.ready_for_you}
-				{@render field('Handed back to you', task.ready_for_you)}
+			{#if task.ready_for_you || task.proofs.length}
+				<div>
+					<dt class={LABEL}>Handed back to you</dt>
+					<dd class="space-y-1">
+						{#if task.ready_for_you}
+							<ClampText text={task.ready_for_you} class={TEXT} />
+						{/if}
+						{#each task.proofs as proof, i (i)}
+							<p
+								data-proof
+								class="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+							>
+								{proofLine(proof)}
+							</p>
+						{/each}
+					</dd>
+				</div>
 			{/if}
 			{#each extra as part, i (i)}
 				{@render field(part.label || 'Other', part.text)}

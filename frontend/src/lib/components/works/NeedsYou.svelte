@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { TaskProof } from '$lib/api-types';
+	import { proofLine } from '$lib/utils/works-chain';
 	import { ago, repoHref, workHref, type NeedItem } from '$lib/utils/works-view';
 	import ClampText from './ClampText.svelte';
 	import CopyLine from './CopyLine.svelte';
@@ -48,6 +50,12 @@
 
 	const within = (path: string) => !!here && (here === path || here.startsWith(`${path}/`));
 
+	/** Only a hand-back line has proofs: they are the commits it names that were found */
+	function proofsOf(item: NeedItem): TaskProof[] {
+		const task = item.task;
+		return task && item.text === task.ready_for_you ? task.proofs : [];
+	}
+
 	/** "ENG-100 · infra · ENG-104 · 3 h ago", without what is empty or what this page already names */
 	function where(item: NeedItem): string {
 		const { work, repo, ticket } = item;
@@ -73,6 +81,19 @@
 			>{where(item)}</span
 		>
 	</span>
+{/snippet}
+
+{#snippet found(item: NeedItem)}
+	{@const proofs = proofsOf(item)}
+	{#if proofs.length}
+		<div class="space-y-0.5">
+			{#each proofs as proof, i (i)}
+				<p data-proof class="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+					{proofLine(proof)}
+				</p>
+			{/each}
+		</div>
+	{/if}
 {/snippet}
 
 {#if items.length || nextNote || unknownNote}
@@ -105,6 +126,7 @@
 										class="text-sm text-[var(--text-primary)]"
 									/>
 								</div>
+								{@render found(item)}
 								{#if item.step?.command}
 									<div class="space-y-1">
 										<p class="text-xs text-[var(--text-secondary)]">
@@ -149,6 +171,7 @@
 									class="line-clamp-2 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]"
 									>{item.text}</span
 								>
+								{@render found(item)}
 							</a>
 						{/if}
 					</li>
