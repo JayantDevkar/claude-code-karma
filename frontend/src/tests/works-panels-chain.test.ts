@@ -249,7 +249,7 @@ describe('TicketPanel, the chain', () => {
 
 		// a history branch does not count: one live branch with stages is still one
 		const history = ticketPanel(KEPT, 'exporter', 'ENG-104');
-		expect(railStarts(history.container)).not.toContain('sam/eng-104-retry');
+		expect(railStarts(history.container)).toEqual(['ENG-104']);
 		cleanup();
 
 		// a kept branch that counts, with a live one, makes two: each draws once
@@ -268,6 +268,84 @@ describe('TicketPanel, the chain', () => {
 			'sam/eng-103-schedule',
 			'sam/eng-103-first'
 		]);
+	});
+
+	it("ticket panel: a kept branch's rail follows the same two-or-more rule, and a history branch never has one", () => {
+		const keptRow = (el: HTMLElement, name: string) =>
+			el.querySelector(`li[data-kept-branch="${name}"]`)!;
+
+		// one live and one gone branch with stages make two: each has a rail named for the branch
+		const gone: WorkKeptBranch = {
+			...ticketOf(KEPT, 'ENG-101').kept_branches[0],
+			name: 'sam/eng-103-first',
+			repo: 'exporter'
+		};
+		const two = ticketPanel(
+			withTicket(KEPT, 'ENG-103', { kept_branches: [gone] }),
+			'exporter',
+			'ENG-103'
+		).container;
+		expect(railStarts(keptRow(two, 'sam/eng-103-first'))).toEqual(['sam/eng-103-first']);
+		expect(railStarts(two.querySelector('li[data-branch="sam/eng-103-schedule"]')!)).toEqual([
+			'sam/eng-103-schedule'
+		]);
+		cleanup();
+
+		// a branch only on origin counts the same way
+		const origin: WorkKeptBranch = { ...gone, name: 'sam/eng-103-origin', mark: 'origin' };
+		const both = ticketPanel(
+			withTicket(KEPT, 'ENG-103', { kept_branches: [origin] }),
+			'exporter',
+			'ENG-103'
+		).container;
+		expect(railStarts(keptRow(both, 'sam/eng-103-origin'))).toEqual(['sam/eng-103-origin']);
+		cleanup();
+
+		// a history branch has none, with one counting branch...
+		const old: WorkKeptBranch = { ...gone, name: 'sam/eng-102-old', mark: 'history' };
+		const one = ticketPanel(KEPT, 'exporter', 'ENG-104').container;
+		const oneRow = keptRow(one, 'sam/eng-104-retry-v1');
+		expect(flat(oneRow)).toContain('history');
+		expect(rails(oneRow)).toHaveLength(0);
+		cleanup();
+
+		// ...and with two, which still draw theirs
+		const many = ticketPanel(
+			withTicket(KEPT, 'ENG-102', { kept_branches: [old] }),
+			'exporter',
+			'ENG-102'
+		).container;
+		expect(flat(keptRow(many, 'sam/eng-102-old'))).toContain('history');
+		expect(rails(keptRow(many, 'sam/eng-102-old'))).toHaveLength(0);
+		expect(railStarts(many)).toEqual(['ENG-102', 'sam/eng-102-read', 'sam/eng-102-write']);
+		cleanup();
+
+		// a mark the page does not know draws no pill, counts for nothing and has no rail
+		const odd = { ...gone, name: 'sam/eng-102-odd', mark: 'lost' } as unknown as WorkKeptBranch;
+		const blank = { ...gone, name: 'sam/eng-102-blank', mark: '' } as unknown as WorkKeptBranch;
+		const unknown = ticketPanel(
+			withTicket(KEPT, 'ENG-103', { kept_branches: [odd, blank] }),
+			'exporter',
+			'ENG-103'
+		).container;
+		for (const name of ['sam/eng-102-odd', 'sam/eng-102-blank']) {
+			expect(keptRow(unknown, name).querySelector('[data-kept-mark]')).toBeNull();
+			expect(rails(keptRow(unknown, name))).toHaveLength(0);
+		}
+		expect(railStarts(unknown)).toEqual(['ENG-103']);
+		cleanup();
+
+		// the known marks each draw their pill
+		const marks = ticketPanel(
+			withTicket(KEPT, 'ENG-103', { kept_branches: [gone, origin, old] }),
+			'exporter',
+			'ENG-103'
+		).container;
+		expect(
+			[...marks.querySelectorAll('[data-kept-mark]')].map((m) =>
+				m.getAttribute('data-kept-mark')
+			)
+		).toEqual(['gone', 'origin', 'history']);
 	});
 
 	it('ticket panel: next shows a ready step for the ticket', () => {
@@ -293,8 +371,9 @@ describe('TicketPanel, the chain', () => {
 		expect(flat(goneRow)).toContain('branch gone');
 		expect(flat(goneRow)).toContain('Dec 6');
 		expect(flat(goneRow)).toContain('PR #41 merged');
-		// it has stages, so it has its own rail
-		expect(railStarts(goneRow)).toEqual(['sam/eng-101-rollups']);
+		// the only counting branch: its stages are the ticket's own rail, so it has none
+		expect(rails(goneRow)).toHaveLength(0);
+		expect(railStarts(gone)).toEqual(['ENG-101']);
 		cleanup();
 
 		const history = ticketPanel(KEPT, 'exporter', 'ENG-104').container;

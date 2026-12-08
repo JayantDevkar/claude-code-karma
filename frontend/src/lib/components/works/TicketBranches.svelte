@@ -16,7 +16,7 @@
 		ticket: WorkTicket;
 		/** local-agent joined the record; without it branches and PRs were not read */
 		joined: boolean;
-		/** Draw a rail for each branch that has stages, as the ticket's own panel does */
+		/** Draw a rail for each counting branch with stages, when two or more count; the ticket's own panel does */
 		rails?: boolean;
 	}
 
@@ -26,20 +26,20 @@
 
 	const branches = $derived(ticketBranches(ticket, joined));
 	const kept = $derived(ticket.kept_branches);
-	// a history branch does not count toward the ticket's stage
-	const counting = $derived(
-		[...branches, ...kept.filter((b) => b.mark !== 'history')].filter(
-			(b) => b.stages.length > 0
-		).length
+	// a history branch, or one with a mark the page does not know, does not count toward the ticket's stage
+	const counts = (branch: WorkKeptBranch) => branch.mark === 'gone' || branch.mark === 'origin';
+	const counted = $derived(
+		[...branches, ...kept.filter(counts)].filter((b) => b.stages.length > 0).length
 	);
 	// one counting branch is the ticket's own rail again
-	const liveRails = $derived(rails && counting >= 2);
+	const branchRails = $derived(rails && counted >= 2);
 
+	/** Empty for a mark the page does not know, so no pill is drawn */
 	function keptMark(branch: WorkKeptBranch): string {
 		if (branch.mark === 'gone') {
 			return ['branch gone', stageDate(branch.gone_at)].filter(Boolean).join(' · ');
 		}
-		return KEPT_MARKS[branch.mark] ?? branch.mark;
+		return KEPT_MARKS[branch.mark] ?? '';
 	}
 </script>
 
@@ -100,7 +100,7 @@
 					{:else if branch.where}
 						<div class="mt-0.5 text-[var(--text-muted)]">{branch.where}</div>
 					{/if}
-					{#if liveRails && branch.stages.length}
+					{#if branchRails && branch.stages.length}
 						<div class="mt-1.5">
 							<StageRail stages={branch.stages} size="full" label={branch.name} />
 						</div>
@@ -108,18 +108,22 @@
 				</li>
 			{/each}
 			{#each kept as branch, j (j)}
+				{@const mark = keptMark(branch)}
 				<li data-kept-branch={branch.name} class="min-w-0 text-xs">
 					<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
 						{@render name(branch.name)}
-						<span
-							class="inline-flex items-center rounded-full border border-[var(--border-hover)] px-1.5 text-[11px] leading-[18px] text-[var(--text-secondary)]"
-							>{keptMark(branch)}</span
-						>
+						{#if mark}
+							<span
+								data-kept-mark={branch.mark}
+								class="inline-flex items-center rounded-full border border-[var(--border-hover)] px-1.5 text-[11px] leading-[18px] text-[var(--text-secondary)]"
+								>{mark}</span
+							>
+						{/if}
 						{#if branch.pr}
 							{@render pr(branch.pr)}
 						{/if}
 					</div>
-					{#if rails && branch.stages.length}
+					{#if branchRails && counts(branch) && branch.stages.length}
 						<div class="mt-1.5">
 							<StageRail stages={branch.stages} size="full" label={branch.name} />
 						</div>
