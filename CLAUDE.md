@@ -166,6 +166,8 @@ Project (entry point)
 | GET | `/agents` | Agent listing |
 | GET | `/skills` | Skill usage |
 | GET | `/history/archived` | Prompts kept in `~/.claude/history.jsonl` after their sessions were cleaned up (powers `/archived`) |
+| GET | `/works` | Works from local-agent with their record; read-only |
+| GET | `/works/{key}/tasks/{task_id}` | A task's raw request and reply |
 | GET | `/settings` | User preferences |
 | GET/POST/PUT/DELETE | `/desktop-app/{status,install,autostart}` | Install/manage the native desktop launcher (localhost-only) |
 
@@ -186,6 +188,10 @@ Project (entry point)
 | `/sessions` | Global sessions browser |
 | `/s/[short_id]` | Short session link → redirects to the session's project page (statusline / `scripts/karma`) |
 | `/archived` | Archived sessions |
+| `/works` | All Works, and what needs you |
+| `/works/[key]` | One Work: brief, repo map, hand-offs, decisions |
+| `/works/[key]/[repo]` | One repo's part in the Work, in a panel beside the map |
+| `/works/[key]/[repo]/[ticket]` | One ticket as asked, with outcome and evidence, in a panel beside the map |
 | `/about` | About page |
 | `/settings` | User settings |
 | `/skills` | Global skills view |

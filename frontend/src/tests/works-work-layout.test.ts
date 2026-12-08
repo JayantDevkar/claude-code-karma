@@ -1,0 +1,262 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, cleanup, waitFor } from '@testing-library/svelte';
+import { tick } from 'svelte';
+import type { Writable } from 'svelte/store';
+import type { Work, WorksResponse } from '$lib/api-types';
+import { installMemoryStorage, MemoryStorage } from './fixtures/memory-storage';
+import { unrecorded, WORK } from './fixtures/works-command-center';
+import Harness from './fixtures/WorkLayoutHarness.svelte';
+
+vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn(), goto: vi.fn() }));
+vi.mock('$app/stores', async () => {
+	const { writable } = await import('svelte/store');
+	return { page: writable({ url: new URL('http://localhost/works/ENG-100'), params: {} }) };
+});
+
+const { page } = await import('$app/stores');
+
+const NOW = Date.parse('2026-12-01T13:00:00Z');
+
+const answer = (works: Work[] = [WORK]): WorksResponse => ({
+	works,
+	source: 'local-agent',
+	detail: null,
+	fetched_at: '2026-12-01T12:57:00Z'
+});
+
+function at(params: Record<string, string>) {
+	const path = ['works', params.key, params.repo].filter(Boolean).join('/');
+	(page as unknown as Writable<unknown>).set({
+		url: new URL(`http://localhost/${path}`),
+		params
+	});
+}
+
+beforeEach(() => {
+	at({ key: 'ENG-100' });
+	installMemoryStorage();
+});
+
+afterEach(() => {
+	cleanup();
+	vi.unstubAllGlobals();
+});
+
+describe('one Work: the gate', () => {
+	it('shows a skeleton while Works load', () => {
+		const { container } = render(Harness, {
+			props: { res: null, status: 'loading', now: NOW }
+		});
+		expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+	});
+
+	it('asks once for closed Works when the key is not open, then says it is not there', async () => {
+		at({ key: 'ENG-300' });
+		let release!: (arrived: boolean) => void;
+		const loadClosed = vi.fn(() => new Promise<boolean>((resolve) => (release = resolve)));
+		const { container, findByText } = render(Harness, {
+			props: { res: answer(), status: 'ready', now: NOW, loadClosed }
+		});
+		await tick();
+		expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+		expect(loadClosed).toHaveBeenCalledTimes(1);
+		release(true);
+		expect(await findByText('No Work with the key ENG-300')).toBeTruthy();
+		expect(loadClosed).toHaveBeenCalledTimes(1);
+	});
+
+	it('says Works could not be loaded when the closed ones did not come', async () => {
+		at({ key: 'ENG-300' });
+		const loadClosed = vi.fn().mockResolvedValue(false);
+		const { findByText } = render(Harness, {
+			props: { res: answer(), status: 'ready', now: NOW, loadClosed }
+		});
+		expect(await findByText('Could not load Works')).toBeTruthy();
+		expect(loadClosed).toHaveBeenCalledTimes(1);
+	});
+
+	it('asks for the second missing key once the load for the first one fails, and does not stay a skeleton', async () => {
+		at({ key: 'ENG-300' });
+		const releases: ((arrived: boolean) => void)[] = [];
+		const loadClosed = vi.fn(() => new Promise<boolean>((resolve) => releases.push(resolve)));
+		const { container, findByText } = render(Harness, {
+			props: { res: answer(), status: 'ready', now: NOW, loadClosed }
+		});
+		await tick();
+		expect(loadClosed).toHaveBeenCalledTimes(1);
+		at({ key: 'ENG-301' });
+		await tick();
+		expect(loadClosed).toHaveBeenCalledTimes(1);
+		releases[0](false);
+		await waitFor(() => expect(loadClosed).toHaveBeenCalledTimes(2));
+		expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+		releases[1](false);
+		expect(await findByText('Could not load Works')).toBeTruthy();
+	});
+});
+
+describe('one Work: the seen mark', () => {
+	const seen = () => JSON.parse(localStorage.getItem('karma:works:seen') ?? '{}');
+
+	it('writes nothing while Works load', async () => {
+		render(Harness, { props: { res: null, status: 'loading', now: NOW } });
+		await tick();
+		expect(seen()).toEqual({});
+	});
+
+	it('writes nothing when the API did not answer', async () => {
+		const { findByText } = render(Harness, { props: { res: null, status: 'down', now: NOW } });
+		expect(await findByText('Could not load Works')).toBeTruthy();
+		expect(seen()).toEqual({});
+	});
+
+	it('writes nothing for a key no Work has', async () => {
+		at({ key: 'ENG-999' });
+		const { findByText } = render(Harness, {
+			props: {
+				res: answer(),
+				status: 'ready',
+				now: NOW,
+				loadClosed: vi.fn().mockResolvedValue(true)
+			}
+		});
+		expect(await findByText('No Work with the key ENG-999')).toBeTruthy();
+		expect(seen()).toEqual({});
+	});
+
+	it('writes once for a Work that is found, however often it is polled', async () => {
+		const write = vi.spyOn(MemoryStorage.prototype, 'setItem');
+		const { rerender } = render(Harness, {
+			props: { res: answer(), status: 'ready', now: NOW }
+		});
+		await tick();
+		await rerender({ res: answer([{ ...WORK }]), status: 'ready', now: NOW + 30_000 });
+		await tick();
+		await rerender({ res: answer([{ ...WORK }]), status: 'ready', now: NOW + 60_000 });
+		await tick();
+		expect(write.mock.calls.filter(([name]) => name === 'karma:works:seen')).toHaveLength(1);
+		expect(Object.keys(seen())).toEqual(['ENG-100']);
+		write.mockRestore();
+	});
+});
+
+describe('one Work: the panel', () => {
+	it('ends its height above the live dock instead of padding its end', () => {
+		at({ key: 'ENG-100', repo: 'infra' });
+		const { container } = render(Harness, {
+			props: { res: answer(), status: 'ready', now: NOW }
+		});
+		const panel = container.querySelector('aside[data-works-panel]')!;
+		expect(panel.className).toContain(
+			'min-[1000px]:max-h-[calc(100vh_-_72px_-_44px_-_var(--spacing-5)_-_var(--spacing-3))]'
+		);
+		expect(panel.className).not.toMatch(/\bpb-|:pb-/);
+	});
+});
+
+describe('one Work: layer 2', () => {
+	it('heads the Work with its lead and the tasks its agents answered', () => {
+		const { container, getByRole, getByText } = render(Harness, {
+			props: { res: answer(), status: 'ready', now: NOW }
+		});
+		expect(getByRole('link', { name: 'ENG-100' }).getAttribute('href')).toBe(WORK.url);
+		expect(container.textContent).toMatch(/Led by export-lead · idle · 1 of 2 tasks answered/);
+		expect(getByText("Each repo's part")).toBeTruthy();
+		expect(getByText("Where one repo's change forces another's")).toBeTruthy();
+		expect(getByText('Decisions')).toBeTruthy();
+		expect(container.querySelector('[data-works-panel]')).toBeNull();
+		const need = container.querySelector('[aria-label="Needs you"] a')!;
+		expect(need.closest('[data-sveltekit-noscroll]')).not.toBeNull();
+	});
+
+	it("does not repeat the Work's key in its items' where lines, and still names their repo", () => {
+		const { container } = render(Harness, {
+			props: { res: answer(), status: 'ready', now: NOW }
+		});
+		const wheres = [
+			...container.querySelectorAll('[aria-label="Needs you"] [data-need-where]')
+		].map((e) => e.textContent);
+		expect(wheres).toEqual(['collector · ENG-101 · 3 h ago', 'infra · ENG-104 · 1 h ago']);
+		for (const where of wheres) expect(where?.startsWith('ENG-100')).toBe(false);
+	});
+
+	it('does not link a url that is not http', () => {
+		const work = { ...WORK, url: 'javascript:alert(1)' };
+		const { queryByRole } = render(Harness, {
+			props: { res: answer([work]), status: 'ready', now: NOW }
+		});
+		expect(queryByRole('link', { name: 'ENG-100' })).toBeNull();
+	});
+
+	it('opens the panel beside a compact map when a repo is chosen', () => {
+		at({ key: 'ENG-100', repo: 'infra' });
+		const { container, getByRole } = render(Harness, {
+			props: { res: answer(), status: 'ready', now: NOW }
+		});
+		const panel = container.querySelector('aside[data-works-panel]')!;
+		expect(panel.textContent).toMatch(/infra in ENG-100/);
+		expect(container.querySelector('[data-map-box]')?.getAttribute('data-compact')).toBe(
+			'true'
+		);
+		expect(getByRole('link', { name: 'Back to ENG-100' }).getAttribute('href')).toBe(
+			'/works/ENG-100'
+		);
+	});
+
+	it('says the next steps are unknown only for an open Work with steps', () => {
+		const unknown = { ...WORK, next_known: false };
+		const first = render(Harness, {
+			props: { res: answer([unknown]), status: 'ready', now: NOW }
+		});
+		expect(first.container.textContent).toMatch(/local-agent did not say which steps are next/);
+		cleanup();
+		const { container } = render(Harness, {
+			props: { res: answer([unrecorded()]), status: 'ready', now: NOW }
+		});
+		expect(container.textContent).not.toMatch(/did not say which steps are next/);
+	});
+
+	it('does not say the next steps are unknown for a Work with only checks recorded', () => {
+		const checksOnly = {
+			...WORK,
+			next_known: false,
+			steps: WORK.steps.filter((s) => s.kind === 'check')
+		};
+		const { container } = render(Harness, {
+			props: { res: answer([checksOnly]), status: 'ready', now: NOW }
+		});
+		expect(container.textContent).not.toMatch(/did not say which steps are next/);
+	});
+
+	it('says when a Work was closed', () => {
+		const closed = { ...WORK, closed: '2026-11-20' };
+		const { getByText } = render(Harness, {
+			props: { res: answer([closed]), status: 'ready', now: NOW }
+		});
+		expect(getByText('Closed 2026-11-20')).toBeTruthy();
+	});
+
+	it('says None recorded yet for empty hand-offs and decisions', () => {
+		const { getAllByText } = render(Harness, {
+			props: { res: answer([unrecorded()]), status: 'ready', now: NOW }
+		});
+		expect(getAllByText('None recorded yet')).toHaveLength(2);
+	});
+
+	it('marks the Work seen, and the next one when only the key changes', async () => {
+		render(Harness, {
+			props: { res: answer([WORK, { ...WORK, key: 'ENG-200' }]), status: 'ready', now: NOW }
+		});
+		await tick();
+		expect(Object.keys(JSON.parse(localStorage.getItem('karma:works:seen')!))).toEqual([
+			'ENG-100'
+		]);
+		at({ key: 'ENG-200' });
+		await waitFor(() =>
+			expect(Object.keys(JSON.parse(localStorage.getItem('karma:works:seen')!))).toEqual([
+				'ENG-100',
+				'ENG-200'
+			])
+		);
+	});
+});

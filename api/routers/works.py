@@ -1,9 +1,12 @@
 """
 Works router: read-only view of local-agent Works.
 
-Endpoint:
-  GET /works   each Work (a Linear parent ticket, its per-repo sub-tickets, the
-               session leading it and one peer session per repo)
+Endpoints:
+  GET /works                         each Work (a Linear parent ticket, its per-repo
+                                     sub-tickets, the session leading it and one peer
+                                     session per repo), with the brief, tasks, decisions
+                                     and steps its record carries
+  GET /works/{key}/tasks/{task_id}   the raw request and reply of one task
 
 Works belong to local-agent (claude-communicate): it writes the records in
 ~/.claude/local-agents.d/works/<KEY>.json and `local-agent work --json` joins
@@ -13,7 +16,8 @@ cached; without it (an older local-agent, or none on PATH) the records are
 read as they are, without the joined fields.
 
 Sessions are matched by uuid (lead_session, peers[].session_id), never by
-name, since a session can be renamed.
+name, since a session can be renamed. The record's own fields are read by
+services.works_record.normalize, which never raises on a bad one.
 """
 
 from __future__ import annotations
@@ -30,10 +34,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from config import settings
+from services.works_record import normalize
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +90,17 @@ class WorkTicket(BaseModel):
     karma_ticket: Optional[TicketRef] = None
 
 
+class RoutineStep(BaseModel):
+    """One step of a peer's routine; `on` and `since` say what a waiting step waits on."""
+
+    name: str = ""
+    state: str = ""
+    count: int = 0
+    at: str = ""
+    on: str = ""
+    since: str = ""
+
+
 class WorkPeer(BaseModel):
     repo: str = ""
     name: str = ""
@@ -98,7 +114,135 @@ class WorkPeer(BaseModel):
     asked_at: str = ""
     replied: str = ""
     replied_at: str = ""
+    # How many tasks the peer was sent, and how many it answered
+    tasks: int = 0
+    answered: int = 0
+    # What the peer is doing now, and since when
+    doing: str = ""
+    since: str = ""
+    routine: list[RoutineStep] = Field(default_factory=list)
     session: Optional[SessionRef] = None
+
+
+class WorkBrief(BaseModel):
+    """What is wrong now, and what will be true when the Work is done."""
+
+    before: str = ""
+    after: str = ""
+    at: str = ""
+
+
+class WorkFeed(BaseModel):
+    """The repo a part hands its output to, and what that output is."""
+
+    repo: str = ""
+    label: str = ""
+
+
+class WorkPart(BaseModel):
+    repo: str = ""
+    part: str = ""
+    feeds: list[WorkFeed] = Field(default_factory=list)
+
+
+class TaskExtra(BaseModel):
+    """A labelled part of a reply that has no field of its own."""
+
+    label: str = ""
+    text: str = ""
+
+
+class WorkTask(BaseModel):
+    """One request from the lead to a peer and what came back; the raw texts are served apart."""
+
+    id: str = ""
+    repo: str = ""
+    ticket: str = ""
+    asked_by: str = ""
+    asked_at: str = ""
+    answered_at: str = ""
+    title: str = ""
+    goal: str = ""
+    need: str = ""
+    outcome: str = ""
+    changed: str = ""
+    tests: str = ""
+    committed: str = ""
+    not_verified: str = ""
+    ready_for_you: str = ""
+    # "TASK" or "ASK"
+    tag: str = ""
+    grounding: str = ""
+    # The session that answered
+    session: str = ""
+    session_ref: Optional[SessionRef] = None
+    extra: list[TaskExtra] = Field(default_factory=list)
+    # Lines of the reply that leave a choice with the user
+    open: list[str] = Field(default_factory=list)
+    # True when local-agent cut the raw text it kept
+    cut: bool = False
+    has_text: bool = False
+    # Kept on the cached object for task_text(), left out of the JSON
+    request: str = Field("", exclude=True)
+    reply: str = Field("", exclude=True)
+
+
+class WorkDecision(BaseModel):
+    id: str = ""
+    kind: str = "other"
+    # The kind as recorded, when it is not one karma knows
+    raw_kind: str = ""
+    who: str = ""
+    at: str = ""
+    repo: str = ""
+    ticket: str = ""
+    task: str = ""
+    files: list[str] = Field(default_factory=list)
+    question: str = ""
+    text: str = ""
+    replaces: str = ""
+    session: str = ""
+    # True when local-agent read it from a transcript rather than being told
+    derived: bool = False
+
+
+class WorkStepRec(BaseModel):
+    id: str = ""
+    kind: str = "other"
+    raw_kind: str = ""
+    repo: str = ""
+    ticket: str = ""
+    to_repo: str = ""
+    owner_kind: str = "other"
+    owner_name: str = ""
+    raw_owner: str = ""
+    state: str = "other"
+    raw_state: str = ""
+    after: list[str] = Field(default_factory=list)
+    text: str = ""
+    evidence: str = ""
+    # The last state change
+    at: str = ""
+    added_at: str = ""
+    recipient: str = ""
+    draft: str = ""
+    # The command that approves the step, the record's approve_command
+    command: str = ""
+    # True when local-agent listed the step as one that can start now
+    ready: bool = False
+
+
+class DevLogEntry(BaseModel):
+    at: str = ""
+    repo: str = ""
+    text: str = ""
+    step: str = ""
+    tool: str = ""
+
+
+class TaskText(BaseModel):
+    request: str = ""
+    reply: str = ""
 
 
 class Work(BaseModel):
@@ -112,6 +256,16 @@ class Work(BaseModel):
     closed: str = ""
     tickets: list[WorkTicket] = Field(default_factory=list)
     peers: list[WorkPeer] = Field(default_factory=list)
+    brief: Optional[WorkBrief] = None
+    parts: list[WorkPart] = Field(default_factory=list)
+    tasks: list[WorkTask] = Field(default_factory=list)
+    decisions: list[WorkDecision] = Field(default_factory=list)
+    steps: list[WorkStepRec] = Field(default_factory=list)
+    dev_log: list[DevLogEntry] = Field(default_factory=list)
+    # False when local-agent did not say which steps are next, so no step is marked ready
+    next_known: bool = False
+    # What in the record could not be read
+    problems: list[str] = Field(default_factory=list)
     lead_session_ref: Optional[SessionRef] = None
 
 
@@ -280,19 +434,47 @@ def lookup_tickets(keys: set[str]) -> dict[str, TicketRef]:
     return {key.upper(): TicketRef(provider=provider, external_key=key) for provider, key in rows}
 
 
+def _read_work(item: dict[str, Any]) -> Work:
+    """One Work from its record; one that cannot be read still shows, with a problem line."""
+    try:
+        record, problems = normalize(item)
+        return Work.model_validate({**record, "problems": problems})
+    except Exception as e:
+        logger.warning("Works: could not read the record of %s: %s", item.get("key"), e)
+        kept = {
+            name: item[name]
+            for name in ("closed", "opened", "lead")
+            if isinstance(item.get(name), str)
+        }
+        url = item.get("url")
+        if isinstance(url, str) and url.startswith(("http://", "https://")):
+            kept["url"] = url
+        own = item.get("problems")
+        if not (isinstance(own, list) and all(isinstance(p, str) for p in own)):
+            own = []
+        return Work(
+            key=str(item["key"]),
+            title=str(item.get("title") or ""),
+            problems=[*own, "this Work's record could not be read"],
+            **kept,
+        )
+
+
 def build_works(raw: list[dict[str, Any]]) -> list[Work]:
-    works = [
-        Work.model_validate(item) for item in raw if isinstance(item, dict) and item.get("key")
-    ]
-    uuids = {w.lead_session for w in works if w.lead_session} | {
-        p.session_id for w in works for p in w.peers if p.session_id
-    }
+    works = [_read_work(item) for item in raw if isinstance(item, dict) and item.get("key")]
+    uuids = (
+        {w.lead_session for w in works if w.lead_session}
+        | {p.session_id for w in works for p in w.peers if p.session_id}
+        | {t.session for w in works for t in w.tasks if t.session}
+    )
     sessions = lookup_sessions(uuids)
     tickets = lookup_tickets({t.key.upper() for w in works for t in w.tickets if t.key})
     for w in works:
         w.lead_session_ref = sessions.get(w.lead_session)
         for p in w.peers:
             p.session = sessions.get(p.session_id)
+        for task in w.tasks:
+            task.session_ref = sessions.get(task.session)
         for t in w.tickets:
             t.karma_ticket = tickets.get(t.key.upper())
     # Open Works first, newest first
@@ -309,22 +491,44 @@ def build_works(raw: list[dict[str, Any]]) -> list[Work]:
 # Cache and endpoint
 # --------------------------------------------------------------------------
 
+# The wall-clock time each answer was asked for, with the answer
 _cache: dict[bool, tuple[float, WorksResponse]] = {}
 _lock = threading.Lock()
+
+
+def _newest_record_time() -> float:
+    """The latest change time of any record file, or 0 when there are none."""
+    newest = 0.0
+    folder = works_dir()
+    if not folder.is_dir():
+        return newest
+    for path in folder.glob("*.json"):
+        try:
+            newest = max(newest, path.stat().st_mtime)
+        except OSError:
+            continue
+    return newest
+
+
+def _fresh(cached: tuple[float, WorksResponse]) -> bool:
+    """An answer is stale when it is older than CACHE_SECONDS or a record changed after it."""
+    asked_at = cached[0]
+    return time.time() - asked_at < CACHE_SECONDS and _newest_record_time() <= asked_at
 
 
 def load_works(
     include_closed: bool, refresh: bool = False, run: Optional[Runner] = None
 ) -> WorksResponse:
-    now = time.monotonic()
     cached = _cache.get(include_closed)
-    if cached and not refresh and now - cached[0] < CACHE_SECONDS:
+    if cached and not refresh and _fresh(cached):
         return cached[1]
     # One caller runs the slow command; the others wait and take its answer
     with _lock:
         cached = _cache.get(include_closed)
-        if cached and not refresh and time.monotonic() - cached[0] < CACHE_SECONDS:
+        if cached and not refresh and _fresh(cached):
             return cached[1]
+        # Stamped before the slow command: a record written while it runs makes the answer stale
+        asked_at = time.time()
         joined, why = fetch_joined(include_closed, run)
         response = WorksResponse(
             works=build_works(joined if joined is not None else read_records(include_closed)),
@@ -332,8 +536,20 @@ def load_works(
             detail=why,
             fetched_at=datetime.now(timezone.utc).isoformat(),
         )
-        _cache[include_closed] = (time.monotonic(), response)
+        _cache[include_closed] = (asked_at, response)
         return response
+
+
+def task_text(key: str, task_id: str, run: Optional[Runner] = None) -> Optional[TaskText]:
+    """The raw request and reply of one task, or None when the task or its text is not there."""
+    for include_closed in (False, True):
+        work = next((w for w in load_works(include_closed, run=run).works if w.key == key), None)
+        if work:
+            task = next((t for t in work.tasks if t.id == task_id), None)
+            if task and task.has_text:
+                return TaskText(request=task.request, reply=task.reply)
+            return None
+    return None
 
 
 @router.get("", response_model=WorksResponse)
@@ -344,3 +560,12 @@ def list_works(
     """Open Works (or all, with ?all=true), joined with branches, PRs and peers when
     local-agent can print them, and linked to the sessions and tickets karma knows."""
     return load_works(include_closed=include_closed, refresh=refresh)
+
+
+@router.get("/{key}/tasks/{task_id}", response_model=TaskText)
+def get_task_text(key: str, task_id: str) -> TaskText:
+    """The raw request and reply of one task; the list leaves them out to stay small."""
+    text = task_text(key, task_id)
+    if text is None:
+        raise HTTPException(status_code=404, detail="No text recorded for that task")
+    return text
