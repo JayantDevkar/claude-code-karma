@@ -6,14 +6,24 @@
 	import DecisionList from '$lib/components/works/DecisionList.svelte';
 	import DevLog from '$lib/components/works/DevLog.svelte';
 	import NeedsYou from '$lib/components/works/NeedsYou.svelte';
+	import SessionStrip from '$lib/components/works/SessionStrip.svelte';
+	import StageBoard, { type BoardRow } from '$lib/components/works/StageBoard.svelte';
 	import StateChip from '$lib/components/works/StateChip.svelte';
 	import StepList from '$lib/components/works/StepList.svelte';
 	import WorkBrief from '$lib/components/works/WorkBrief.svelte';
 	import WorkGate from '$lib/components/works/WorkGate.svelte';
 	import WorkMap from '$lib/components/works/WorkMap.svelte';
+	import { isOneRepo } from '$lib/utils/works-chain';
 	import { getWorksCtx } from '$lib/utils/works-context';
 	import { markSeen } from '$lib/utils/works-seen';
-	import { allNeeds, handoffs, nextUnknown, workHref } from '$lib/utils/works-view';
+	import {
+		allNeeds,
+		handoffs,
+		nextUnknown,
+		repoHref,
+		workHref,
+		workRepos
+	} from '$lib/utils/works-view';
 
 	let { children } = $props();
 
@@ -101,7 +111,36 @@
 			.map((part) => ` · ${part}`)
 			.join('');
 	});
+
+	const leadNote = $derived(
+		work && !work.closed && work.lead_reads_decisions === false
+			? ' · its decisions are not read until it is named'
+			: ''
+	);
+
+	const boardRows = $derived<BoardRow[]>(
+		work
+			? workRepos(work).map((name) => ({
+					id: name,
+					name,
+					work,
+					tickets: work.tickets.filter((t) => t.repo === name)
+				}))
+			: []
+	);
+	const eachTicket = $derived(!!work && isOneRepo(work) && work.tickets.length > 0);
 </script>
+
+{#snippet boardHead(row: BoardRow)}
+	<a
+		href={repoHref(row.work, row.id)}
+		data-board-repo={row.id}
+		data-opener="board:{row.id}"
+		data-sveltekit-noscroll
+		class="inline-flex min-h-11 min-w-0 items-center text-sm font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere] hover:underline"
+		>{row.name}</a
+	>
+{/snippet}
 
 <WorkGate status={gate} workKey={key}>
 	{#if work}
@@ -143,11 +182,14 @@
 									>{work.lead}</a
 								>{:else}<span class="font-medium text-[var(--text-primary)]"
 									>{work.lead}</span
-								>{/if}{leadTail}
+								>{/if}{leadTail}{leadNote}
 						{:else}
 							No lead recorded{leadTail}
 						{/if}
 					</p>
+					{#if work.read === 'kept'}
+						<SessionStrip {work} />
+					{/if}
 					{#if work.problems.length}
 						<ul class="space-y-1">
 							{#each work.problems as problem, i (i)}
@@ -168,12 +210,24 @@
 
 				<WorkBrief {work} now={ctx.now} />
 
+				{#if boardRows.length}
+					<div data-sveltekit-noscroll>
+						<StageBoard
+							rows={boardRows}
+							head={boardHead}
+							chip={panelOpen ? 'key' : 'title'}
+							now={ctx.now}
+							caption="How far each ticket has got"
+						/>
+					</div>
+				{/if}
+
 				<section aria-labelledby="work-map-heading" class="space-y-2">
 					<h2
 						id="work-map-heading"
 						class="text-base font-semibold text-[var(--text-primary)]"
 					>
-						Each repo's part
+						{eachTicket ? 'Each ticket' : "Each repo's part"}
 					</h2>
 					<WorkMap
 						{work}
