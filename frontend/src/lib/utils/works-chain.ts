@@ -128,6 +128,8 @@ export interface Credit {
 	mark: 'solid' | 'ring' | 'dashed';
 	letter: string;
 	words: string;
+	/** The part of `words` that names the session; empty when `words` names none */
+	name: string;
 	session: WorkSession | null;
 }
 
@@ -140,16 +142,30 @@ export function credit(
 	const session = index >= 0 ? work.sessions[index] : null;
 	const found = { letter: index >= 0 ? sessionLetter(index) : '', session };
 	const id = c.session ?? '';
-	if (c.way === 'none' || !id) return { mark: 'dashed', words: 'no session found', ...found };
+	if (c.way === 'none' || !id) {
+		return { mark: 'dashed', words: 'no session found', name: '', ...found };
+	}
 	const name = c.who || session?.name || id.slice(0, 8);
-	if (c.way === 'timing') return { mark: 'ring', words: `${name} · by timing`, ...found };
+	if (c.way === 'timing') {
+		return { mark: 'ring', words: `${name} · by timing`, name, ...found };
+	}
 	if (work.read === 'kept' && !session) {
-		return { mark: 'dashed', words: `${id.slice(0, 8)} · not in this Work's list`, ...found };
+		return {
+			mark: 'dashed',
+			words: `${id.slice(0, 8)} · not in this Work's list`,
+			name: '',
+			...found
+		};
 	}
 	if (c.way === 'other') {
-		return { mark: 'ring', words: [name, c.raw_way].filter(Boolean).join(' · '), ...found };
+		return {
+			mark: 'ring',
+			words: [name, c.raw_way].filter(Boolean).join(' · '),
+			name,
+			...found
+		};
 	}
-	return { mark: 'solid', words: name, ...found };
+	return { mark: 'solid', words: name, name, ...found };
 }
 
 export function lastCommit(ticket: WorkTicket): WorkCommit | null {

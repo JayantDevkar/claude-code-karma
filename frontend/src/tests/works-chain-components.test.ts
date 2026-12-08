@@ -172,6 +172,42 @@ describe('CreditLine', () => {
 		expect(plain.container.querySelectorAll('a')).toHaveLength(0);
 	});
 
+	it('links the name alone; the qualifier sits outside the anchor and the text reads the same', () => {
+		const spareRef = {
+			uuid: IDS.spare,
+			project_encoded_name: '-Users-sam-export',
+			title: null
+		};
+		const work = {
+			...KEPT,
+			sessions: KEPT.sessions.map((s) => (s.id === IDS.spare ? { ...s, ref: spareRef } : s))
+		};
+		const timing = render(CreditLine, {
+			props: { work, commit: commitOf(KEPT, '2222'), now: NOW }
+		});
+		const anchor = timing.container.querySelector('a')!;
+		expect(anchor.textContent).toBe('export-lead');
+		expect(anchor.getAttribute('href')).toBe(`/s/${IDS.lead}`);
+		expect(timing.container.textContent).toMatch(/export-lead · by timing/);
+		cleanup();
+		const other = render(CreditLine, {
+			props: { work, commit: commitOf(KEPT, '4444'), now: NOW }
+		});
+		expect(other.container.querySelector('a')!.textContent).toBe('sam-spare');
+		expect(other.container.textContent).toMatch(/sam-spare · pairing/);
+		cleanup();
+		// "no session found" names no one, so it is no link even when a session id is on the commit
+		const none = render(CreditLine, {
+			props: {
+				work,
+				commit: { ...commitOf(KEPT, '3333'), session: IDS.collector },
+				now: NOW
+			}
+		});
+		expect(none.container.querySelectorAll('a')).toHaveLength(0);
+		expect(none.container.textContent).toContain('no session found');
+	});
+
 	it('shows the repo only when asked, and the age when the time reads', () => {
 		const commit = commitOf(KEPT, 'dddd');
 		const bare = render(CreditLine, { props: props(commit) });

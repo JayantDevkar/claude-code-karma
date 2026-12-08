@@ -235,6 +235,7 @@ describe('credit', () => {
 				mark: 'dashed',
 				letter: '',
 				words: 'no session found',
+				name: '',
 				session: null
 			});
 		}
@@ -253,6 +254,7 @@ describe('credit', () => {
 			mark: 'dashed',
 			letter: '',
 			words: "99999999 · not in this Work's list",
+			name: '',
 			session: null
 		});
 	});
@@ -291,6 +293,7 @@ describe('credit', () => {
 			mark: 'ring',
 			letter: '',
 			words: 'report-lead · by timing',
+			name: 'report-lead',
 			session: null
 		});
 		const named = credit(OLDER, { who: 'report-lead', way: 'output', session: IDS.reportLead });
@@ -301,6 +304,40 @@ describe('credit', () => {
 	it('every credit of the older fixture has a name and no "not in this Work\'s list"', () => {
 		for (const c of OLDER.tickets.flatMap((t) => t.commits)) {
 			expect(credit(OLDER, c).words).not.toMatch(/not in this Work/);
+		}
+	});
+
+	it('names the session alone, apart from the qualifier in the words', () => {
+		const output = credit(KEPT, { who: 'export-lead', way: 'output', session: IDS.lead });
+		expect(output).toMatchObject({ name: 'export-lead', words: 'export-lead' });
+		const timing = credit(KEPT, { who: 'export-lead', way: 'timing', session: IDS.lead });
+		expect(timing).toMatchObject({ name: 'export-lead', words: 'export-lead · by timing' });
+		const other = credit(KEPT, {
+			who: 'sam-spare',
+			way: 'other',
+			raw_way: 'pairing',
+			session: IDS.spare
+		});
+		expect(other).toMatchObject({ name: 'sam-spare', words: 'sam-spare · pairing' });
+		// the name falls back the way the words do: the session's own, then the id's first 8
+		expect(credit(KEPT, { who: '', way: 'output', session: IDS.lead }).name).toBe(
+			'export-lead'
+		);
+		expect(credit(OLDER, { who: '', way: 'timing', session: IDS.reportLead }).name).toBe(
+			IDS.reportLead.slice(0, 8)
+		);
+	});
+
+	it('names no one when the words name no one', () => {
+		expect(credit(KEPT, { ...base, way: 'none', session: '' }).name).toBe('');
+		expect(credit(KEPT, { ...base, way: 'none', session: IDS.exporter }).name).toBe('');
+		expect(credit(KEPT, { who: '', way: 'output', session: IDS.stranger }).name).toBe('');
+	});
+
+	it('always starts its words with its name', () => {
+		for (const c of KEPT.tickets.flatMap((t) => t.commits)) {
+			const { words, name } = credit(KEPT, c);
+			expect(words.startsWith(name)).toBe(true);
 		}
 	});
 

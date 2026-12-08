@@ -17,8 +17,10 @@
 
 	const who = $derived(credit(work, commit));
 	const when = $derived(ago(commit.at, now));
+	// `words` starts with `name`, so what follows it is the qualifier
+	const rest = $derived(who.words.slice(who.name.length));
 	const href = $derived(
-		!plain && who.session?.ref ? `/s/${encodeURIComponent(who.session.id)}` : ''
+		!plain && who.name && who.session?.ref ? `/s/${encodeURIComponent(who.session.id)}` : ''
 	);
 </script>
 
@@ -28,8 +30,8 @@
 	<SessionMark mark={who.mark} letter={who.letter} />
 	<span class="min-w-0 [overflow-wrap:anywhere]">
 		{#if href}
-			<a {href} class="text-[var(--text-primary)] underline underline-offset-2">{who.words}</a
-			>
+			<a {href} class="text-[var(--text-primary)] underline underline-offset-2">{who.name}</a
+			>{rest}
 		{:else}
 			{who.words}
 		{/if}
