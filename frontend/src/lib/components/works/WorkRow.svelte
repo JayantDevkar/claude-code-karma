@@ -4,12 +4,11 @@
 	import {
 		ago,
 		changedSince,
-		nextUnknown,
 		repoState,
+		workChip,
 		workCounts,
 		workHref,
-		workRepos,
-		type ViewTone
+		workRepos
 	} from '$lib/utils/works-view';
 	import RepoMark from './RepoMark.svelte';
 	import StateChip from './StateChip.svelte';
@@ -33,17 +32,7 @@
 	const hidden = $derived(repos.slice(shown.length));
 	const hiddenNames = $derived(hidden.map((r) => r.repo).join(', '));
 
-	const chip = $derived.by((): { tone: ViewTone; label: string } => {
-		if (work.closed) return { tone: 'idle', label: 'Closed' };
-		if (counts.needs)
-			return {
-				tone: 'needs',
-				label: counts.needs === 1 ? '1 needs you' : `${counts.needs} need you`
-			};
-		if (repos.some((r) => r.tone === 'working')) return { tone: 'working', label: 'Working' };
-		if (nextUnknown(work)) return { tone: 'open', label: 'Next steps unknown' };
-		return { tone: 'idle', label: 'Idle' };
-	});
+	const chip = $derived(workChip(work));
 
 	const prLine = $derived.by(() => {
 		if (!joined) return 'PRs not read';

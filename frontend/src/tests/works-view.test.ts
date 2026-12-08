@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Work } from '$lib/api-types';
 import {
 	age,
 	ago,
@@ -21,6 +22,7 @@ import {
 	repoTone,
 	stepHref,
 	stepStatus,
+	workChip,
 	workCounts,
 	workHref,
 	workRepos
@@ -365,6 +367,70 @@ describe('works view', () => {
 		expect(latestTask({ ...WORK, tasks: [t1, t2] }, 'exporter')?.id).toBe('t1');
 		expect(latestTask(WORK, 'collector')).toBeNull();
 		expect(latestTask(unrecorded(), 'exporter')).toBeNull();
+	});
+});
+
+describe("works view: one rule for the Work's chip", () => {
+	const idle = WORK.peers.map((p) => ({ ...p, state: 'idle', needs: '' }));
+	const handBack = { ...WORK.tasks[0], ready_for_you: 'Apply the change in dev.', open: [] };
+
+	it('chip order: Closed, needs you, Working for a busy agent, Lead busy, Next steps unknown, Idle', () => {
+		const busyLead = { ...WORK, lead_busy: true, next_known: false };
+		expect(workChip({ ...busyLead, closed: '2026-12-02' })).toEqual({
+			tone: 'idle',
+			label: 'Closed'
+		});
+		expect(workChip(busyLead)).toEqual({ tone: 'needs', label: '2 need you' });
+		const oneNeed = { ...busyLead, steps: WORK.steps.filter((s) => s.id !== 's6') };
+		expect(workChip(oneNeed)).toEqual({ tone: 'needs', label: '1 needs you' });
+
+		const noNeeds = { ...busyLead, steps: [step('s1')] };
+		expect(workChip(noNeeds)).toEqual({ tone: 'working', label: 'Working' });
+		const noBusyAgent = { ...noNeeds, peers: WORK.peers.map((p) => ({ ...p, state: 'idle' })) };
+		expect(workChip(noBusyAgent)).toEqual({ tone: 'working', label: 'Lead busy' });
+		expect(workChip({ ...noBusyAgent, lead_busy: false })).toEqual({
+			tone: 'open',
+			label: 'Next steps unknown'
+		});
+		expect(workChip({ ...noBusyAgent, lead_busy: false, next_known: true })).toEqual({
+			tone: 'idle',
+			label: 'Idle'
+		});
+	});
+
+	it('a busy lead with no agents reads Lead busy, not Working', () => {
+		const w: Work = { ...unrecorded(), peers: [], lead_busy: true };
+		expect(workChip(w)).toEqual({ tone: 'working', label: 'Lead busy' });
+		expect(workChip({ ...w, lead_busy: false })).toEqual({ tone: 'idle', label: 'Idle' });
+	});
+
+	it('a busy lead with a waiting hand-back reads needs you', () => {
+		const w: Work = { ...unrecorded(), peers: idle, tasks: [handBack], lead_busy: true };
+		expect(workChip(w)).toEqual({ tone: 'needs', label: '1 needs you' });
+	});
+
+	it('a hand-back item carries its task', () => {
+		const left = { ...WORK.tasks[0], open: ['Keep the old reader, or delete it?'] };
+		const w: Work = { ...unrecorded(), tasks: [handBack, { ...left, repo: 'infra' }] };
+		const items = needItems(w);
+		expect(items.map((n) => n.word)).toEqual(['Handed back', 'Left to you']);
+		expect(items[0].task).toBe(w.tasks[0]);
+		expect(items[1].task).toBe(w.tasks[1]);
+		expect(needItems(WORK).map((n) => n.task)).toEqual([undefined, undefined]);
+	});
+
+	it('a hand-back whose task has proofs is still listed', () => {
+		const proofs = [
+			{ names: 'abc1234', branch: 'main', at: '2026-12-01T10:00:00Z', who: '', way: 'output' }
+		];
+		const plain: Work = { ...unrecorded(), tasks: [handBack] };
+		const proven: Work = { ...unrecorded(), tasks: [{ ...handBack, proofs }] };
+		const shape = (w: Work) => needItems(w).map((n) => [n.word, n.text, n.href]);
+		expect(shape(proven)).toEqual([
+			['Handed back', 'Apply the change in dev.', '/works/ENG-100/exporter/ENG-102']
+		]);
+		expect(shape(proven)).toEqual(shape(plain));
+		expect(workCounts(proven, true).needs).toBe(1);
 	});
 });
 
