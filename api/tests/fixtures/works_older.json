@@ -1,0 +1,211 @@
+[
+  {
+    "key": "ENG-100",
+    "title": "Hourly counts export",
+    "url": "https://linear.app/example/issue/ENG-100",
+    "lead": "export-lead",
+    "lead_session": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    "lead_state": "busy",
+    "opened": "2026-12-01",
+    "closed": "",
+    "sessions": [
+      "11111111-1111-1111-1111-111111111111",
+      "22222222-2222-2222-2222-222222222222"
+    ],
+    "tickets": [
+      {
+        "key": "ENG-101",
+        "repo": "collector",
+        "title": "Emit hourly rollups",
+        "status": "Done",
+        "links": [],
+        "reached": {"stage": "main", "sha": "1111111aaaa", "at": "2026-12-05T10:00:00Z"},
+        "branches": [
+          {
+            "repo": "collector",
+            "name": "sam/eng-101-rollups",
+            "where": "",
+            "pr": "PR #41 merged",
+            "linked": false,
+            "reached": {"stage": "main", "sha": "1111111aaaa", "at": "2026-12-05T10:00:00Z"}
+          }
+        ]
+      },
+      {
+        "key": "ENG-102",
+        "repo": "exporter",
+        "title": "Read rollups, write export file",
+        "status": "In Review",
+        "links": [],
+        "reached": {"stage": "dev", "sha": "2222222bbbb", "at": "2026-12-06T08:00:00Z"},
+        "branches": [
+          {
+            "repo": "exporter",
+            "name": "sam/eng-102-export",
+            "where": "~/src/exporter-sam-eng-102-export (clean)",
+            "pr": "PR #12 open",
+            "linked": false,
+            "reached": {"stage": "dev", "sha": "2222222bbbb", "at": "2026-12-06T08:00:00Z"}
+          }
+        ]
+      },
+      {
+        "key": "ENG-103",
+        "repo": "infra",
+        "title": "Queue and bucket for export",
+        "status": "In Progress",
+        "links": [],
+        "reached": null,
+        "branches": [
+          {
+            "repo": "infra",
+            "name": "sam/eng-103-queue",
+            "where": "",
+            "pr": "",
+            "linked": false,
+            "reached": null
+          }
+        ]
+      },
+      {
+        "key": "ENG-104",
+        "repo": "exporter",
+        "title": "Retry on a partial file",
+        "status": "Todo",
+        "links": [],
+        "reached": null,
+        "branches": []
+      }
+    ],
+    "peers": [
+      {
+        "repo": "collector",
+        "name": "eng-100-collector",
+        "bg_id": "bg-collector",
+        "session_id": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+        "state": "idle"
+      },
+      {
+        "repo": "exporter",
+        "name": "eng-100-exporter",
+        "bg_id": "bg-exporter",
+        "session_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+        "state": "idle"
+      }
+    ],
+    "activity": [
+      {
+        "repo": "exporter",
+        "at": "2026-12-06T08:00:00Z",
+        "sha": "2222222bbbb",
+        "branch": "dev",
+        "subject": "Write the export in one pass",
+        "pushed": true,
+        "ticket": "ENG-102",
+        "picked_from": "3333333cccc",
+        "by": "lead",
+        "session": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+      },
+      {
+        "repo": "exporter",
+        "at": "2026-12-05T16:00:00Z",
+        "sha": "3333333cccc",
+        "branch": "sam/eng-102-export",
+        "subject": "Write the export in one pass",
+        "pushed": true,
+        "ticket": "ENG-102",
+        "picked_from": "",
+        "by": "peer",
+        "session": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"
+      },
+      {
+        "repo": "exporter",
+        "at": "2026-12-04T11:00:00Z",
+        "sha": "4444444dddd",
+        "branch": "sam/eng-102-export",
+        "subject": "Read rollups from the topic",
+        "pushed": true,
+        "ticket": "ENG-102",
+        "picked_from": "",
+        "by": "other",
+        "session": ""
+      },
+      {
+        "repo": "collector",
+        "at": "2026-12-04T09:00:00Z",
+        "sha": "5555555eeee",
+        "branch": "sam/eng-101-rollups",
+        "subject": "Emit one rollup per source",
+        "pushed": true,
+        "ticket": "ENG-101",
+        "picked_from": "",
+        "by": "peer",
+        "session": "cccccccc-cccc-cccc-cccc-cccccccccccc"
+      },
+      {
+        "repo": "infra",
+        "at": "2026-12-03T09:00:00Z",
+        "sha": "6666666ffff",
+        "branch": "main",
+        "subject": "Pin the provider version",
+        "pushed": true,
+        "ticket": "",
+        "picked_from": "",
+        "by": "lead",
+        "session": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+      }
+    ],
+    "brief": {
+      "before": "Counts are exported once a day.",
+      "after": "Counts are exported every hour.",
+      "at": "2026-12-01T09:00:00Z"
+    },
+    "parts": [
+      {"repo": "collector", "part": "Emits an hourly rollup per source", "feeds": [{"repo": "exporter", "label": "rollup topic"}]},
+      {"repo": "exporter", "part": "Reads rollups, writes the export file", "feeds": []},
+      {"repo": "infra", "part": "Queue and bucket for the export", "feeds": [{"repo": "exporter", "label": "queue and bucket"}]}
+    ],
+    "tasks": [
+      {
+        "id": "t1",
+        "repo": "exporter",
+        "ticket": "ENG-102",
+        "session": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+        "tag": "TASK",
+        "title": "Write the export in one pass",
+        "asked_by": "export-lead",
+        "asked_at": "2026-12-05T15:00:00Z",
+        "replied_at": "2026-12-05T16:10:00Z",
+        "outcome": "The export is written in one pass.",
+        "ready_for_you": "Copy 3333333 and 7777777 to dev, then tell Sam.",
+        "ready_done": [
+          {
+            "names": "3333333",
+            "sha": "2222222bbbb",
+            "branch": "dev",
+            "by": "lead",
+            "session": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+            "at": "2026-12-06T08:00:00Z"
+          }
+        ]
+      },
+      {
+        "id": "t2",
+        "repo": "collector",
+        "ticket": "ENG-101",
+        "session": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+        "tag": "TASK",
+        "title": "Emit one rollup per source",
+        "asked_by": "export-lead",
+        "asked_at": "2026-12-04T08:00:00Z",
+        "replied_at": "2026-12-04T09:10:00Z",
+        "outcome": "One rollup per source is emitted.",
+        "ready_for_you": ""
+      }
+    ],
+    "decisions": [],
+    "steps": [],
+    "next": [],
+    "problems": []
+  }
+]
