@@ -138,17 +138,26 @@ function markAlong(path: MapPath, stretch: Stretch, taken: Point[], gap: number)
 	return points[free ?? fits[0]];
 }
 
-/** Where every node, arrow and hand-off of the map goes, in px */
-export function mapGeometry(work: Work, layout: MapLayout, size: MapSize): MapGeometry {
-	const { w, h, colGap, rowGap, reach, run, r } = size;
+/** Where every node, arrow and hand-off of the map goes, in px; `heights` gives a repo's box its own height */
+export function mapGeometry(
+	work: Work,
+	layout: MapLayout,
+	size: MapSize,
+	heights?: Map<string, number>
+): MapGeometry {
+	const { w, colGap, rowGap, reach, run, r } = size;
 	const left = (col: number) => GUTTER + col * (w + colGap);
-	const top = (row: number) => PAD + row * (h + rowGap);
+	const height = (repo: string) => heights?.get(repo) ?? size.h;
+	const rowH: number[] = Array(layout.rows).fill(0);
+	for (const n of layout.nodes) rowH[n.row] = Math.max(rowH[n.row], height(n.repo));
+	const tops = [PAD];
+	for (let row = 1; row < layout.rows; row++) tops.push(tops[row - 1] + rowH[row - 1] + rowGap);
 	const colOf = new Map(layout.nodes.map((n) => [n.repo, n.col]));
 	const rowOf = new Map(layout.nodes.map((n) => [n.repo, n.row]));
 	const nodes = new Map<string, Box>(
-		layout.nodes.map((n) => [n.repo, { x: left(n.col), y: top(n.row), w, h }])
+		layout.nodes.map((n) => [n.repo, { x: left(n.col), y: tops[n.row], w, h: height(n.repo) }])
 	);
-	const gridBottom = top(layout.rows - 1) + h;
+	const gridBottom = tops[layout.rows - 1] + rowH[layout.rows - 1];
 
 	let lanes = 0;
 	const lane = () => {
@@ -160,8 +169,8 @@ export function mapGeometry(work: Work, layout: MapLayout, size: MapSize): MapGe
 	function across(from: string, to: string, dy: number, inset: number, endY?: number) {
 		const a = nodes.get(from)!;
 		const b = nodes.get(to)!;
-		const start: Point = [a.x + w, a.y + h / 2 + dy];
-		const end: Point = [b.x - inset, endY ?? b.y + h / 2 + dy];
+		const start: Point = [a.x + w, a.y + a.h / 2 + dy];
+		const end: Point = [b.x - inset, endY ?? b.y + b.h / 2 + dy];
 		if (colOf.get(to)! - colOf.get(from)! > 1) {
 			const { low, shift } = lane();
 			const down = start[0] + run + 6 + shift;
@@ -198,7 +207,7 @@ export function mapGeometry(work: Work, layout: MapLayout, size: MapSize): MapGe
 				rowOf.get(p.from)! - rowOf.get(q.from)! || colOf.get(p.from)! - colOf.get(q.from)!
 		);
 		list.forEach((pair, i) => {
-			const at = list.length === 1 ? h / 2 : h * (0.2 + (0.6 * (i + 0.5)) / list.length);
+			const at = list.length === 1 ? b.h / 2 : b.h * (0.2 + (0.6 * (i + 0.5)) / list.length);
 			endY.set(JSON.stringify([pair.from, to]), b.y + at);
 		});
 	}
@@ -222,7 +231,7 @@ export function mapGeometry(work: Work, layout: MapLayout, size: MapSize): MapGe
 	);
 	/** Where a back route leaves a node: its bottom, or through its gutter when a node sits below */
 	const leg = (repo: string): Point[] => {
-		const { x, y } = nodes.get(repo)!;
+		const { x, y, h } = nodes.get(repo)!;
 		if (lowestRepos.has(repo)) return [[x + w / 2, y + h]];
 		return [
 			[x, y + h / 2 + DROP],
@@ -233,15 +242,11 @@ export function mapGeometry(work: Work, layout: MapLayout, size: MapSize): MapGe
 	const steps = new Map(work.steps.map((s) => [s.id, s]));
 	const repeats = new Map<string, number>();
 	const gap = 2 * r + 4;
-	// A repeated forward hand-off between one pair runs beside the first, one number and a gap away
-	const lanesBeside = [
-		DROP,
-		-DROP,
-		DROP + gap,
-		-DROP - gap,
-		DROP + 2 * gap,
-		-DROP - 2 * gap
-	].filter((dy) => Math.abs(dy) <= h / 2 - 2);
+	// A repeated forward hand-off between one pair runs beside the first, one number and a gap away, within the shorter box
+	const lanesBeside = (h: number) =>
+		[DROP, -DROP, DROP + gap, -DROP - gap, DROP + 2 * gap, -DROP - 2 * gap].filter(
+			(dy) => Math.abs(dy) <= h / 2 - 2
+		);
 	const marks: Point[] = [];
 	const routes: DrawnRoute[] = layout.routes.map((route) => {
 		const step = steps.get(route.id);
@@ -253,14 +258,15 @@ export function mapGeometry(work: Work, layout: MapLayout, size: MapSize): MapGe
 		let path: MapPath;
 		let mark: Point;
 		if (route.shape === 'forward') {
-			const dy = lanesBeside[k % lanesBeside.length];
+			const beside = lanesBeside(Math.min(nodes.get(route.from)!.h, nodes.get(route.to)!.h));
+			const dy = beside[k % beside.length];
 			const drawn = across(route.from, route.to, dy, 0);
 			path = drawn.path;
 			mark = markAlong(path, drawn.stretch, marks, gap);
 		} else if (route.shape === 'side') {
-			const { x, y } = nodes.get(route.from)!;
+			const { x, y, h } = nodes.get(route.from)!;
 			const target = nodes.get(route.to)!;
-			const [y1, y2] = [y + h / 2 + DROP, target.y + h / 2 + DROP];
+			const [y1, y2] = [y + h / 2 + DROP, target.y + target.h / 2 + DROP];
 			const out = x - (reach * 4) / 3;
 			const start: Point = [x, y1];
 			const segment = {
