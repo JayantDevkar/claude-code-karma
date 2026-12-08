@@ -1,0 +1,293 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, render } from '@testing-library/svelte';
+import type { Work, WorkCommit, WorkTicket } from '$lib/api-types';
+import CreditLine from '$lib/components/works/CreditLine.svelte';
+import SessionMark from '$lib/components/works/SessionMark.svelte';
+import SessionStrip from '$lib/components/works/SessionStrip.svelte';
+import StageRail from '$lib/components/works/StageRail.svelte';
+import { IDS, KEPT, NOT_READ, OLDER, ONE_REPO } from './fixtures/works-chain';
+
+afterEach(cleanup);
+
+const NOW = Date.parse('2026-12-04T13:00:00Z');
+
+const ticketOf = (work: Work, key: string): WorkTicket => {
+	const found = work.tickets.find((t) => t.key === key);
+	if (!found) throw new Error(`no ticket ${key}`);
+	return found;
+};
+
+const commitOf = (work: Work, sha: string): WorkCommit => {
+	const found = work.tickets.flatMap((t) => t.commits).find((c) => c.sha.startsWith(sha));
+	if (!found) throw new Error(`no commit ${sha}`);
+	return found;
+};
+
+const stops = (container: HTMLElement) => [...container.querySelectorAll('[data-stop]')];
+
+describe('StageRail', () => {
+	it('four stops with states from the record, and a label that reads every stage', () => {
+		const { container, getByRole } = render(StageRail, {
+			props: { stages: ticketOf(KEPT, 'ENG-103').stages, label: 'ENG-103' }
+		});
+		expect(stops(container).map((s) => s.getAttribute('data-stop'))).toEqual([
+			'branch',
+			'pr',
+			'dev',
+			'main'
+		]);
+		expect(stops(container).map((s) => s.getAttribute('data-state'))).toEqual([
+			'filled',
+			'hollow',
+			'filled',
+			'empty'
+		]);
+		expect(getByRole('img').getAttribute('aria-label')).toBe(
+			'ENG-103: branch reached Dec 5; PR not recorded; on dev reached Dec 6; on main not reached'
+		);
+		for (const text of ['branch', 'PR', 'on dev', 'on main']) {
+			expect(container.textContent).toContain(text);
+		}
+		expect(container.textContent).toContain('Dec 5');
+		expect(container.textContent).toContain('Dec 6');
+	});
+
+	it('dev with no PR draws PR hollow with "not recorded"', () => {
+		const { container } = render(StageRail, {
+			props: { stages: ticketOf(KEPT, 'ENG-103').stages }
+		});
+		const pr = container.querySelector('[data-stop="pr"]')!;
+		expect(pr.getAttribute('data-state')).toBe('hollow');
+		expect(pr.textContent).toContain('not recorded');
+		expect(container.querySelector('[data-stop="main"]')!.textContent).not.toContain(
+			'not recorded'
+		);
+	});
+
+	it('a lost stop is dashed and says "no longer on dev"', () => {
+		const { container, getByRole } = render(StageRail, {
+			props: { stages: ticketOf(KEPT, 'ENG-102').stages }
+		});
+		const dev = container.querySelector('[data-stop="dev"]')!;
+		expect(dev.getAttribute('data-state')).toBe('lost');
+		expect(dev.textContent).toContain('no longer on dev');
+		const dot = dev.querySelector('[data-dot]')!;
+		expect(dot.className).toContain('border-dashed');
+		expect(dot.className).toContain('border-[var(--warning)]');
+		expect(getByRole('img').getAttribute('aria-label')).toContain('no longer on dev');
+	});
+
+	it('the line ends at the furthest filled stop', () => {
+		const reach = (key: string) => {
+			const { container } = render(StageRail, {
+				props: { stages: ticketOf(KEPT, key).stages }
+			});
+			const line = container.querySelector<HTMLElement>('[data-line]');
+			const furthest = stops(container).filter((s) => s.hasAttribute('data-furthest'));
+			expect(furthest).toHaveLength(1);
+			if (line)
+				expect(furthest[0].getAttribute('data-stop')).toBe(line.getAttribute('data-to'));
+			const result = [line?.getAttribute('data-to') ?? null, line?.style.width ?? null];
+			cleanup();
+			return result;
+		};
+		expect(reach('ENG-101')).toEqual(['main', '75%']);
+		expect(reach('ENG-103')).toEqual(['dev', '50%']);
+		// the lost dev stop does not carry the line past PR
+		expect(reach('ENG-102')).toEqual(['pr', '25%']);
+		// one stop filled: nothing to draw a line to
+		expect(reach('ENG-104')).toEqual([null, null]);
+	});
+
+	it('null stages reads "Stages not read" and draws no stop', () => {
+		const { container, getByText, queryByRole } = render(StageRail, {
+			props: { stages: null }
+		});
+		expect(getByText('Stages not read')).toBeTruthy();
+		expect(stops(container)).toHaveLength(0);
+		expect(container.querySelector('[data-line]')).toBeNull();
+		expect(queryByRole('img')).toBeNull();
+	});
+
+	it('box size reserves two lines for a note under every stop, whatever the note', () => {
+		const reserved = (stages: WorkTicket['stages']) => {
+			const { container } = render(StageRail, { props: { stages, size: 'box' } });
+			const found = [...container.querySelectorAll('[data-note]')].map((n) =>
+				n.className.split(' ').filter((c) => /^(min-)?h-/.test(c))
+			);
+			cleanup();
+			return found;
+		};
+		const bare = reserved(ticketOf(KEPT, 'ENG-101').stages);
+		const noted = reserved(ticketOf(KEPT, 'ENG-102').stages);
+		expect(bare).toHaveLength(4);
+		expect(noted).toEqual(bare);
+		expect(bare.every((heights) => heights.join() === 'h-6')).toBe(true);
+	});
+});
+
+describe('CreditLine', () => {
+	const props = (commit: WorkCommit, over: { showRepo?: boolean; plain?: boolean } = {}) => ({
+		work: KEPT,
+		commit,
+		now: NOW,
+		...over
+	});
+
+	it('"by timing" and "no session found" are in the text', () => {
+		const timing = render(CreditLine, { props: props(commitOf(KEPT, '2222')) });
+		expect(timing.container.textContent).toContain('export-lead · by timing');
+		expect(timing.container.querySelector('[data-mark]')!.getAttribute('data-mark')).toBe(
+			'ring'
+		);
+		cleanup();
+		const none = render(CreditLine, { props: props(commitOf(KEPT, '3333')) });
+		expect(none.container.textContent).toContain('no session found');
+		expect(none.container.querySelector('[data-mark]')!.getAttribute('data-mark')).toBe(
+			'dashed'
+		);
+	});
+
+	it('an unknown way is shown as written', () => {
+		const { container } = render(CreditLine, { props: props(commitOf(KEPT, '4444')) });
+		expect(container.textContent).toContain('sam-spare · pairing');
+		expect(container.querySelector('[data-mark]')!.getAttribute('data-mark')).toBe('ring');
+	});
+
+	it('no link for a session karma has not indexed, and none at all when plain', () => {
+		const collector = commitOf(KEPT, 'dddd');
+		const linked = render(CreditLine, { props: props(collector) });
+		expect(linked.container.querySelectorAll('a')).toHaveLength(1);
+		expect(linked.container.querySelector('a')!.getAttribute('href')).toBe(
+			`/s/${IDS.collector}`
+		);
+		cleanup();
+		// the exporter session is in the list but has no ref
+		const unindexed = render(CreditLine, { props: props(commitOf(KEPT, 'ffff')) });
+		expect(unindexed.container.textContent).toContain('eng-100-exporter');
+		expect(unindexed.container.querySelectorAll('a')).toHaveLength(0);
+		cleanup();
+		const plain = render(CreditLine, { props: props(collector, { plain: true }) });
+		expect(plain.container.textContent).toContain('eng-100-collector');
+		expect(plain.container.querySelectorAll('a')).toHaveLength(0);
+	});
+
+	it('shows the repo only when asked, and the age when the time reads', () => {
+		const commit = commitOf(KEPT, 'dddd');
+		const bare = render(CreditLine, { props: props(commit) });
+		expect(bare.container.textContent).toMatch(/eng-100-collector\s*·\s*3 h ago/);
+		cleanup();
+		const withRepo = render(CreditLine, { props: props(commit, { showRepo: true }) });
+		expect(withRepo.container.textContent).toMatch(
+			/eng-100-collector\s*·\s*collector\s*·\s*3 h ago/
+		);
+		cleanup();
+		const noTime = render(CreditLine, { props: props({ ...commit, at: '' }) });
+		expect(noTime.container.textContent).not.toContain('ago');
+	});
+});
+
+describe('SessionStrip', () => {
+	const entries = (container: HTMLElement) => [...container.querySelectorAll('li[data-session]')];
+	const details = (container: HTMLElement) =>
+		entries(container).map((li) => li.querySelector('[data-detail]')!.textContent);
+
+	it('record order, letters A B C, "leads now" on one entry', () => {
+		const { container } = render(SessionStrip, { props: { work: KEPT } });
+		const lis = entries(container);
+		expect(lis.map((li) => li.getAttribute('data-session'))).toEqual(
+			KEPT.sessions.map((s) => s.id)
+		);
+		expect(lis.map((li) => li.querySelector('[data-mark]')!.textContent)).toEqual([
+			'A',
+			'B',
+			'C',
+			'D',
+			'E'
+		]);
+		const leading = lis.filter((li) => li.textContent!.includes('leads now'));
+		expect(leading.map((li) => li.getAttribute('data-session'))).toEqual([IDS.lead]);
+		expect(lis[0].textContent).toContain('export-lead');
+		expect(details(container)).toEqual([
+			'lead · 3 commits · 1 by timing',
+			'agent · 5 commits',
+			'agent · 4 commits',
+			'agent · 0 commits',
+			'borrowed · 1 commit'
+		]);
+		expect(container.textContent).toContain('1 commit with no session found');
+		expect(
+			container.querySelector('[data-unknown] [data-mark]')!.getAttribute('data-mark')
+		).toBe('dashed');
+	});
+
+	it('an unknown join word is shown as written', () => {
+		const { container } = render(SessionStrip, { props: { work: KEPT } });
+		const spare = container.querySelector(`li[data-session="${IDS.spare}"] [data-detail]`)!;
+		expect(spare.textContent).toMatch(/^borrowed · /);
+		cleanup();
+		const tookLead = render(SessionStrip, { props: { work: ONE_REPO } });
+		expect(details(tookLead.container)).toEqual([
+			'lead · 6 commits · 1 by timing',
+			'took the lead · 2 commits'
+		]);
+		cleanup();
+		const made = render(SessionStrip, {
+			props: {
+				work: {
+					...ONE_REPO,
+					sessions: ONE_REPO.sessions.map((s) => ({ ...s, how: 'commit' as const }))
+				}
+			}
+		});
+		expect(details(made.container)[0]).toMatch(/^made a commit · /);
+	});
+
+	it('nothing for a Work with no sessions; no "leads now" for a closed Work', () => {
+		for (const work of [OLDER, NOT_READ]) {
+			const { container } = render(SessionStrip, { props: { work } });
+			expect(container.textContent?.trim()).toBe('');
+			expect(container.querySelector('ul')).toBeNull();
+			cleanup();
+		}
+		const closed = render(SessionStrip, { props: { work: { ...KEPT, closed: '2026-12-08' } } });
+		expect(entries(closed.container)).toHaveLength(KEPT.sessions.length);
+		expect(closed.container.textContent).not.toContain('leads now');
+	});
+});
+
+describe('SessionMark', () => {
+	it("a mark's classes do not depend on the session", () => {
+		const classes = (mark: 'solid' | 'ring' | 'dashed', letter: string) => {
+			const { container } = render(SessionMark, { props: { mark, letter } });
+			const el = container.querySelector('[data-mark]')!;
+			expect(el.getAttribute('aria-hidden')).toBe('true');
+			cleanup();
+			return el.className;
+		};
+		for (const mark of ['solid', 'ring', 'dashed'] as const) {
+			expect(classes(mark, 'A')).toBe(classes(mark, 'B'));
+			expect(classes(mark, 'A')).toBe(classes(mark, 'AB'));
+		}
+		expect(
+			new Set([classes('solid', 'A'), classes('ring', 'A'), classes('dashed', 'A')]).size
+		).toBe(3);
+		// across a whole strip, every solid mark is drawn the same
+		const strip = render(SessionStrip, { props: { work: KEPT } });
+		const solid = [...strip.container.querySelectorAll('li[data-session] [data-mark]')].map(
+			(el) => el.className
+		);
+		expect(new Set(solid).size).toBe(1);
+		cleanup();
+		// and a credit to two different sessions
+		const first = render(CreditLine, {
+			props: { work: KEPT, commit: commitOf(KEPT, 'dddd'), now: NOW }
+		});
+		const a = first.container.querySelector('[data-mark]')!.className;
+		cleanup();
+		const second = render(CreditLine, {
+			props: { work: KEPT, commit: commitOf(KEPT, 'ffff'), now: NOW }
+		});
+		expect(second.container.querySelector('[data-mark]')!.className).toBe(a);
+	});
+});
