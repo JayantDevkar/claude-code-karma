@@ -1314,7 +1314,7 @@ describe('TaskDigest', () => {
 		vi.fn().mockResolvedValue({ ok: true, json: async () => ({ request, reply }) });
 	it('digests a recorded task and keeps the raw text closed', () => {
 		const { container } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		expect([...container.querySelectorAll('dt')].map((d) => d.textContent)).toEqual([
 			'Why',
@@ -1337,7 +1337,7 @@ describe('TaskDigest', () => {
 		const fetchMock = texts();
 		vi.stubGlobal('fetch', fetchMock);
 		const { container, findByText } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		expect(fetchMock).not.toHaveBeenCalled();
 		await fireEvent.click(container.querySelector('summary')!);
@@ -1347,7 +1347,7 @@ describe('TaskDigest', () => {
 	it('says when the raw text could not be loaded', async () => {
 		vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')));
 		const { container, findByText } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		await fireEvent.click(container.querySelector('summary')!);
 		expect(await findByText('Could not load the text')).toBeTruthy();
@@ -1356,7 +1356,7 @@ describe('TaskDigest', () => {
 		vi.stubGlobal('fetch', texts('r', 'p'));
 		const task = { ...t1, ready_for_you: 'Apply the change in dev.', cut: true };
 		const { container, findByText } = render(TaskDigest, {
-			props: { task, workKey: 'ENG-100', now: NOW }
+			props: { task, work: WORK, now: NOW }
 		});
 		expect([...container.querySelectorAll('dt')].map((d) => d.textContent)).toContain(
 			'Handed back to you'
@@ -1366,7 +1366,7 @@ describe('TaskDigest', () => {
 	});
 	it('shows only what a task has', () => {
 		const { container, getByText } = render(TaskDigest, {
-			props: { task: t2, workKey: 'ENG-100', now: NOW }
+			props: { task: t2, work: WORK, now: NOW }
 		});
 		expect(getByText('Add the export bucket')).toBeTruthy();
 		expect(container.textContent).toMatch(/No reply yet/);
@@ -1376,7 +1376,7 @@ describe('TaskDigest', () => {
 		const fetchMock = texts();
 		vi.stubGlobal('fetch', fetchMock);
 		const { container, findByText } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		const summary = container.querySelector('summary')!;
 		await fireEvent.click(summary);
@@ -1389,7 +1389,7 @@ describe('TaskDigest', () => {
 	it('shows the request and reply as plain text, with line breaks kept', async () => {
 		vi.stubGlobal('fetch', texts('Ask <b>now</b>\nthen wait', 'DONE'));
 		const { container, findByText } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		await fireEvent.click(container.querySelector('summary')!);
 		const request = await findByText(/Ask <b>now<\/b>/);
@@ -1399,7 +1399,7 @@ describe('TaskDigest', () => {
 	it('keeps the line breaks of its free-text fields and folds each by CSS to four lines', () => {
 		const task = { ...t1, ready_for_you: 'Apply in dev.\nThen tell Sam.' };
 		const { container } = render(TaskDigest, {
-			props: { task, workKey: 'ENG-100', now: NOW }
+			props: { task, work: WORK, now: NOW }
 		});
 		const dd = (label: string) =>
 			[...container.querySelectorAll('dt')].find((d) => d.textContent === label)!
@@ -1427,7 +1427,7 @@ describe('TaskDigest', () => {
 	it('offers the whole of a long field, and keeps it in the page while folded', async () => {
 		const goal = 'A large account runs out of memory. '.repeat(12).trim();
 		const { container, getByRole } = render(TaskDigest, {
-			props: { task: { ...t1, goal }, workKey: 'ENG-100', now: NOW }
+			props: { task: { ...t1, goal }, work: WORK, now: NOW }
 		});
 		const block = container.querySelector('dd [data-clamp-text]')!;
 		expect(block.textContent).toBe(goal);
@@ -1440,19 +1440,19 @@ describe('TaskDigest', () => {
 	});
 	it('links the session only when karma has indexed it', () => {
 		const { container } = render(TaskDigest, {
-			props: { task: t2, workKey: 'ENG-100', now: NOW }
+			props: { task: t2, work: WORK, now: NOW }
 		});
 		expect(container.querySelector('a[data-task-session]')).toBeNull();
 	});
 	it('does not carry one task raw text over to another', async () => {
 		vi.stubGlobal('fetch', texts());
 		const { container, findByText, queryByText, rerender } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		await fireEvent.click(container.querySelector('summary')!);
 		await findByText(/\[TASK\] Read row files/);
 		vi.stubGlobal('fetch', texts('[TASK] Add the bucket', 'DONE: added'));
-		await rerender({ task: t2, workKey: 'ENG-100', now: NOW });
+		await rerender({ task: t2, work: WORK, now: NOW });
 		expect(await findByText(/\[TASK\] Add the bucket/)).toBeTruthy();
 		expect(queryByText(/Read row files/)).toBeNull();
 	});
@@ -1460,7 +1460,7 @@ describe('TaskDigest', () => {
 		const first = texts('[TASK] Add the bucket', '');
 		vi.stubGlobal('fetch', first);
 		const { container, findByText, rerender } = render(TaskDigest, {
-			props: { task: t2, workKey: 'ENG-100', now: NOW }
+			props: { task: t2, work: WORK, now: NOW }
 		});
 		await fireEvent.click(container.querySelector('summary')!);
 		await findByText('Not recorded');
@@ -1469,7 +1469,7 @@ describe('TaskDigest', () => {
 		vi.stubGlobal('fetch', second);
 		await rerender({
 			task: { ...t2, answered_at: '2026-12-01T12:10:00Z' },
-			workKey: 'ENG-100',
+			work: WORK,
 			now: NOW
 		});
 		expect(await findByText('DONE: bucket added')).toBeTruthy();
@@ -1479,18 +1479,18 @@ describe('TaskDigest', () => {
 		const fetchMock = texts();
 		vi.stubGlobal('fetch', fetchMock);
 		const { container, findByText, rerender } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		await fireEvent.click(container.querySelector('summary')!);
 		await findByText(/\[TASK\] Read row files/);
-		await rerender({ task: { ...t1 }, workKey: 'ENG-100', now: NOW + 30_000 });
+		await rerender({ task: { ...t1 }, work: WORK, now: NOW + 30_000 });
 		expect(await findByText(/\[TASK\] Read row files/)).toBeTruthy();
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 	it('says the text could not be loaded when the answer is an error status', async () => {
 		vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404 }));
 		const { container, findByText } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		await fireEvent.click(container.querySelector('summary')!);
 		expect(await findByText('Could not load the text')).toBeTruthy();
@@ -1505,7 +1505,7 @@ describe('TaskDigest', () => {
 			});
 		vi.stubGlobal('fetch', fetchMock);
 		const { container, findByText, queryByText } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		const summary = container.querySelector('summary')!;
 		await fireEvent.click(summary);
@@ -1520,7 +1520,7 @@ describe('TaskDigest', () => {
 		const fetchMock = texts();
 		vi.stubGlobal('fetch', fetchMock);
 		const { container, findByText, queryByText } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		const summary = container.querySelector('summary')!;
 		await fireEvent.click(summary);

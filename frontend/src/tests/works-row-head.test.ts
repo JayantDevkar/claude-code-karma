@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/svelte';
 import type { Work } from '$lib/api-types';
 import WorkRowHead from '$lib/components/works/WorkRowHead.svelte';
-import { ONE_REPO } from './fixtures/works-chain';
+import { IDS, ONE_REPO, UNNAMED_LEAD } from './fixtures/works-chain';
 import { WORK, unrecorded } from './fixtures/works-command-center';
 
 afterEach(cleanup);
@@ -62,8 +62,21 @@ describe('WorkRowHead', () => {
 	});
 
 	it('shows no lead line for a Work with no lead', () => {
-		const { queryByText } = head({ ...WORK, lead: '' });
+		const { queryByText } = head({ ...WORK, lead: '', lead_session: '' });
 		expect(queryByText(/idle/)).toBeNull();
+	});
+
+	it("names a lead the record leaves unnamed by its leading session's id, with its state", () => {
+		const id8 = IDS.schedNight.slice(0, 8);
+		const { getByText } = head(UNNAMED_LEAD);
+		expect(getByText(`${id8} · busy`)).toBeTruthy();
+		cleanup();
+		const named = head({
+			...UNNAMED_LEAD,
+			sessions: ONE_REPO.sessions,
+			lead_session: ''
+		});
+		expect(named.getByText('sched-night · busy')).toBeTruthy();
 	});
 
 	it('reads a closed Work as Closed, with its lead but no lead state', () => {

@@ -5,7 +5,7 @@ import type { Writable } from 'svelte/store';
 import type { WorksResponse } from '$lib/api-types';
 import { installMemoryStorage } from './fixtures/memory-storage';
 import { WORK, unrecorded } from './fixtures/works-command-center';
-import { KEPT, ONE_REPO } from './fixtures/works-chain';
+import { IDS, KEPT, ONE_REPO, UNNAMED_LEAD, manyTickets } from './fixtures/works-chain';
 import Harness from './fixtures/WorksPageHarness.svelte';
 
 const env = vi.hoisted(() => ({ browser: false }));
@@ -263,6 +263,19 @@ describe('works page: the board', () => {
 			[...scheduler.querySelectorAll('[data-chip]')].map((c) => c.getAttribute('data-chip'))
 		).toEqual(['ENG-144', 'ENG-143', 'ENG-141', 'ENG-142']);
 		expect(container.querySelectorAll('a a')).toHaveLength(0);
+	});
+
+	it('"+N" in a crowded cell still goes to the Work', () => {
+		const work = manyTickets(KEPT, 'exporter', 8);
+		const { getByRole } = render(Harness, props([work]));
+		const more = getByRole('link', { name: '2 more tickets, PR' });
+		expect(more.getAttribute('href')).toBe('/works/ENG-100');
+	});
+
+	it("names a lead the record leaves unnamed by its leading session's id, with its state", () => {
+		const { container, getByText } = render(Harness, props([UNNAMED_LEAD]));
+		const row = container.querySelector('tr[data-row="ENG-140"]')!;
+		expect(row.contains(getByText(`${IDS.schedNight.slice(0, 8)} · busy`))).toBe(true);
 	});
 
 	it('names each row for assistive technology by its key and title', () => {

@@ -2254,6 +2254,9 @@ export interface TaskProof {
 	at: string;
 	who: string;
 	way: string;
+	/** The credited session's id; empty when none */
+	session: string;
+	raw_way: string;
 }
 
 export interface WorkBranch {

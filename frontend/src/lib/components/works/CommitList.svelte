@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Work, WorkCommit } from '$lib/api-types';
-	import { stageDate } from '$lib/utils/works-chain';
+	import { foundWords, stageDate } from '$lib/utils/works-chain';
 	import CreditLine from './CreditLine.svelte';
 
 	interface Props {
@@ -18,13 +18,6 @@
 
 	// older output holds only the newest commits of each repo, so a count of the rest would be wrong
 	const cut = $derived(work.read === 'kept' && total > commits.length);
-
-	/** Words for a commit that is no longer where it was made; empty for one that is */
-	function foundWords(c: WorkCommit): string {
-		if (c.found === 'gone') return 'gone with its branch';
-		if (c.found === 'rewritten') return 'rewritten';
-		return c.found === 'other' ? c.raw_found : '';
-	}
 </script>
 
 {#if commits.length}

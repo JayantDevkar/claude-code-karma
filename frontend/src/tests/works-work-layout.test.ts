@@ -5,7 +5,15 @@ import type { Writable } from 'svelte/store';
 import type { Work, WorksResponse } from '$lib/api-types';
 import { installMemoryStorage, MemoryStorage } from './fixtures/memory-storage';
 import { unrecorded, WORK } from './fixtures/works-command-center';
-import { KEPT, NOT_READ, OLDER, ONE_REPO } from './fixtures/works-chain';
+import {
+	IDS,
+	KEPT,
+	NOT_READ,
+	OLDER,
+	ONE_REPO,
+	UNNAMED_LEAD,
+	manyTickets
+} from './fixtures/works-chain';
 import Harness from './fixtures/WorkLayoutHarness.svelte';
 
 vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn(), goto: vi.fn() }));
@@ -301,6 +309,29 @@ describe('one Work: who leads, the sessions and the board', () => {
 		expect(closed.container.textContent).not.toContain(NOTE);
 	});
 
+	it("a lead the record leaves unnamed reads as its leading session's id, with its state and the note", () => {
+		const id8 = IDS.schedNight.slice(0, 8);
+		const { container } = mount(UNNAMED_LEAD);
+		expect(leadLine(container)).toBe(`Led by ${id8} · busy · ${NOTE}`);
+		expect(container.textContent).not.toContain('No lead recorded');
+		const leading = container.querySelector(`li[data-session="${IDS.schedNight}"]`)!;
+		expect(leading.textContent).toContain('leads now');
+		cleanup();
+		const ref = { uuid: IDS.schedNight, project_encoded_name: '-Users-sam-sched', title: null };
+		const linked = mount({ ...UNNAMED_LEAD, lead_session_ref: ref });
+		const lead = linked.container.querySelector('header p a')!;
+		expect(lead.textContent).toBe(id8);
+		expect(lead.getAttribute('href')).toBe(`/s/${IDS.schedNight}`);
+		cleanup();
+		const none = mount({
+			...UNNAMED_LEAD,
+			lead_session: '',
+			sessions: [],
+			lead_reads_decisions: null
+		});
+		expect(leadLine(none.container)).toBe('No lead recorded · busy');
+	});
+
 	it('draws the sessions strip under the lead line', () => {
 		const { container } = mount(KEPT);
 		const header = container.querySelector('header')!;
@@ -426,12 +457,24 @@ describe('one Work: who leads, the sessions and the board', () => {
 		expect(said.container.querySelector('[data-session]')).toBeNull();
 	});
 
-	it('not read: "Stages not read" in place of the board\'s chips', () => {
-		const { container } = mount(NOT_READ);
-		const rows = [...container.querySelectorAll('table [data-row]')];
-		expect(rows).toHaveLength(3);
-		for (const row of rows) expect(row.textContent).toContain('Stages not read');
-		expect(container.querySelector('table [data-chip]')).toBeNull();
+	it('not read: the board keeps its heading and says "Stages not read" once, with no table', () => {
+		const { container, getByRole } = mount(NOT_READ);
+		const heading = getByRole('heading', { level: 2, name: 'How far each ticket has got' });
+		const section = heading.closest('section')!;
+		expect(section.querySelector('table')).toBeNull();
+		expect(container.querySelector('table')).toBeNull();
+		expect(section.textContent!.match(/Stages not read/g)).toHaveLength(1);
+		expect(container.querySelector('[data-chip]')).toBeNull();
 		expect(container.querySelector('[data-session]')).toBeNull();
+	});
+
+	it('"+N" in a crowded cell goes to that repo\'s panel', () => {
+		const { container, getByRole } = mount(manyTickets(KEPT, 'exporter', 8));
+		const more = getByRole('link', { name: '2 more tickets, PR' });
+		expect(more.textContent!.trim()).toBe('+2');
+		expect(more.getAttribute('href')).toBe('/works/ENG-100/exporter');
+		expect(more.closest('[data-row]')?.getAttribute('data-row')).toBe('exporter');
+		expect(more.className).toContain('min-w-6');
+		expect(container.querySelector('a a')).toBeNull();
 	});
 });

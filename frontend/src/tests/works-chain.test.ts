@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { Work, WorkCommit, WorkStage, WorkStepRec, WorkTicket } from '$lib/api-types';
+import type {
+	TaskProof,
+	Work,
+	WorkCommit,
+	WorkStage,
+	WorkStepRec,
+	WorkTicket
+} from '$lib/api-types';
 import {
 	COLUMN_LABEL,
 	STAGE_LABEL,
@@ -7,13 +14,13 @@ import {
 	boxPlan,
 	credit,
 	feedLines,
+	foundWords,
 	isOneRepo,
 	lastCommit,
 	nextStep,
 	notStartedWord,
 	proofLine,
 	proofLines,
-	proofWords,
 	railNoted,
 	railStops,
 	railText,
@@ -248,6 +255,18 @@ describe('credit', () => {
 		expect(credit(KEPT, { ...base, way: 'none', session: IDS.exporter }).mark).toBe('dashed');
 	});
 
+	it('way none is the dashed mark with no letter and no session, whatever session the commit names', () => {
+		for (const session of [IDS.exporter, IDS.lead, IDS.stranger, '']) {
+			expect(credit(KEPT, { ...base, way: 'none', session })).toEqual({
+				mark: 'dashed',
+				letter: '',
+				words: 'no session found',
+				name: '',
+				session: null
+			});
+		}
+	});
+
 	it('rings a credit by timing with the name and "by timing"', () => {
 		const c = credit(KEPT, { who: 'export-lead', way: 'timing', session: IDS.lead });
 		expect(c).toMatchObject({ mark: 'ring', letter: 'A', words: 'export-lead · by timing' });
@@ -361,55 +380,89 @@ describe('credit', () => {
 	});
 });
 
-describe('proofWords', () => {
-	const found = { who: 'eng-100-exporter' };
+const proofOf = (over: Partial<TaskProof> = {}): TaskProof => ({
+	names: 'a1a1a1a',
+	branch: 'dev',
+	at: noon(6),
+	who: 'eng-100-exporter',
+	way: 'output',
+	session: IDS.exporter,
+	raw_way: '',
+	...over
+});
 
-	it('is the name alone for output, moment and other, since a proof has no raw word', () => {
-		for (const way of ['output', 'moment', 'other']) {
-			expect(proofWords({ ...found, way })).toBe('eng-100-exporter');
-		}
+describe("a proof's credit", () => {
+	const UNNAMED = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+	const withUnnamed: Work = {
+		...KEPT,
+		sessions: [...KEPT.sessions, { ...KEPT.sessions[2], id: UNNAMED, name: '', ref: null }]
+	};
+
+	it('a proof credited to a listed session with no name reads its id, as the commit does', () => {
+		const proof = proofOf({ who: '', session: UNNAMED });
+		expect(proofLine(withUnnamed, proof)).toBe(
+			`commit a1a1a1a is on dev · cccccccc · ${day(noon(6))}`
+		);
+		expect(credit(withUnnamed, proof).words).toBe('cccccccc');
 	});
 
-	it('adds "by timing" for timing', () => {
-		expect(proofWords({ ...found, way: 'timing' })).toBe('eng-100-exporter · by timing');
+	it('a proof by a session not in the Work\'s list reads its id and "not in this Work\'s list"', () => {
+		expect(proofLine(KEPT, proofOf({ who: '', session: IDS.stranger }))).toBe(
+			`commit a1a1a1a is on dev · 99999999 · not in this Work's list · ${day(noon(6))}`
+		);
 	});
 
-	it('says "no session found" for way none and for no name', () => {
-		expect(proofWords({ ...found, way: 'none' })).toBe('no session found');
-		for (const way of ['output', 'moment', 'timing', 'other']) {
-			expect(proofWords({ who: '', way })).toBe('no session found');
-		}
+	it('a proof with a way the record words its own way reads the name and that word', () => {
+		const paired = proofOf({
+			who: 'sam-spare',
+			session: IDS.spare,
+			way: 'other',
+			raw_way: 'pairing'
+		});
+		expect(proofLine(KEPT, paired)).toBe(
+			`commit a1a1a1a is on dev · sam-spare · pairing · ${day(noon(6))}`
+		);
 	});
 
-	it('words a proof as credit words a commit with the same name and way', () => {
-		for (const way of ['output', 'moment', 'timing', 'none']) {
-			const c = { way, who: found.who, session: IDS.exporter };
-			expect(proofWords({ ...found, way })).toBe(credit(KEPT, c).words);
+	it('for every way, a proof words its credit as credit() words a commit with the same four fields', () => {
+		const credited: [string, string][] = [
+			['eng-100-exporter', IDS.exporter],
+			['', UNNAMED],
+			['', IDS.stranger],
+			['report-lead', IDS.reportLead],
+			['', '']
+		];
+		for (const work of [withUnnamed, OLDER]) {
+			for (const way of ['output', 'moment', 'timing', 'none', 'other']) {
+				for (const [who, session] of credited) {
+					const raw_way = way === 'other' ? 'pairing' : '';
+					const words = credit(work, { way, raw_way, who, session }).words;
+					expect(proofLine(work, proofOf({ way, raw_way, who, session }))).toBe(
+						`commit a1a1a1a is on dev · ${words} · ${day(noon(6))}`
+					);
+				}
+			}
 		}
 	});
 });
 
 describe('proofLine', () => {
-	const proof = {
-		names: 'a1a1a1a',
-		branch: 'dev',
-		at: noon(6),
-		who: 'eng-100-exporter',
-		way: 'output'
-	};
+	const proof = proofOf();
 
 	it('reads the id, the branch, how it is credited and the date', () => {
-		expect(proofLine(proof)).toBe(
+		expect(proofLine(KEPT, proof)).toBe(
 			`commit a1a1a1a is on dev · eng-100-exporter · ${day(noon(6))}`
 		);
-		expect(proofLine({ ...proof, way: 'timing' })).toBe(
+		expect(proofLine(KEPT, { ...proof, way: 'timing' })).toBe(
 			`commit a1a1a1a is on dev · eng-100-exporter · by timing · ${day(noon(6))}`
 		);
 	});
 
 	it('cuts the id the hand-back wrote to 7 characters', () => {
-		expect(proofLine({ ...proof, names: 'a1a1a1a9c8d7e6' })).toMatch(/^commit a1a1a1a is on /);
-		expect(proofLine({ ...proof, names: 'a1a1' })).toMatch(/^commit a1a1 is on /);
+		expect(proofLine(KEPT, { ...proof, names: 'a1a1a1a9c8d7e6' })).toMatch(
+			/^commit a1a1a1a is on /
+		);
+		expect(proofLine(KEPT, { ...proof, names: 'a1a1' })).toMatch(/^commit a1a1 is on /);
 	});
 
 	it('is empty when the branch or the id is empty or only spaces', () => {
@@ -420,42 +473,57 @@ describe('proofLine', () => {
 			{ names: '  \t' },
 			{ names: '', branch: '' }
 		]) {
-			expect(proofLine({ ...proof, ...over })).toBe('');
+			expect(proofLine(KEPT, { ...proof, ...over })).toBe('');
 		}
 	});
 
 	it('leaves the date out when the time is missing or unreadable', () => {
-		expect(proofLine({ ...proof, at: '' })).toBe('commit a1a1a1a is on dev · eng-100-exporter');
-		expect(proofLine({ ...proof, at: 'soon', who: '' })).toBe(
+		expect(proofLine(KEPT, { ...proof, at: '' })).toBe(
+			'commit a1a1a1a is on dev · eng-100-exporter'
+		);
+		expect(proofLine(KEPT, { ...proof, at: 'soon', who: '', session: '' })).toBe(
 			'commit a1a1a1a is on dev · no session found'
 		);
 	});
 });
 
 describe('proofLines', () => {
-	const proof = {
-		names: 'a1a1a1a',
-		branch: 'dev',
-		at: noon(6),
-		who: 'eng-100-exporter',
-		way: 'output'
-	};
+	const proof = proofOf();
 
 	it('is one line per proof that can be shown, in order', () => {
 		const second = { ...proof, names: 'b2b2b2b', branch: 'main' };
-		expect(proofLines([proof, second])).toEqual([proofLine(proof), proofLine(second)]);
-		expect(proofLines([])).toEqual([]);
+		expect(proofLines(KEPT, [proof, second])).toEqual([
+			proofLine(KEPT, proof),
+			proofLine(KEPT, second)
+		]);
+		expect(proofLines(KEPT, [])).toEqual([]);
 	});
 
 	it('leaves out a proof with no branch or no id, and keeps the rest', () => {
-		const lines = proofLines([{ ...proof, branch: '' }, proof, { ...proof, names: ' ' }]);
-		expect(lines).toEqual([proofLine(proof)]);
+		const lines = proofLines(KEPT, [{ ...proof, branch: '' }, proof, { ...proof, names: ' ' }]);
+		expect(lines).toEqual([proofLine(KEPT, proof)]);
 		expect(
-			proofLines([
+			proofLines(KEPT, [
 				{ ...proof, branch: ' ' },
 				{ ...proof, names: '' }
 			])
 		).toEqual([]);
+	});
+});
+
+describe('foundWords', () => {
+	const commit = (found: string, raw_found = ''): WorkCommit => ({
+		...KEPT.tickets[0].commits[0],
+		found,
+		raw_found
+	});
+
+	it('says nothing for a commit that is here, and names where the others went', () => {
+		expect(foundWords(commit('here'))).toBe('');
+		expect(foundWords(commit('rewritten'))).toBe('rewritten');
+		expect(foundWords(commit('gone'))).toBe('gone with its branch');
+		expect(foundWords(commit('other', 'stashed'))).toBe('stashed');
+		expect(foundWords(commit('other'))).toBe('');
 	});
 });
 

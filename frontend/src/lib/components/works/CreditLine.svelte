@@ -11,9 +11,11 @@
 		showRepo?: boolean;
 		/** No link at all, for a line that sits inside a link */
 		plain?: boolean;
+		/** Where the commit went, from foundWords, said after the time; empty says nothing */
+		found?: string;
 	}
 
-	let { work, commit, now, showRepo = false, plain = false }: Props = $props();
+	let { work, commit, now, showRepo = false, plain = false, found = '' }: Props = $props();
 
 	const who = $derived(credit(work, commit));
 	const when = $derived(ago(commit.at, now));
@@ -40,6 +42,9 @@
 		{/if}
 		{#if when}
 			<span class="text-[var(--text-muted)]">· {when}</span>
+		{/if}
+		{#if found}
+			<span class="text-[var(--text-muted)]">· {found}</span>
 		{/if}
 	</span>
 </span>

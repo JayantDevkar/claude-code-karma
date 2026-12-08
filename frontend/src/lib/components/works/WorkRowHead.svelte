@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { TriangleAlert } from 'lucide-svelte';
 	import type { Work } from '$lib/api-types';
-	import { changedSince, workChip, workCounts, workHref } from '$lib/utils/works-view';
+	import { changedSince, leadName, workChip, workCounts, workHref } from '$lib/utils/works-view';
 	import StateChip from './StateChip.svelte';
 
 	interface Props {
@@ -20,6 +20,7 @@
 	const counts = $derived(workCounts(work, joined));
 	const chip = $derived(workChip(work));
 
+	const lead = $derived(leadName(work));
 	const leadState = $derived(!work.closed && work.lead_state ? work.lead_state : '');
 
 	const checksLine = $derived(
@@ -69,9 +70,9 @@
 	</div>
 	<div class="space-y-1 text-xs text-[var(--text-secondary)]">
 		<StateChip tone={chip.tone} label={chip.label} />
-		{#if work.lead}
+		{#if lead}
 			<p class="[overflow-wrap:anywhere]">
-				<span class="sr-only">Lead </span>{work.lead}{leadState ? ` · ${leadState}` : ''}
+				<span class="sr-only">Lead </span>{lead}{leadState ? ` · ${leadState}` : ''}
 			</p>
 		{/if}
 		{#if after}

@@ -168,6 +168,8 @@ def test_older_proofs():
             "at": "2026-12-06T08:00:00Z",
             "who": "export-lead",
             "way": "timing",
+            "session": LEAD,
+            "raw_way": "",
         }
     ]
     assert "ready_done" not in raw_work()["tasks"][1]
@@ -653,6 +655,8 @@ def test_proofs_take_credit_from_the_kept_commit():
             "at": "2026-12-05T15:00:00.000Z",
             "who": "export-night",
             "way": "output",
+            "session": NIGHT,
+            "raw_way": "",
         },
         {
             "names": "fefefef",
@@ -660,10 +664,71 @@ def test_proofs_take_credit_from_the_kept_commit():
             "at": "2026-12-06T12:00:00.000Z",
             "who": "",
             "way": "none",
+            "session": "",
+            "raw_way": "",
         },
     ]
     assert t2["proofs"] == []
     assert problems == []
+
+
+def test_a_proof_carries_the_session_and_raw_way_of_its_commit():
+    raw = kept_raw()
+    done = raw["tasks"][0]["ready_done"]
+    # a by a listed session with no name; 9 by a way the record words its own way
+    done[:] = [
+        {**done[0], "names": "aaaaaaa", "sha": sha("a")},
+        {**done[0], "names": "9999999", "sha": sha("9")},
+    ]
+    work, problems = kept(raw)
+    assert [
+        (p["session"], p["who"], p["way"], p["raw_way"]) for p in work["tasks"][0]["proofs"]
+    ] == [
+        (MADE, "", "output", ""),
+        (SPARE, "sam-spare", "other", "pairing"),
+    ]
+    assert problems == []
+
+
+def test_a_commit_with_no_credit_credits_nobody():
+    raw = kept_raw()
+    del kept_commit(raw, "d")["credit"]
+    kept_commit(raw, "6")["credit"] = None
+    kept_commit(raw, "b")["credit"] = "lead"
+    work, problems = kept(raw)
+    commits = {c["sha"]: c for c in ticket(work, "ENG-102")["commits"]}
+    for chars in "d6b":
+        commit = commits[sha(chars)]
+        assert (commit["way"], commit["raw_way"], commit["session"], commit["who"]) == (
+            "none",
+            "",
+            "",
+            "",
+        )
+    # an object with a way the record words its own way stays as written
+    assert (commits[sha("9")]["way"], commits[sha("9")]["raw_way"]) == ("other", "pairing")
+    assert problems == ["1 field of the commits in the record could not be read"]
+
+
+def test_a_live_branch_with_no_repo_matches_on_its_tickets_repo():
+    before = ticket(kept()[0], "ENG-102")
+    raw = kept_raw()
+    assert raw["tickets"][1]["key"] == "ENG-102"
+    raw["tickets"][1]["branches"][0]["repo"] = ""
+    work, problems = kept(raw)
+    eng_102 = ticket(work, "ENG-102")
+    assert eng_102["branches"][0]["stages"] == before["branches"][0]["stages"] != []
+    assert [b["name"] for b in eng_102["kept_branches"]] == ["sam/eng-102-try"]
+    assert problems == []
+
+
+def test_a_dropped_ticket_with_no_key_does_not_silence_a_ticketless_branch():
+    raw = kept_raw()
+    raw["kept"]["dropped_tickets"].append({"key": "", "repo": "infra", "title": "No key"})
+    template = raw["kept"]["branches"][2]
+    raw["kept"]["branches"].append({**template, "ticket": "", "name": "sam/no-ticket"})
+    _, problems = kept(raw)
+    assert problems == ["1 kept branch in the record names a ticket that is not in this Work"]
 
 
 def test_a_bad_kept_entry_is_said_and_the_ticket_stays():

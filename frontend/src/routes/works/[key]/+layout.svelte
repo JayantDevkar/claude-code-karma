@@ -19,6 +19,7 @@
 	import {
 		allNeeds,
 		handoffs,
+		leadName,
 		nextUnknown,
 		repoHref,
 		workHref,
@@ -117,6 +118,7 @@
 			? ' · its decisions are not read until it is named'
 			: ''
 	);
+	const lead = $derived(work ? leadName(work) : '');
 
 	const boardRows = $derived<BoardRow[]>(
 		work
@@ -124,7 +126,8 @@
 					id: name,
 					name,
 					work,
-					tickets: work.tickets.filter((t) => t.repo === name)
+					tickets: work.tickets.filter((t) => t.repo === name),
+					more: repoHref(work, name)
 				}))
 			: []
 	);
@@ -175,16 +178,16 @@
 						{/if}
 					</div>
 					<p class="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-						{#if work.lead}
+						{#if lead}
 							Led by {#if work.lead_session_ref}<a
 									href="/s/{encodeURIComponent(work.lead_session)}"
 									class="font-medium text-[var(--text-primary)] hover:underline"
-									>{work.lead}</a
+									>{lead}</a
 								>{:else}<span class="font-medium text-[var(--text-primary)]"
-									>{work.lead}</span
+									>{lead}</span
 								>{/if}{leadTail}{leadNote}
 						{:else}
-							No lead recorded{leadTail}
+							No lead recorded{leadTail}{leadNote}
 						{/if}
 					</p>
 					{#if work.read === 'kept'}
@@ -222,13 +225,17 @@
 						>
 							How far each ticket has got
 						</h2>
-						<StageBoard
-							rows={boardRows}
-							head={boardHead}
-							chip={panelOpen ? 'key' : 'title'}
-							now={ctx.now}
-							caption="How far each ticket has got"
-						/>
+						{#if work.read === 'none'}
+							<p class="text-sm text-[var(--text-muted)]">Stages not read</p>
+						{:else}
+							<StageBoard
+								rows={boardRows}
+								head={boardHead}
+								chip={panelOpen ? 'key' : 'title'}
+								now={ctx.now}
+								caption="How far each ticket has got"
+							/>
+						{/if}
 					</section>
 				{/if}
 

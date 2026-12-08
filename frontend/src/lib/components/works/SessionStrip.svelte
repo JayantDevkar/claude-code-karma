@@ -39,9 +39,17 @@
 					: 'border-[var(--border)]'}"
 			>
 				<SessionMark mark="solid" letter={sessionLetter(i)} />
-				<span class="font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]"
-					>{s.name || s.id.slice(0, 8)}</span
-				>
+				{#if s.ref}
+					<a
+						href="/s/{encodeURIComponent(s.id)}"
+						class="font-semibold text-[var(--text-primary)] underline underline-offset-2 [overflow-wrap:anywhere]"
+						>{s.name || s.id.slice(0, 8)}</a
+					>
+				{:else}
+					<span class="font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]"
+						>{s.name || s.id.slice(0, 8)}</span
+					>
+				{/if}
 				<span data-detail class="text-[var(--text-muted)]">{detail(s)}</span>
 				{#if s.leads && !work.closed}
 					<span

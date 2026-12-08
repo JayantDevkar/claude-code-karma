@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import type { WorkTask } from '$lib/api-types';
+	import type { Work, WorkTask } from '$lib/api-types';
 	import { API_BASE } from '$lib/config';
 	import { exchangeTime } from '$lib/utils/works';
 	import { proofLines } from '$lib/utils/works-chain';
@@ -9,11 +9,14 @@
 
 	interface Props {
 		task: WorkTask;
-		workKey: string;
+		/** The Work the task belongs to, which credits its proofs */
+		work: Work;
 		now: number;
 	}
 
-	let { task, workKey, now }: Props = $props();
+	let { task, work, now }: Props = $props();
+
+	const workKey = $derived(work.key);
 
 	interface RawText {
 		/** The Work, task and reply time the text was asked for, so it is never shown for another */
@@ -71,7 +74,7 @@
 		return taken === 'just now' ? 'under a minute' : taken;
 	});
 
-	const proofs = $derived(proofLines(task.proofs));
+	const proofs = $derived(proofLines(work, task.proofs));
 	const answered = $derived(!!task.answered_at || !!task.outcome);
 	const askedAgo = $derived(ago(task.asked_at, now) || 'age unknown');
 

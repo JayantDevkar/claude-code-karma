@@ -52,7 +52,7 @@
 	/** Only a hand-back line has proofs: they are the commits it names that were found */
 	function proofsOf(item: NeedItem): string[] {
 		const task = item.task;
-		return task && item.text === task.ready_for_you ? proofLines(task.proofs) : [];
+		return task && item.text === task.ready_for_you ? proofLines(item.work, task.proofs) : [];
 	}
 
 	/** "ENG-100 · infra · ENG-104 · 3 h ago", without what is empty or what this page already names */

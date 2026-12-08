@@ -8,6 +8,8 @@
 		/** The row header, for assistive technology; the `head` snippet is what shows */
 		name: string;
 		dimmed?: boolean;
+		/** Where a cell's "+N" goes; the Work when absent */
+		more?: string;
 	}
 
 	export const CHIPS_PER_CELL = 4;
@@ -105,7 +107,10 @@
 		class="block min-h-11 min-w-0 rounded-[10px] border border-[var(--border-hover)] bg-[var(--bg-base)] px-2 py-1 hover:border-[var(--text-faint)] hover:bg-[var(--bg-subtle)] {at.chip}"
 	>
 		{#if chip === 'title'}
-			<span class="block truncate text-xs">
+			<span
+				class="block truncate text-xs"
+				title={[ticket.key, ticket.title].filter(Boolean).join(' ')}
+			>
 				<span class="font-mono font-semibold text-[var(--text-primary)]">{ticket.key}</span>
 				<span class="text-[var(--text-muted)]">{ticket.title}</span>
 			</span>
@@ -207,9 +212,9 @@
 										{/each}
 										{#if more > 0}
 											<a
-												href={workHref(row.work)}
+												href={row.more ?? workHref(row.work)}
 												aria-label={moreName(more, col)}
-												class="inline-flex min-h-11 items-center self-start px-1 text-xs font-medium text-[var(--text-secondary)] underline underline-offset-2 hover:text-[var(--text-primary)]"
+												class="inline-flex min-h-11 min-w-6 items-center self-start px-1 text-xs font-medium text-[var(--text-secondary)] underline underline-offset-2 hover:text-[var(--text-primary)]"
 												>+{more}</a
 											>
 										{/if}

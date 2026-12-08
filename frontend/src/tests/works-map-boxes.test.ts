@@ -201,6 +201,40 @@ it('TicketBlock: the credit area always takes two lines and its title reads in f
 	}
 });
 
+it('TicketBlock: a last commit that was rewritten or is gone says so in the credit area and its title', () => {
+	const withLast = (patch: Partial<WorkCommit>) => {
+		const [first, ...rest] = ticketOf(KEPT, 'ENG-102').commits;
+		return withTicket(KEPT, 'ENG-102', { commits: [{ ...first, ...patch }, ...rest] });
+	};
+	for (const [patch, word] of [
+		[{ found: 'rewritten' }, 'rewritten'],
+		[{ found: 'gone' }, 'gone with its branch'],
+		[{ found: 'other', raw_found: 'stashed' }, 'stashed']
+	] as const) {
+		const area = block(withLast(patch), 'ENG-102').container.querySelector<HTMLElement>(
+			'[data-credit]'
+		)!;
+		expect(area.getAttribute('title')).toBe(`eng-100-exporter · 2 h ago · ${word}`);
+		expect(area.textContent).toContain(word);
+		expect(area.className).toContain('h-9');
+		expect(area.className).toContain('overflow-hidden');
+		cleanup();
+	}
+	const here = block(KEPT, 'ENG-102').container.querySelector('[data-credit]')!;
+	expect(here.getAttribute('title')).toBe('eng-100-exporter · 2 h ago');
+	expect(here.textContent).not.toMatch(/rewritten|gone/);
+});
+
+it('TicketBlock: the cut ticket link carries its key and title in full', () => {
+	for (const title of [true, false]) {
+		const link = block(KEPT, 'ENG-101', { title }).container.querySelector(
+			'[data-ticket-link]'
+		)!;
+		expect(link.getAttribute('title')).toBe('ENG-101 Emit hourly rollups');
+		cleanup();
+	}
+});
+
 describe('WorkMap boxes', () => {
 	const map = (
 		work: Work,
@@ -308,6 +342,23 @@ describe('WorkMap boxes', () => {
 		cleanup();
 		const quiet = map({ ...KEPT, repo_last: KEPT.repo_last.filter((c) => c.repo !== 'infra') });
 		expect(boxOf(quiet.container, 'infra').querySelector('[data-repo-last]')).toBeNull();
+	});
+
+	it('a repo-level last commit that was rewritten says so in the credit area and its title', () => {
+		const rewritten = {
+			...KEPT,
+			repo_last: KEPT.repo_last.map((c) =>
+				c.repo === 'infra' ? { ...c, found: 'rewritten' } : c
+			)
+		};
+		const { container } = map(rewritten);
+		const area = boxOf(container, 'infra').querySelector<HTMLElement>(
+			'[data-repo-last] [data-credit]'
+		)!;
+		expect(area.getAttribute('title')).toBe('export-lead · 3 d ago · rewritten');
+		expect(area.textContent).toContain('rewritten');
+		expect(area.className).toContain('h-9');
+		expect(area.querySelector('a')).toBeNull();
 	});
 
 	it('the repo last-done is not repeated when a shown ticket carries that commit', () => {

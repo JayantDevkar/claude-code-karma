@@ -1,15 +1,17 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/svelte';
-import type { TaskProof, WorkTask } from '$lib/api-types';
+import type { TaskProof, Work, WorkTask } from '$lib/api-types';
 import NeedsYou from '$lib/components/works/NeedsYou.svelte';
 import TaskDigest from '$lib/components/works/TaskDigest.svelte';
 import { needItems } from '$lib/utils/works-view';
+import { KEPT } from './fixtures/works-chain';
 import { unrecorded, WORK } from './fixtures/works-command-center';
 
 afterEach(cleanup);
 
 const NOW = Date.parse('2026-12-07T13:00:00Z');
 const AT = '2026-12-06T12:00:00Z';
+const EXPORTER = '33333333-3333-4333-8333-333333333333';
 
 /** The date a time reads as, worked out from local time so no test depends on the machine's zone */
 const day = (iso: string) => `Dec ${new Date(iso).getDate()}`;
@@ -20,8 +22,17 @@ const proof = (over: Partial<TaskProof> = {}): TaskProof => ({
 	at: AT,
 	who: 'eng-100-exporter',
 	way: 'output',
+	session: EXPORTER,
+	raw_way: '',
 	...over
 });
+
+/** A kept Work that lists the exporter session with no name */
+const UNNAMED: Work = {
+	...WORK,
+	read: 'kept',
+	sessions: [{ ...KEPT.sessions[2], id: EXPORTER, name: '' }]
+};
 
 /** A hand-back whose reply does not say "done" */
 const handBack = (over: Partial<WorkTask> = {}): WorkTask => ({
@@ -36,13 +47,13 @@ const handBack = (over: Partial<WorkTask> = {}): WorkTask => ({
 	...over
 });
 
-const digest = (task: WorkTask) =>
-	render(TaskDigest, { props: { task, workKey: 'ENG-100', now: NOW } });
+const digest = (task: WorkTask, work: Work = WORK) =>
+	render(TaskDigest, { props: { task, work, now: NOW } });
 
-const needs = (task: WorkTask, expanded = false) =>
+const needs = (task: WorkTask, expanded = false, work: Work = unrecorded()) =>
 	render(NeedsYou, {
 		props: {
-			items: needItems({ ...unrecorded(), tasks: [task] }),
+			items: needItems({ ...work, tasks: [task] }),
 			scopeLabel: 'all Works',
 			now: NOW,
 			expanded
@@ -67,6 +78,20 @@ describe('TaskDigest proof lines', () => {
 		expect(lines(none.container)[0].textContent).toBe(
 			`commit a1a1a1a is on dev · no session found · ${day(AT)}`
 		);
+	});
+
+	it("a proof credited to a listed session with no name reads that session's id, as its commit does", () => {
+		const task = handBack({ proofs: [proof({ who: '' })] });
+		const { container } = digest(task, UNNAMED);
+		const line = `commit a1a1a1a is on dev · 33333333 · ${day(AT)}`;
+		expect(lines(container)[0].textContent).toBe(line);
+		cleanup();
+		const listed = needs(task, false, {
+			...unrecorded(),
+			read: 'kept',
+			sessions: UNNAMED.sessions
+		});
+		expect(lines(listed.container)[0].textContent).toBe(line);
 	});
 
 	it('plain text: no link or other element inside the line', () => {

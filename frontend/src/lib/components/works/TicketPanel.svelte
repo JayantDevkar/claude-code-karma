@@ -135,7 +135,7 @@
 			{#if tasks.length}
 				<ul class="space-y-3">
 					{#each tasks as task (task.id)}
-						<li><TaskDigest {task} workKey={work.key} {now} /></li>
+						<li><TaskDigest {task} {work} {now} /></li>
 					{/each}
 				</ul>
 			{:else}

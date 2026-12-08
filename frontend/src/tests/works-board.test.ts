@@ -164,6 +164,25 @@ describe('StageBoard', () => {
 		expect(text(one.getByRole('link', { name: '1 more ticket, on main' }))).toBe('+1');
 	});
 
+	it('"+N" goes where its row says, else to the Work, and is at least 24 px wide', () => {
+		const work = manyTickets(ONE_REPO, 'scheduler', 8);
+		const view = board(byRepo(work).map((row) => ({ ...row, more: `/panel/${row.id}` })));
+		const more = view.getByRole('link', { name: '2 more tickets, on main' });
+		expect(more.getAttribute('href')).toBe('/panel/scheduler');
+		expect(more.className).toContain('min-w-6');
+		cleanup();
+		const plain = board(byRepo(work));
+		const fallback = plain.getByRole('link', { name: '2 more tickets, on main' });
+		expect(fallback.getAttribute('href')).toBe(workHref(work));
+		expect(fallback.className).toContain('min-w-6');
+	});
+
+	it('a title chip carries its key and title in full where the title is cut', () => {
+		const view = board(byRepo(KEPT), 'title');
+		const cut = view.container.querySelector('[data-chip="ENG-102"] .truncate');
+		expect(cut?.getAttribute('title')).toBe('ENG-102 Read rollups, write export file');
+	});
+
 	it('a Work that was not read says "Stages not read" and has no chips and no "not started"', () => {
 		const view = board(byWork(NOT_READ));
 		expect(chips(view)).toEqual([]);

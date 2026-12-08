@@ -148,7 +148,7 @@
 				>
 					Latest task
 				</h2>
-				<TaskDigest task={latest} workKey={work.key} {now} />
+				<TaskDigest task={latest} {work} {now} />
 			</section>
 		{/if}
 
@@ -234,7 +234,7 @@
 				</h2>
 				<ul class="space-y-3">
 					{#each loose as task (task.id)}
-						<li><TaskDigest {task} workKey={work.key} {now} /></li>
+						<li><TaskDigest {task} {work} {now} /></li>
 					{/each}
 				</ul>
 			</section>

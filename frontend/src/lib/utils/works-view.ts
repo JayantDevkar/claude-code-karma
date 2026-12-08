@@ -129,6 +129,12 @@ export function needsYou(work: Work, scope?: Scope): WorkStepRec[] {
 	return work.steps.filter((s) => asksTheUser(s) && inScope(s.repo, s.ticket, scope)).sort(byAt);
 }
 
+/** The recorded lead, else the leading session's name, else the lead session's first 8 characters; empty when none */
+export function leadName(work: Work): string {
+	const leading = work.sessions.find((s) => s.leads)?.name ?? '';
+	return work.lead || leading || work.lead_session.slice(0, 8);
+}
+
 export function workHref(work: Work): string {
 	return `/works/${encodeURIComponent(work.key)}`;
 }

@@ -335,6 +335,31 @@ describe('SessionStrip', () => {
 		expect(details(made.container)[0]).toMatch(/^made a commit · /);
 	});
 
+	it("links an entry's name to the session when karma has it, and only the name", () => {
+		const { container } = render(SessionStrip, { props: { work: KEPT } });
+		const lead = container.querySelector(`li[data-session="${IDS.lead}"]`)!;
+		const links = lead.querySelectorAll('a');
+		expect(links).toHaveLength(1);
+		expect(links[0].getAttribute('href')).toBe(`/s/${IDS.lead}`);
+		expect(links[0].textContent).toBe('export-lead');
+		expect(lead.querySelector('[data-detail]')!.closest('a')).toBeNull();
+		expect(lead.querySelector('[data-mark]')!.closest('a')).toBeNull();
+		// the exporter session is in the list but karma has not indexed it
+		const exporter = container.querySelector(`li[data-session="${IDS.exporter}"]`)!;
+		expect(exporter.querySelector('a')).toBeNull();
+		expect(exporter.textContent).toContain('eng-100-exporter');
+		expect(container.querySelectorAll('a')).toHaveLength(
+			KEPT.sessions.filter((s) => s.ref).length
+		);
+		expect(container.querySelector('a a')).toBeNull();
+		cleanup();
+		const odd = { ...KEPT.sessions[0], id: 'odd id/1', name: '' };
+		const named = render(SessionStrip, { props: { work: { ...KEPT, sessions: [odd] } } });
+		const link = named.container.querySelector('a')!;
+		expect(link.getAttribute('href')).toBe('/s/odd%20id%2F1');
+		expect(link.textContent).toBe('odd id/1');
+	});
+
 	it('nothing for a Work with no sessions; no "leads now" for a closed Work', () => {
 		for (const work of [OLDER, NOT_READ]) {
 			const { container } = render(SessionStrip, { props: { work } });

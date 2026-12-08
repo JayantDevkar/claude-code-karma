@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Work, WorkCommit, WorkStepRec } from '$lib/api-types';
-	import { boxPlan, credit, isOneRepo, type BoxPlan } from '$lib/utils/works-chain';
+	import { boxPlan, credit, foundWords, isOneRepo, type BoxPlan } from '$lib/utils/works-chain';
 	import { mapLayout } from '$lib/utils/works-map';
 	import {
 		boxHeight,
@@ -55,7 +55,9 @@
 	}
 
 	const creditText = (commit: WorkCommit) =>
-		[credit(work, commit).words, ago(commit.at, now)].filter(Boolean).join(' · ');
+		[credit(work, commit).words, ago(commit.at, now), foundWords(commit)]
+			.filter(Boolean)
+			.join(' · ');
 
 	const layout = $derived(mapLayout(work));
 	const cards = $derived(workRepos(work).map(card));
@@ -176,7 +178,7 @@
 				>{last.subject}</span
 			>
 			<span data-credit class="block h-9 overflow-hidden" title={creditText(last)}>
-				<CreditLine {work} commit={last} {now} plain />
+				<CreditLine {work} commit={last} {now} plain found={foundWords(last)} />
 			</span>
 		</span>
 	</div>

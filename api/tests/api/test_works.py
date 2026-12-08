@@ -587,6 +587,36 @@ def test_records_only_sets_read_none():
     assert works.build_works([{**RECORD, "activity": []}])[0].read == "older"
 
 
+def test_records_only_serves_no_chain():
+    raw = json.loads(KEPT.read_text())[0]
+    raw["brief"] = {"before": "One slow export", "after": "An hourly export", "at": ""}
+    raw["steps"] = [{"id": "s1", "kind": "action", "repo": "exporter", "text": "Add the flag"}]
+    joined = works.build_works([raw])[0]
+    w = works.build_works([raw], joined=False)[0]
+    assert (joined.read, w.read) == ("kept", "none")
+    assert joined.sessions and joined.repo_credits and joined.repo_last and joined.dropped
+    assert (w.sessions, w.repo_credits, w.repo_last, w.dropped) == ([], [], [], [])
+    assert (w.unknown_commits, w.lead_reads_decisions) == (0, None)
+    for t in w.tickets:
+        assert (t.stages, t.reached, t.commits, t.commit_count, t.kept_branches) == (
+            [],
+            "",
+            [],
+            0,
+            [],
+        )
+        assert [b.stages for b in t.branches] == [[] for _ in t.branches]
+    assert [t.proofs for t in w.tasks] == [[], []]
+    # what the record says outside the chain is still there
+    assert [t.key for t in w.tickets] == [t.key for t in joined.tickets]
+    assert [[b.name for b in t.branches] for t in w.tickets] == [
+        [b.name for b in t.branches] for t in joined.tickets
+    ]
+    assert [t.id for t in w.tasks] == [t.id for t in joined.tasks] == ["t1", "t2"]
+    assert [s.id for s in w.steps] == ["s1"]
+    assert w.brief == joined.brief and w.brief.after == "An hourly export"
+
+
 def test_older_chain_values_are_served(monkeypatch):
     from fastapi.testclient import TestClient
 

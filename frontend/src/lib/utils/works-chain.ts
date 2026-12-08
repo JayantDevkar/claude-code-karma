@@ -144,13 +144,13 @@ export function credit(
 	work: Work,
 	c: { way: string; raw_way?: string; session?: string; who: string }
 ): Credit {
-	const index = c.session ? work.sessions.findIndex((s) => s.id === c.session) : -1;
-	const session = index >= 0 ? work.sessions[index] : null;
-	const found = { letter: index >= 0 ? sessionLetter(index) : '', session };
 	const id = c.session ?? '';
 	if (c.way === 'none' || !id) {
-		return { mark: 'dashed', words: 'no session found', name: '', ...found };
+		return { mark: 'dashed', letter: '', words: 'no session found', name: '', session: null };
 	}
+	const index = work.sessions.findIndex((s) => s.id === id);
+	const session = index >= 0 ? work.sessions[index] : null;
+	const found = { letter: index >= 0 ? sessionLetter(index) : '', session };
 	const name = c.who || session?.name || id.slice(0, 8);
 	if (c.way === 'timing') {
 		return { mark: 'ring', words: `${name} · by timing`, name, ...found };
@@ -174,25 +174,26 @@ export function credit(
 	return { mark: 'solid', words: name, name, ...found };
 }
 
-/** How a found hand-back id is credited; a proof has no raw word, so `other` shows the name alone */
-export function proofWords(proof: Pick<TaskProof, 'who' | 'way'>): string {
-	if (proof.way === 'none' || !proof.who) return 'no session found';
-	return proof.way === 'timing' ? `${proof.who} · by timing` : proof.who;
-}
-
 /** "commit a1a1a1a is on dev · eng-100-exporter · Dec 6", or "" when the id or the branch is missing */
-export function proofLine(proof: TaskProof): string {
+export function proofLine(work: Work, proof: TaskProof): string {
 	const names = proof.names.trim().slice(0, 7);
 	const branch = proof.branch.trim();
 	if (!names || !branch) return '';
-	return [`commit ${names} is on ${branch}`, proofWords(proof), stageDate(proof.at)]
+	return [`commit ${names} is on ${branch}`, credit(work, proof).words, stageDate(proof.at)]
 		.filter(Boolean)
 		.join(' · ');
 }
 
 /** The lines a task's proofs draw; a proof that cannot be written whole draws none */
-export function proofLines(proofs: TaskProof[]): string[] {
-	return proofs.map(proofLine).filter(Boolean);
+export function proofLines(work: Work, proofs: TaskProof[]): string[] {
+	return proofs.map((proof) => proofLine(work, proof)).filter(Boolean);
+}
+
+/** Words for a commit that is no longer where it was made; empty for one that is */
+export function foundWords(c: Pick<WorkCommit, 'found' | 'raw_found'>): string {
+	if (c.found === 'gone') return 'gone with its branch';
+	if (c.found === 'rewritten') return 'rewritten';
+	return c.found === 'other' ? c.raw_found : '';
 }
 
 export function lastCommit(ticket: WorkTicket): WorkCommit | null {

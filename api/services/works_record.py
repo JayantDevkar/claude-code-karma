@@ -126,7 +126,10 @@ def _pr(value: Any) -> str:
 
 
 def _credit(value: Any) -> dict[str, str]:
-    return _entry({} if value is None else value, _of_text("session way"))
+    """A commit's credit; a missing or unreadable one credits nobody."""
+    if value is None:
+        return {"session": "", "way": "none"}
+    return _entry(value, _of_text("session way"))
 
 
 _BRIEF = _of_text("before after at")
@@ -435,26 +438,17 @@ def _proofs(
     raw: dict[str, Any],
     task_id: str,
     problems: list[str],
-    credit: Callable[[dict[str, Any]], tuple[str, str]],
+    credit: Callable[[dict[str, Any]], dict[str, str]],
 ) -> list[dict[str, Any]]:
-    """A task's delivered commits; `credit` gives each one's (who, way)."""
+    """A task's delivered commits; `credit` gives each one's session, who, way and raw_way."""
     noun = (f"delivered commit of {task_id}", f"delivered commits of {task_id}")
     found = _chain_entries(
         raw.get("ready_done"), noun, _DELIVERED, problems, lambda entry: bool(entry["sha"])
     )
-    proofs = []
-    for entry in found:
-        who, way = credit(entry)
-        proofs.append(
-            {
-                "names": entry["names"],
-                "branch": entry["branch"],
-                "at": entry["at"],
-                "who": who,
-                "way": way,
-            }
-        )
-    return proofs
+    return [
+        {"names": entry["names"], "branch": entry["branch"], "at": entry["at"], **credit(entry)}
+        for entry in found
+    ]
 
 
 def _older_proofs(
@@ -464,7 +458,12 @@ def _older_proofs(
         raw,
         task_id,
         problems,
-        lambda entry: (_who(work, entry["session"]), "timing" if entry["session"] else "none"),
+        lambda entry: {
+            "session": entry["session"],
+            "who": _who(work, entry["session"]),
+            "way": "timing" if entry["session"] else "none",
+            "raw_way": "",
+        },
     )
 
 
@@ -527,15 +526,18 @@ def _kept_ticket(
     def where(name: str) -> str:
         return f"the branch {name}" if name else f"a branch of {key}"
 
+    def place(branch: dict[str, Any]) -> tuple[str, str]:
+        return branch["repo"] or ticket["repo"], branch["name"]
+
     ticket["unread"] = False
     ticket["stages"] = _kept_stages(raw.get("stages"), key, problems)
     ticket["reached"] = _kept_reached(raw.get("reached"), key, problems)
     for branch in ticket["branches"]:
-        found = by_place.get((branch["repo"], branch["name"]))
+        found = by_place.get(place(branch))
         branch["stages"] = (
             _kept_stages(found["stages"], where(branch["name"]), problems) if found else []
         )
-    live = {(branch["repo"], branch["name"]) for branch in ticket["branches"]}
+    live = {place(branch) for branch in ticket["branches"]}
     ticket["kept_branches"] = []
     for entry in mine:
         if (entry["repo"], entry["name"]) in live:
@@ -633,7 +635,7 @@ def _kept(raw: dict[str, Any], work: dict[str, Any], problems: list[str]) -> Non
     branches = _chain_entries(chain.get("branches"), noun, _KEPT_BRANCH, problems)
     keys = {ticket["key"] for ticket in work["tickets"]}
     # A dropped ticket's branches stay in the record; they are left out without a line
-    gone = {entry["key"] for entry in dropped}
+    gone = {entry["key"] for entry in dropped if entry["key"]}
     strays = sum(1 for entry in branches if entry["ticket"] not in keys | gone)
     if strays:
         verb = "names" if strays == 1 else "name"
@@ -657,9 +659,9 @@ def _kept(raw: dict[str, Any], work: dict[str, Any], problems: list[str]) -> Non
     for commit in commits:
         by_sha.setdefault(commit["sha"], commit)
 
-    def credit(entry: dict[str, Any]) -> tuple[str, str]:
-        commit = by_sha.get(entry["sha"])
-        return (commit["who"], commit["way"]) if commit else ("", "none")
+    def credit(entry: dict[str, Any]) -> dict[str, str]:
+        commit = by_sha.get(entry["sha"], {"session": "", "who": "", "way": "none", "raw_way": ""})
+        return {name: commit[name] for name in ("session", "who", "way", "raw_way")}
 
     tasks = _first_by(raw.get("tasks"), _TASK, "id")
     for task in work["tasks"]:
@@ -729,7 +731,7 @@ def _cut_and_count(
     work["unknown_commits"] = unknown
 
 
-def normalize(raw: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+def normalize(raw: dict[str, Any], read_chain: bool = True) -> tuple[dict[str, Any], list[str]]:
     """The Work in karma's shape, and a line for each part of the record that could not be read."""
     try:
         problems = _texts(raw.get("problems"))
@@ -795,6 +797,9 @@ def normalize(raw: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
         problems.append("local-agent did not say which steps are next")
     work["steps"] = steps
     work["next_known"] = known
+    # Without it no stage, commit, session or proof is read, so read stays "none"
+    if not read_chain:
+        return work, problems
     chain = raw.get("kept")
     if isinstance(chain, dict) and chain.get("present") is True:
         _kept(raw, work, problems)

@@ -567,7 +567,9 @@ export const KEPT: Work = work({
 					branch: 'dev',
 					at: at(6, 9),
 					who: 'eng-100-exporter',
-					way: 'output'
+					way: 'output',
+					session: IDS.exporter,
+					raw_way: ''
 				}
 			]
 		})
@@ -826,6 +828,13 @@ export const ONE_REPO: Work = work({
 	],
 	parts: [{ repo: 'scheduler', part: 'All four tickets', feeds: [] }]
 });
+
+/** ONE_REPO as the record's own sample has it: no lead name, and the session that leads has none */
+export const UNNAMED_LEAD: Work = {
+	...ONE_REPO,
+	lead: '',
+	sessions: ONE_REPO.sessions.map((s) => (s.id === IDS.schedNight ? { ...s, name: '' } : s))
+};
 
 const olderCommit = (over: Partial<WorkCommit> & Pick<WorkCommit, 'repo' | 'sha' | 'ticket'>) =>
 	commit({ way: over.session ? 'timing' : 'none', ...over });

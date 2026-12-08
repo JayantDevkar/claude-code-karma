@@ -10,6 +10,7 @@ import {
 	hasActionSteps,
 	latestTask,
 	layerOf,
+	leadName,
 	needItems,
 	nextUnknown,
 	needsYou,
@@ -29,10 +30,22 @@ import {
 } from '$lib/utils/works-view';
 import { markSeen, readSeen } from '$lib/utils/works-seen';
 import { installMemoryStorage, MemoryStorage } from './fixtures/memory-storage';
+import { IDS, ONE_REPO, UNNAMED_LEAD } from './fixtures/works-chain';
 import { unrecorded, WORK } from './fixtures/works-command-center';
 
 const NOW = Date.parse('2026-12-01T13:00:00Z');
 const step = (id: string) => WORK.steps.find((s) => s.id === id)!;
+
+describe('leadName', () => {
+	it("the recorded lead, else the leading session's name, else the first 8 of lead_session, else empty", () => {
+		expect(leadName(WORK)).toBe('export-lead');
+		expect(leadName({ ...ONE_REPO, lead: '' })).toBe('sched-night');
+		expect(UNNAMED_LEAD.lead_session).toBe(IDS.schedNight);
+		expect(leadName(UNNAMED_LEAD)).toBe(IDS.schedNight.slice(0, 8));
+		expect(leadName({ ...UNNAMED_LEAD, lead_session: '' })).toBe('');
+		expect(leadName({ ...UNNAMED_LEAD, sessions: [], lead_session: '' })).toBe('');
+	});
+});
 
 describe('works view', () => {
 	it('ages', () => {
@@ -421,7 +434,15 @@ describe("works view: one rule for the Work's chip", () => {
 
 	it('a hand-back whose task has proofs is still listed', () => {
 		const proofs = [
-			{ names: 'abc1234', branch: 'main', at: '2026-12-01T10:00:00Z', who: '', way: 'output' }
+			{
+				names: 'abc1234',
+				branch: 'main',
+				at: '2026-12-01T10:00:00Z',
+				who: '',
+				way: 'output',
+				session: '',
+				raw_way: ''
+			}
 		];
 		const plain: Work = { ...unrecorded(), tasks: [handBack] };
 		const proven: Work = { ...unrecorded(), tasks: [{ ...handBack, proofs }] };

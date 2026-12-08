@@ -629,7 +629,9 @@
        "branch": "dev",
        "at": "2026-12-05T15:00:00.000Z",
        "who": "export-night",
-       "way": "output"
+       "way": "output",
+       "session": "66666666-6666-6666-6666-666666666666",
+       "raw_way": ""
       }
      ]
     },

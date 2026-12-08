@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Work, WorkTicket } from '$lib/api-types';
-	import { credit, ticketParts } from '$lib/utils/works-chain';
+	import { credit, foundWords, ticketParts } from '$lib/utils/works-chain';
 	import { ago, repoHref } from '$lib/utils/works-view';
 	import CreditLine from './CreditLine.svelte';
 	import StageRail from './StageRail.svelte';
@@ -18,10 +18,11 @@
 	const parts = $derived(ticketParts(work, ticket));
 	const commit = $derived(parts.last);
 	const elsewhere = $derived(!!commit && commit.repo !== ticket.repo);
-	// the credit line's own words, so a cut third line can still be read
+	const found = $derived(commit ? foundWords(commit) : '');
+	// the credit area's full text, for when its two lines cut it
 	const creditText = $derived(
 		commit
-			? [credit(work, commit).words, elsewhere ? commit.repo : '', ago(commit.at, now)]
+			? [credit(work, commit).words, elsewhere ? commit.repo : '', ago(commit.at, now), found]
 					.filter(Boolean)
 					.join(' · ')
 			: ''
@@ -36,6 +37,7 @@
 			data-ticket-link={ticket.key}
 			data-opener="ticket:{ticket.key}"
 			data-sveltekit-noscroll
+			title={[ticket.key, ticket.title].filter(Boolean).join(' ')}
 			class="block min-w-0 truncate hover:underline"
 		>
 			<span class="font-mono font-semibold text-[var(--text-primary)]">{ticket.key}</span>
@@ -59,7 +61,7 @@
 					>{commit.subject}</span
 				>
 				<span data-credit class="block h-9 overflow-hidden" title={creditText}>
-					<CreditLine {work} {commit} {now} showRepo={elsewhere} />
+					<CreditLine {work} {commit} {now} showRepo={elsewhere} {found} />
 				</span>
 			</span>
 		</div>

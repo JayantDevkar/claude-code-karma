@@ -149,6 +149,8 @@ class TaskProof(BaseModel):
     at: str = ""
     who: str = ""
     way: str = "none"
+    session: str = ""
+    raw_way: str = ""
 
 
 class WorkBranch(BaseModel):
@@ -548,10 +550,10 @@ def lookup_tickets(keys: set[str]) -> dict[str, TicketRef]:
     return {key.upper(): TicketRef(provider=provider, external_key=key) for provider, key in rows}
 
 
-def _read_work(item: dict[str, Any]) -> Work:
+def _read_work(item: dict[str, Any], joined: bool) -> Work:
     """One Work from its record; one that cannot be read still shows, with a problem line."""
     try:
-        record, problems = normalize(item)
+        record, problems = normalize(item, read_chain=joined)
         return Work.model_validate({**record, "problems": problems})
     except Exception as e:
         logger.warning("Works: could not read the record of %s: %s", item.get("key"), e)
@@ -575,10 +577,8 @@ def _read_work(item: dict[str, Any]) -> Work:
 
 
 def build_works(raw: list[dict[str, Any]], joined: bool = True) -> list[Work]:
-    works = [_read_work(item) for item in raw if isinstance(item, dict) and item.get("key")]
-    if not joined:
-        for w in works:
-            w.read = "none"
+    # Without local-agent's joined view the chain is not read, so none of it is served
+    works = [_read_work(item, joined) for item in raw if isinstance(item, dict) and item.get("key")]
     uuids = (
         {w.lead_session for w in works if w.lead_session}
         | {p.session_id for w in works for p in w.peers if p.session_id}
