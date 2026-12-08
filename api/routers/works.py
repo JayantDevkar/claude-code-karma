@@ -127,7 +127,7 @@ class WorkKeptBranch(BaseModel):
     name: str = ""
     repo: str = ""
     pr: str = ""
-    mark: str = "gone"  # gone | history
+    mark: str = "gone"  # gone | history | origin
     gone_at: str = ""
     stages: list[WorkStage] = Field(default_factory=list)
 
@@ -583,6 +583,7 @@ def build_works(raw: list[dict[str, Any]], joined: bool = True) -> list[Work]:
         {w.lead_session for w in works if w.lead_session}
         | {p.session_id for w in works for p in w.peers if p.session_id}
         | {t.session for w in works for t in w.tasks if t.session}
+        | {s.id for w in works for s in w.sessions if s.id}
     )
     sessions = lookup_sessions(uuids)
     tickets = lookup_tickets({t.key.upper() for w in works for t in w.tickets if t.key})
@@ -590,6 +591,8 @@ def build_works(raw: list[dict[str, Any]], joined: bool = True) -> list[Work]:
         w.lead_session_ref = sessions.get(w.lead_session)
         for p in w.peers:
             p.session = sessions.get(p.session_id)
+        for s in w.sessions:
+            s.ref = sessions.get(s.id)
         for task in w.tasks:
             task.session_ref = sessions.get(task.session)
         for t in w.tickets:

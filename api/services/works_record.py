@@ -117,6 +117,18 @@ def _of_text(names: str) -> dict[str, Callable[[Any], Any]]:
     return dict.fromkeys(names.split(), _text)
 
 
+def _pr(value: Any) -> str:
+    """A kept branch's PR in the words a live branch gives it: "PR #17 merged"."""
+    if value is None:
+        return ""
+    pr = _entry(value, {"number": _number, "state": _text})
+    return f"PR #{pr['number']} {pr['state']}".strip() if pr["number"] else ""
+
+
+def _credit(value: Any) -> dict[str, str]:
+    return _entry({} if value is None else value, _of_text("session way"))
+
+
 _BRIEF = _of_text("before after at")
 _PART = {**_of_text("repo part"), "feeds": _entries(_of_text("repo label"))}
 _TASK = {
@@ -150,6 +162,27 @@ _TICKET = {**_of_text("key repo title status"), "branches": _raw, "links": _raw}
 _REACHED = _of_text("stage at")
 _ACTIVITY = _of_text("repo at sha branch subject ticket picked_from session")
 _DELIVERED = _of_text("names sha branch session at")
+# The kept chain, under the record's `kept`
+_STAGE = _of_text("stage at at_is left_at")
+_AT_IS = frozenset({"reached", "first_seen"})
+# The flags that decide a mark or a claim are read raw, so a missing one is never taken as False
+_KEPT_BRANCH = {
+    **_of_text("repo name ticket gone_at"),
+    "counts": _raw,
+    "in_repo": _raw,
+    "pr": _pr,
+    "stages": _raw,
+}
+_KEPT_COMMIT = {
+    **_of_text("repo sha at subject ticket picked_from found"),
+    "branches": _texts,
+    "credit": _credit,
+}
+_SESSION = {**_of_text("id name repo how replaced_at"), "decisions_read": _raw, "leads": _flag}
+_DROPPED = _of_text("key repo title")
+# The record's words where karma's differ
+_HOW_WORDS = {"made_commit": "commit"}
+_FOUND_WORDS = {"in_repo": "here"}
 _PEER = {
     **_of_text(
         "repo name bg_id session_id state needs asked asked_by asked_at replied replied_at doing since"
@@ -398,23 +431,41 @@ def _older_commit(work: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]
     }
 
 
-def _older_proofs(
-    raw: dict[str, Any], task_id: str, work: dict[str, Any], problems: list[str]
+def _proofs(
+    raw: dict[str, Any],
+    task_id: str,
+    problems: list[str],
+    credit: Callable[[dict[str, Any]], tuple[str, str]],
 ) -> list[dict[str, Any]]:
+    """A task's delivered commits; `credit` gives each one's (who, way)."""
     noun = (f"delivered commit of {task_id}", f"delivered commits of {task_id}")
     found = _chain_entries(
         raw.get("ready_done"), noun, _DELIVERED, problems, lambda entry: bool(entry["sha"])
     )
-    return [
-        {
-            "names": entry["names"],
-            "branch": entry["branch"],
-            "at": entry["at"],
-            "who": _who(work, entry["session"]),
-            "way": "timing" if entry["session"] else "none",
-        }
-        for entry in found
-    ]
+    proofs = []
+    for entry in found:
+        who, way = credit(entry)
+        proofs.append(
+            {
+                "names": entry["names"],
+                "branch": entry["branch"],
+                "at": entry["at"],
+                "who": who,
+                "way": way,
+            }
+        )
+    return proofs
+
+
+def _older_proofs(
+    raw: dict[str, Any], task_id: str, work: dict[str, Any], problems: list[str]
+) -> list[dict[str, Any]]:
+    return _proofs(
+        raw,
+        task_id,
+        problems,
+        lambda entry: (_who(work, entry["session"]), "timing" if entry["session"] else "none"),
+    )
 
 
 def _older(raw: dict[str, Any], work: dict[str, Any], problems: list[str]) -> None:
@@ -430,10 +481,195 @@ def _older(raw: dict[str, Any], work: dict[str, Any], problems: list[str]) -> No
         task["proofs"] = _older_proofs(tasks.get(task["id"], {}), task["id"], work, problems)
 
 
+def _kept_stages(value: Any, where: str, problems: list[str]) -> list[dict[str, Any]]:
+    """The stages the record keeps for a ticket or a branch, in its order."""
+    stops = _chain_entries(
+        value,
+        (f"stage of {where}", f"stages of {where}"),
+        _STAGE,
+        problems,
+        lambda entry: entry["stage"] in STAGES and entry["at_is"] in _AT_IS,
+    )
+    return [
+        {"stage": s["stage"], "at": s["at"], "at_kind": s["at_is"], "lost": bool(s["left_at"])}
+        for s in stops
+    ]
+
+
+def _kept_reached(value: Any, key: str, problems: list[str]) -> str:
+    """The furthest stage the record gives a ticket, "" when it gives none."""
+    try:
+        stage = _entry({} if value is None else value, {"stage": _text})["stage"]
+    except _Unreadable:
+        stage = None
+    if stage is None or (stage and stage not in STAGES):
+        problems.append(f"the furthest stage of {key} in the record could not be read")
+        return ""
+    return stage
+
+
+def _mark(entry: dict[str, Any]) -> str:
+    if not entry["counts"]:
+        return "history"
+    return "origin" if entry["in_repo"] else "gone"
+
+
+def _kept_ticket(
+    raw: dict[str, Any],
+    ticket: dict[str, Any],
+    by_place: dict[tuple[str, str], dict[str, Any]],
+    mine: list[dict[str, Any]],
+    problems: list[str],
+) -> None:
+    """A ticket's stages and its branches' stages; its kept branches are the ones not live."""
+    key = ticket["key"]
+
+    def where(name: str) -> str:
+        return f"the branch {name}" if name else f"a branch of {key}"
+
+    ticket["unread"] = False
+    ticket["stages"] = _kept_stages(raw.get("stages"), key, problems)
+    ticket["reached"] = _kept_reached(raw.get("reached"), key, problems)
+    for branch in ticket["branches"]:
+        found = by_place.get((branch["repo"], branch["name"]))
+        branch["stages"] = (
+            _kept_stages(found["stages"], where(branch["name"]), problems) if found else []
+        )
+    live = {(branch["repo"], branch["name"]) for branch in ticket["branches"]}
+    ticket["kept_branches"] = []
+    for entry in mine:
+        if (entry["repo"], entry["name"]) in live:
+            continue
+        if not (isinstance(entry["counts"], bool) and isinstance(entry["in_repo"], bool)):
+            problems.append(f"{where(entry['name'])} in the record could not be read")
+            continue
+        ticket["kept_branches"].append(
+            {
+                "name": entry["name"],
+                "repo": entry["repo"],
+                "pr": entry["pr"],
+                "mark": _mark(entry),
+                "gone_at": entry["gone_at"],
+                "stages": _kept_stages(entry["stages"], where(entry["name"]), problems),
+            }
+        )
+
+
+def _kept_sessions(value: Any, problems: list[str]) -> tuple[list[dict[str, Any]], set[str]]:
+    """Sessions in record order, and the ids whose `decisions_read` is given; a bad id is left out and said."""
+    noun = ("session", "sessions")
+    sessions: list[dict[str, Any]] = []
+    said: set[str] = set()
+    seen: set[str] = set()
+    repeats = 0
+    for entry in _chain_entries(value, noun, _SESSION, problems, lambda entry: bool(entry["id"])):
+        if entry["id"] in seen:
+            repeats += 1
+            continue
+        seen.add(entry["id"])
+        how, raw_how = _word(_HOW_WORDS.get(entry["how"], entry["how"]), JOIN_WORDS)
+        reads = entry["decisions_read"]
+        if isinstance(reads, bool):
+            said.add(entry["id"])
+        sessions.append(
+            {
+                "id": entry["id"],
+                "name": entry["name"],
+                "how": how,
+                "raw_how": raw_how,
+                "repo": entry["repo"],
+                "replaced_at": entry["replaced_at"],
+                "reads_decisions": reads if isinstance(reads, bool) else False,
+                "leads": entry["leads"],
+                "commits": 0,
+                "timing": 0,
+            }
+        )
+    if repeats:
+        verb = "repeats" if repeats == 1 else "repeat"
+        problems.append(f"{_plural(repeats, noun)} in the record {verb} an id")
+    return sessions, said
+
+
+def _kept_commit(entry: dict[str, Any], names: dict[str, str]) -> dict[str, Any]:
+    credit = entry["credit"]
+    found, raw_found = _word(_FOUND_WORDS.get(entry["found"], entry["found"]), FOUND_STATES)
+    way, raw_way = _word(credit["way"], CREDIT_WAYS)
+    return {
+        "repo": entry["repo"],
+        "sha": entry["sha"],
+        "at": entry["at"],
+        "subject": entry["subject"],
+        "ticket": entry["ticket"],
+        "branches": entry["branches"],
+        "copied_from": entry["picked_from"],
+        "found": found,
+        "raw_found": raw_found,
+        "way": way,
+        "raw_way": raw_way,
+        "session": credit["session"],
+        "who": names.get(credit["session"], ""),
+    }
+
+
+def _kept(raw: dict[str, Any], work: dict[str, Any], problems: list[str]) -> None:
+    """The chain the record keeps under `kept`: stages, branches, commits, sessions and dropped tickets."""
+    chain = raw["kept"]
+    work["read"] = "kept"
+    work["sessions"], said = _kept_sessions(chain.get("sessions"), problems)
+    leading = next((session for session in work["sessions"] if session["leads"]), None)
+    work["lead_reads_decisions"] = None
+    if leading and leading["id"] in said:
+        work["lead_reads_decisions"] = leading["reads_decisions"]
+    elif leading:
+        problems.append("the record does not say whether the lead's decisions are read")
+
+    dropped = _chain_entries(
+        chain.get("dropped_tickets"), ("dropped ticket", "dropped tickets"), _DROPPED, problems
+    )
+    work["dropped"] = [{**entry, "reached": ""} for entry in dropped]
+
+    noun = ("kept branch", "kept branches")
+    branches = _chain_entries(chain.get("branches"), noun, _KEPT_BRANCH, problems)
+    keys = {ticket["key"] for ticket in work["tickets"]}
+    # A dropped ticket's branches stay in the record; they are left out without a line
+    gone = {entry["key"] for entry in dropped}
+    strays = sum(1 for entry in branches if entry["ticket"] not in keys | gone)
+    if strays:
+        verb = "names" if strays == 1 else "name"
+        problems.append(
+            f"{_plural(strays, noun)} in the record {verb} a ticket that is not in this Work"
+        )
+    by_place: dict[tuple[str, str], dict[str, Any]] = {}
+    for entry in branches:
+        by_place.setdefault((entry["repo"], entry["name"]), entry)
+    tickets = _first_by(raw.get("tickets"), _TICKET, "key")
+    for ticket in work["tickets"]:
+        mine = [entry for entry in branches if entry["ticket"] == ticket["key"]]
+        _kept_ticket(tickets.get(ticket["key"], {}), ticket, by_place, mine, problems)
+
+    names = {session["id"]: session["name"] for session in work["sessions"]}
+    found = _chain_entries(chain.get("commits"), ("commit", "commits"), _KEPT_COMMIT, problems)
+    commits = [_kept_commit(entry, names) for entry in found]
+    _cut_and_count(work, commits, problems)
+
+    by_sha: dict[str, dict[str, Any]] = {}
+    for commit in commits:
+        by_sha.setdefault(commit["sha"], commit)
+
+    def credit(entry: dict[str, Any]) -> tuple[str, str]:
+        commit = by_sha.get(entry["sha"])
+        return (commit["who"], commit["way"]) if commit else ("", "none")
+
+    tasks = _first_by(raw.get("tasks"), _TASK, "id")
+    for task in work["tasks"]:
+        task["proofs"] = _proofs(tasks.get(task["id"], {}), task["id"], problems, credit)
+
+
 def _cut_and_count(
     work: dict[str, Any], commits: list[dict[str, Any]], problems: list[str]
 ) -> None:
-    """Fills commit lists, last commits and credit counts from one list of commit dicts."""
+    """Fills commit lists, last commits and credit counts; counts take each (repo, sha) once."""
     kept = [dict(commit) for commit in commits if commit["sha"]]
     if len(kept) < len(commits):
         missing = len(commits) - len(kept)
@@ -449,7 +685,7 @@ def _cut_and_count(
     for ticket in work["tickets"]:
         mine = [commit for commit in kept if commit["ticket"] == ticket["key"]]
         ticket["commits"] = mine[:COMMITS_SHOWN]
-        ticket["commit_count"] = len(mine)
+        ticket["commit_count"] = len({(commit["repo"], commit["sha"]) for commit in mine})
 
     last: dict[str, dict[str, Any]] = {}
     for commit in kept:
@@ -461,7 +697,12 @@ def _cut_and_count(
         session["commits"] = session["timing"] = 0
     credits: dict[tuple[str, str], dict[str, Any]] = {}
     unknown = 0
+    counted: set[tuple[str, str]] = set()
     for commit in kept:
+        # The newest entry of a commit listed on two tickets, or listed twice, stands for it
+        if (commit["repo"], commit["sha"]) in counted:
+            continue
+        counted.add((commit["repo"], commit["sha"]))
         if commit["copied_from"]:
             continue
         if not commit["session"]:
@@ -554,6 +795,12 @@ def normalize(raw: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
         problems.append("local-agent did not say which steps are next")
     work["steps"] = steps
     work["next_known"] = known
+    chain = raw.get("kept")
+    if isinstance(chain, dict) and chain.get("present") is True:
+        _kept(raw, work, problems)
+        return work, problems
+    if chain is not None and not isinstance(chain, dict):
+        problems.append("the kept chain in the record could not be read")
     if isinstance(raw.get("activity"), list):
         _older(raw, work, problems)
     return work, problems

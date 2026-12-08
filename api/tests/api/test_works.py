@@ -14,6 +14,8 @@ from routers import works
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "works_command_center.json"
 OLDER = Path(__file__).parent.parent / "fixtures" / "works_older.json"
+KEPT = Path(__file__).parent.parent / "fixtures" / "works_kept.json"
+SERVED = Path(__file__).parent.parent / "fixtures" / "works_kept_served.json"
 LEAD = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 PEER = "11111111-2222-3333-4444-555555555555"
 
@@ -647,3 +649,50 @@ def test_a_work_that_cannot_be_read_still_builds():
     assert work.read == "none"
     assert (work.sessions, work.repo_credits, work.dropped, work.repo_last) == ([], [], [], [])
     assert (work.unknown_commits, work.lead_busy, work.lead_reads_decisions) == (0, False, None)
+
+
+def test_kept_sessions_are_linked_when_karma_knows_them(monkeypatch):
+    conn = sqlite3.connect(":memory:", check_same_thread=False)
+    conn.executescript(
+        """
+        CREATE TABLE sessions (uuid TEXT, project_encoded_name TEXT, session_titles TEXT,
+                               session_name TEXT, initial_prompt TEXT);
+        CREATE TABLE tickets (provider TEXT, external_key TEXT);
+        """
+    )
+    # One agent session karma has indexed; it is neither the lead nor a peer
+    known = "11111111-1111-1111-1111-111111111111"
+    conn.execute(
+        "INSERT INTO sessions VALUES (?, ?, ?, ?, ?)",
+        (known, "-Users-sam-exporter", None, "eng-100-exporter", None),
+    )
+
+    class Shared:
+        """Hands out the one in-memory connection; closing it is a no-op."""
+
+        def __getattr__(self, name):
+            return getattr(conn, name)
+
+        def close(self):
+            pass
+
+    import db.connection
+
+    monkeypatch.setattr(db.connection, "create_read_connection", lambda: Shared())
+    w = works.build_works(json.loads(KEPT.read_text()))[0]
+    assert w.peers == []
+    linked = [(s.id, s.ref.project_encoded_name) for s in w.sessions if s.ref]
+    assert linked == [(known, "-Users-sam-exporter")]
+    assert len(w.sessions) == 8
+
+
+def test_served_shape_is_the_snapshot(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from main import app
+
+    monkeypatch.setattr(works, "_run", runner(KEPT.read_text()))
+    served = TestClient(app).get("/works").json()
+    # The one value that changes run to run
+    served.pop("fetched_at")
+    assert served == json.loads(SERVED.read_text())

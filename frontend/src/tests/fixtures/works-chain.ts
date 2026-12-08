@@ -282,7 +282,7 @@ const exporterCommits = [
 		at: at(6, 9),
 		subject: 'Read rollups in batches',
 		branches: ['dev'],
-		copied_from: readCommit.id,
+		copied_from: readCommit.sha,
 		session: IDS.exporter,
 		who: 'eng-100-exporter'
 	}),
