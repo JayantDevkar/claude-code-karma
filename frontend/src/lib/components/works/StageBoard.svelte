@@ -66,11 +66,14 @@
 	{@const commit = lastCommit(ticket)}
 	{@const when = commit ? ago(commit.at, now) : ''}
 	{@const word = col === 'none' ? notStartedWord(ticket) : ''}
+	{@const also = (chip === 'repo' ? [ticket.repo, word, when] : [word]).filter(Boolean)}
 	<a
 		href={repoHref(row.work, ticket.repo, ticket.key)}
 		data-chip={ticket.key}
 		data-opener="chip:{ticket.key}"
-		aria-label={[ticket.key, ticket.title, COLUMN_LABEL[col]].filter(Boolean).join(', ')}
+		aria-label={[ticket.key, ticket.title, ...also, COLUMN_LABEL[col]]
+			.filter(Boolean)
+			.join(', ')}
 		class="block min-h-11 min-w-0 rounded-[10px] border border-[var(--border-hover)] bg-[var(--bg-base)] px-2 py-1 hover:border-[var(--text-faint)] hover:bg-[var(--bg-subtle)]"
 	>
 		{#if chip === 'title'}
@@ -82,16 +85,14 @@
 				<span class="block text-[11px] leading-4 text-[var(--text-muted)]">{word}</span>
 			{/if}
 		{:else}
-			{@const meta =
-				chip === 'repo' ? [ticket.repo, word, when].filter(Boolean).join(' · ') : word}
 			<span
 				class="block font-mono text-xs font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]"
 				>{ticket.key}</span
 			>
-			{#if meta}
+			{#if also.length}
 				<span
 					class="block text-[11px] leading-4 text-[var(--text-muted)] [overflow-wrap:anywhere]"
-					>{meta}</span
+					>{also.join(' · ')}</span
 				>
 			{/if}
 		{/if}
@@ -102,6 +103,7 @@
 	<!-- svelte-ignore a11y_no_redundant_roles (set so the table survives the display change) -->
 	<table
 		role="table"
+		aria-colcount={columns.length + 2}
 		style:--cols={columns.length}
 		class="block w-full overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-base)] text-left"
 	>
@@ -113,10 +115,13 @@
 				role="row"
 				class="sr-only @min-[720px]:not-sr-only @min-[720px]:grid {ROW_GRID} border-[var(--border)] bg-[var(--bg-muted)] @min-[720px]:border-b"
 			>
+				<th role="columnheader" scope="col" aria-colindex="1" class="sr-only">Name</th>
+				<td role="cell" aria-colindex="2" class="block @min-[720px]:col-start-1"></td>
 				{#each columns as col, i (col)}
 					<th
 						role="columnheader"
 						scope="col"
+						aria-colindex={i + 3}
 						style:grid-column={i + 2}
 						class="border-l border-[var(--border)] px-3 py-2 text-left text-xs font-semibold text-[var(--text-secondary)]"
 					>
@@ -135,9 +140,12 @@
 					class="block border-b border-[var(--border)] last:border-b-0 @min-[720px]:grid {ROW_GRID}"
 					class:opacity-70={row.dimmed}
 				>
-					<th role="rowheader" scope="row" class="sr-only">{row.name}</th>
+					<th role="rowheader" scope="row" aria-colindex="1" class="sr-only"
+						>{row.name}</th
+					>
 					<td
 						role="cell"
+						aria-colindex="2"
 						class="block min-w-0 p-3 @min-[720px]:col-start-1 @min-[720px]:bg-[var(--bg-subtle)]"
 					>
 						{@render head(row)}
@@ -145,6 +153,7 @@
 					{#if row.work.read === 'none'}
 						<td
 							role="cell"
+							aria-colindex="3"
 							colspan={columns.length}
 							aria-colspan={columns.length}
 							style:grid-column="2 / -1"
@@ -158,6 +167,7 @@
 							{@const more = tickets.length - CHIPS_PER_CELL}
 							<td
 								role="cell"
+								aria-colindex={i + 3}
 								data-col={col}
 								style:grid-column={i + 2}
 								class="min-w-0 px-3 pb-3 @min-[720px]:border-l @min-[720px]:border-[var(--border)] @min-[720px]:py-3 {tickets.length

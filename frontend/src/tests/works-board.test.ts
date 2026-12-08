@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/svelte';
 import type { Work, WorkTicket } from '$lib/api-types';
 import { CHIPS_PER_CELL, type BoardRow } from '$lib/components/works/StageBoard.svelte';
+import { COLUMN_LABEL, type Column } from '$lib/utils/works-chain';
 import { workHref, workRepos } from '$lib/utils/works-view';
 import Harness from './fixtures/StageBoardHarness.svelte';
 import { KEPT, NOT_READ, OLDER, ONE_REPO, manyTickets } from './fixtures/works-chain';
@@ -56,14 +57,22 @@ const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g
 
 type View = ReturnType<typeof board>;
 
-const headers = (view: View) => view.getAllByRole('columnheader').map((h) => text(h));
+/** The stage headers, without the leading "Name" that stands over the row header */
+const headers = (view: View) =>
+	view
+		.getAllByRole('columnheader')
+		.slice(1)
+		.map((h) => text(h));
 
-/** The header over the cell a chip sits in; the row's first cell is its head, so it has none */
+/** The header over the cell a chip sits in, found by column index */
 const columnOf = (view: View, key: string) => {
 	const cell = view.container.querySelector(`[data-chip="${key}"]`)?.closest('[role="cell"]');
-	if (!cell?.parentElement) throw new Error(`no chip ${key}`);
-	const cells = [...cell.parentElement.querySelectorAll(':scope > [role="cell"]')];
-	return headers(view)[cells.indexOf(cell) - 1];
+	if (!cell) throw new Error(`no chip ${key}`);
+	const index = cell.getAttribute('aria-colindex');
+	const header = view
+		.getAllByRole('columnheader')
+		.find((h) => h.getAttribute('aria-colindex') === index);
+	return text(header);
 };
 
 const chips = (view: View) =>
@@ -84,10 +93,14 @@ describe('StageBoard', () => {
 		);
 		expect(row('infra')?.querySelector('[data-chip]')).toBeNull();
 		expect(
-			view.getByRole('link', { name: 'ENG-102, Read rollups, write export file, PR' })
+			view.getByRole('link', {
+				name: 'ENG-102, Read rollups, write export file, exporter, 3 h ago, PR'
+			})
 		).toBeTruthy();
 		expect(
-			view.getByRole('link', { name: 'ENG-101, Emit hourly rollups, on main' })
+			view.getByRole('link', {
+				name: 'ENG-101, Emit hourly rollups, collector, 2 d ago, on main'
+			})
 		).toBeTruthy();
 	});
 
@@ -125,7 +138,7 @@ describe('StageBoard', () => {
 		expect(columnOf(view, 'ENG-123')).toBe('not read');
 		expect(columnOf(view, 'ENG-122')).toBe('on dev');
 		expect(
-			view.getByRole('link', { name: 'ENG-123, Email the report, not read' })
+			view.getByRole('link', { name: 'ENG-123, Email the report, exporter, not read' })
 		).toBeTruthy();
 	});
 
@@ -160,6 +173,9 @@ describe('StageBoard', () => {
 		const note = view.getByText('Stages not read');
 		const cell = note.closest('[role="cell"]');
 		expect(cell?.getAttribute('colspan')).toBe('4');
+		expect(cell?.getAttribute('aria-colspan')).toBe('4');
+		expect(cell?.getAttribute('aria-colindex')).toBe('3');
+		expect(view.getByRole('table').getAttribute('aria-colcount')).toBe('6');
 		const row = cell?.parentElement;
 		expect(row?.querySelectorAll(':scope > [role="cell"]')).toHaveLength(2);
 		expect(row?.querySelector('[data-head]')).toBeTruthy();
@@ -247,14 +263,105 @@ describe('StageBoard', () => {
 		for (const tr of container.querySelectorAll('tr'))
 			expect(tr.getAttribute('role')).toBe('row');
 		const cols = container.querySelectorAll('th[scope="col"]');
-		expect(cols).toHaveLength(4);
+		expect(cols).toHaveLength(5);
 		for (const th of cols) expect(th.getAttribute('role')).toBe('columnheader');
 		const rows = container.querySelectorAll('th[scope="row"]');
 		expect(rows).toHaveLength(3);
 		for (const th of rows) expect(th.getAttribute('role')).toBe('rowheader');
-		expect(container.querySelectorAll('th')).toHaveLength(7);
+		expect(container.querySelectorAll('th')).toHaveLength(8);
 		for (const td of container.querySelectorAll('td'))
 			expect(td.getAttribute('role')).toBe('cell');
+	});
+
+	it('every cell sits under its header by position and by column index, whichever columns show', () => {
+		const none = bare({ key: 'ENG-106', repo: 'infra' });
+		const sets = [
+			byRepo(KEPT),
+			byRepo(withTickets(KEPT, [none])),
+			byRepo(OLDER),
+			byRepo(withTickets(OLDER, [none]))
+		];
+		for (const rows of sets) {
+			const view = board(rows);
+			const heads = view.getAllByRole('columnheader');
+			expect(text(heads[0])).toBe('Name');
+			expect(text(view.container.querySelector('thead tr > td'))).toBe('');
+			const labels = new Map(heads.map((h) => [h.getAttribute('aria-colindex'), text(h)]));
+			const headerRow = view.container.querySelector('thead tr');
+			const indexes = (tr: Element | null | undefined) =>
+				[...(tr?.children ?? [])].map((c) => c.getAttribute('aria-colindex'));
+			const all = indexes(headerRow);
+			expect(all).toEqual(all.map((_, i) => String(i + 1)));
+			expect(view.getByRole('table').getAttribute('aria-colcount')).toBe(String(all.length));
+			const bodyRows = view.container.querySelectorAll('tbody tr');
+			expect(bodyRows.length).toBeGreaterThan(0);
+			for (const tr of bodyRows) {
+				expect(tr.children).toHaveLength(headerRow?.children.length ?? -1);
+				expect(indexes(tr)).toEqual(all);
+				expect(tr.querySelector('th')?.getAttribute('aria-colindex')).toBe('1');
+				expect(
+					tr.querySelector('[data-head]')?.closest('td')?.getAttribute('aria-colindex')
+				).toBe('2');
+				for (const cell of tr.querySelectorAll('[data-col]')) {
+					const label = COLUMN_LABEL[cell.getAttribute('data-col') as Column];
+					expect(labels.get(cell.getAttribute('aria-colindex'))).toBe(label);
+				}
+			}
+			cleanup();
+		}
+	});
+
+	it('a chip name holds everything the chip shows, then the stage', () => {
+		const eng = ticketOf(KEPT, 'ENG-102');
+		const name = (view: View, key: string) =>
+			view.container.querySelector(`[data-chip="${key}"]`)?.getAttribute('aria-label');
+		const plain = board(byRepo(KEPT), 'repo');
+		expect(name(plain, 'ENG-102')).toBe(
+			'ENG-102, Read rollups, write export file, exporter, 3 h ago, PR'
+		);
+		cleanup();
+
+		const title = board(byRepo(KEPT), 'title');
+		expect(name(title, 'ENG-102')).toBe('ENG-102, Read rollups, write export file, PR');
+		cleanup();
+
+		const broken = {
+			...eng,
+			commits: eng.commits.map((c, i) => (i ? c : { ...c, at: 'sometime' }))
+		};
+		const work: Work = { ...KEPT, tickets: KEPT.tickets.map((t) => (t === eng ? broken : t)) };
+		const unreadable = board(byRepo(work), 'repo');
+		expect(name(unreadable, 'ENG-102')).toBe(
+			'ENG-102, Read rollups, write export file, exporter, PR'
+		);
+		cleanup();
+
+		const withBranch = ticketOf(KEPT, 'ENG-103').branches;
+		const none = withTickets(KEPT, [
+			bare({ key: 'ENG-106', repo: 'infra' }),
+			bare({ key: 'ENG-107', repo: 'infra', branches: withBranch })
+		]);
+		const expected = {
+			repo: [
+				'ENG-106, Plan ENG-106, infra, no branch, not started',
+				'ENG-107, Plan ENG-107, infra, branch, no commits, not started'
+			],
+			title: [
+				'ENG-106, Plan ENG-106, no branch, not started',
+				'ENG-107, Plan ENG-107, branch, no commits, not started'
+			],
+			key: [
+				'ENG-106, Plan ENG-106, no branch, not started',
+				'ENG-107, Plan ENG-107, branch, no commits, not started'
+			]
+		} as const;
+		for (const kind of ['repo', 'title', 'key'] as const) {
+			const view = board(byRepo(none), kind);
+			expect(name(view, 'ENG-106')).toBe(expected[kind][0]);
+			expect(name(view, 'ENG-107')).toBe(expected[kind][1]);
+			expect(view.getByRole('link', { name: expected[kind][0] })).toBeTruthy();
+			cleanup();
+		}
 	});
 
 	it('every chip carries its opener mark', () => {
