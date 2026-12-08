@@ -1056,7 +1056,7 @@ describe('RepoPanel, layout and rules', () => {
 			'Next steps',
 			'Tickets',
 			'Hand-offs that touch this repo',
-			'The agent'
+			'Who worked here'
 		]);
 	});
 	it('keeps every section in order when a repo has them all', () => {
@@ -1078,7 +1078,7 @@ describe('RepoPanel, layout and rules', () => {
 			'Tasks with no ticket',
 			'Hand-offs that touch this repo',
 			'Decisions',
-			'The agent'
+			'Who worked here'
 		]);
 	});
 	it('says when no part is recorded', () => {
@@ -1219,9 +1219,11 @@ describe('RepoPanel, layout and rules', () => {
 	});
 	it('says when the repo has no agent', () => {
 		const peers = WORK.peers.filter((p) => p.repo !== 'scheduler');
-		expect(panel('scheduler', { ...WORK, peers }).container.textContent).toMatch(
-			/No agent: the lead works here/
+		const { container } = panel('scheduler', { ...WORK, peers });
+		expect(flat(container.querySelector('[aria-labelledby="repo-agent-heading"] p'))).toBe(
+			'No agent'
 		);
+		expect(container.textContent).not.toMatch(/the lead works here/);
 	});
 	it('says agents were not read, not that the lead works here, without the joined view', () => {
 		const peers = WORK.peers.filter((p) => p.repo !== 'scheduler');
