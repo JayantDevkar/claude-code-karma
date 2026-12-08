@@ -150,15 +150,37 @@
 
 	const readAgo = $derived(res ? ago(res.fetched_at, now) : '');
 
-	/** Up a layer; closing a panel gives focus back to its repo on the map */
+	/** The data-opener of what opened the open panel; in memory only */
+	let opener: string | null = null;
+
+	function onClick(event: MouseEvent) {
+		if (!(event.target instanceof Element)) return;
+		const node = event.target.closest<HTMLElement>('[data-opener]');
+		if (node) opener = node.dataset.opener ?? null;
+	}
+
+	$effect(() => {
+		// Off the panels there is no panel to go back from
+		if (!params.repo) opener = null;
+	});
+
+	/** Up a layer; closing a panel gives focus back to what opened it, else to its repo on the map */
 	async function goUp(up: string, keepScroll: boolean, closing: string | undefined) {
+		const back = opener;
 		if (keepScroll) await goto(up, { noScroll: true });
 		else await goto(up);
 		if (!closing) return;
 		await tick();
-		const node = [...document.querySelectorAll<HTMLElement>('a[data-repo]')].find(
-			(a) => a.dataset.repo === closing
-		);
+		const fromOpener = back
+			? [...document.querySelectorAll<HTMLElement>('[data-opener]')].find(
+					(el) => el.dataset.opener === back
+				)
+			: undefined;
+		const node =
+			fromOpener ??
+			[...document.querySelectorAll<HTMLElement>('a[data-repo]')].find(
+				(a) => a.dataset.repo === closing
+			);
 		node?.focus();
 	}
 
@@ -183,11 +205,14 @@
 		}, 30_000);
 		const ticker = setInterval(() => (now = Date.now()), 15_000);
 		window.addEventListener('keydown', onKeydown);
+		// Capture, so a handler that stops the click cannot hide it; Enter on a link fires a click too
+		window.addEventListener('click', onClick, true);
 		return () => {
 			clearInterval(poll);
 			clearInterval(ticker);
 			clearTimeout(pendingEsc);
 			window.removeEventListener('keydown', onKeydown);
+			window.removeEventListener('click', onClick, true);
 			controller.abort();
 		};
 	});

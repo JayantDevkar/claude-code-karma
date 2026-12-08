@@ -248,6 +248,111 @@ describe('works layout: Esc', () => {
 		await tick();
 		expect(document.activeElement).not.toBe(node);
 	});
+
+	const workPage = () => at('/works/ENG-100', { key: 'ENG-100' });
+	const panelOf = (repo: string, ticket?: string) =>
+		at(`/works/ENG-100/${repo}${ticket ? `/${ticket}` : ''}`, {
+			key: 'ENG-100',
+			repo,
+			...(ticket ? { ticket } : {})
+		});
+
+	/** Links on the Work page that open panels; the router takes each click, as SvelteKit does */
+	function openers() {
+		const link = (opener: string, href: string, data: Record<string, string> = {}) => {
+			const a = document.createElement('a');
+			a.href = href;
+			a.dataset.opener = opener;
+			Object.assign(a.dataset, data);
+			a.addEventListener('click', (e) => e.preventDefault());
+			document.body.append(a);
+			return a;
+		};
+		return {
+			collector: link('repo:collector', '/works/ENG-100/collector', { repo: 'collector' }),
+			infra: link('repo:infra', '/works/ENG-100/infra', { repo: 'infra' }),
+			ticket: link('ticket:ENG-104', '/works/ENG-100/infra/ENG-104', {
+				ticketLink: 'ENG-104'
+			}),
+			chip: link('chip:ENG-104', '/works/ENG-100/infra/ENG-104', { chip: 'ENG-104' })
+		};
+	}
+
+	it('closing a ticket panel opened from a ticket link gives focus back to that link', async () => {
+		workPage();
+		open();
+		const links = openers();
+		// any opener, not only the map's: a chip on the board too
+		for (const from of [links.ticket, links.chip]) {
+			workPage();
+			await tick();
+			await fireEvent.click(from);
+			panelOf('infra', 'ENG-104');
+			await escAndWait();
+			expect(goto).toHaveBeenLastCalledWith('/works/ENG-100/infra', { noScroll: true });
+			panelOf('infra');
+			await escAndWait();
+			await tick();
+			expect(goto).toHaveBeenLastCalledWith('/works/ENG-100', { noScroll: true });
+			expect(document.activeElement).toBe(from);
+			from.blur();
+		}
+	});
+
+	it('closing a repo panel gives focus back to its repo link, as before', async () => {
+		workPage();
+		open();
+		const links = openers();
+		await fireEvent.click(links.infra);
+		panelOf('infra');
+		await escAndWait();
+		await tick();
+		expect(document.activeElement).toBe(links.infra);
+		links.infra.blur();
+		// a ticket panel left by its Back link, then a panel opened by a link that is no opener
+		workPage();
+		await tick();
+		await fireEvent.click(links.ticket);
+		panelOf('infra', 'ENG-104');
+		await tick();
+		workPage();
+		await tick();
+		panelOf('collector');
+		await escAndWait();
+		await tick();
+		expect(document.activeElement).toBe(links.collector);
+		links.collector.blur();
+		// an opener no longer on the page
+		workPage();
+		await tick();
+		await fireEvent.click(links.ticket);
+		links.ticket.remove();
+		panelOf('infra');
+		await escAndWait();
+		await tick();
+		expect(document.activeElement).toBe(links.infra);
+	});
+
+	it('going from a ticket to its repo panel still moves no focus', async () => {
+		workPage();
+		open();
+		const links = openers();
+		await fireEvent.click(links.ticket);
+		panelOf('infra', 'ENG-104');
+		const heading = document.createElement('h2');
+		heading.tabIndex = -1;
+		document.body.append(heading);
+		heading.focus();
+		await escAndWait();
+		await tick();
+		expect(goto).toHaveBeenCalledWith('/works/ENG-100/infra', { noScroll: true });
+		expect(document.activeElement).toBe(heading);
+		// what a later close needs is kept
+		panelOf('infra');
+		await escAndWait();
+		await tick();
+		expect(document.activeElement).toBe(links.ticket);
+	});
 });
 
 describe('works layout: how old the page is', () => {

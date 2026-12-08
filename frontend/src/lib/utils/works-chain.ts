@@ -193,10 +193,15 @@ export interface BoxPlan {
 	repoNext: WorkStepRec | null;
 }
 
+/** A repo's tickets, least far first */
+export function repoTickets(work: Work, repo: string): WorkTicket[] {
+	const rank = (t: WorkTicket) => COLUMN_ORDER.indexOf(ticketColumn(work, t) ?? 'none');
+	return work.tickets.filter((t) => t.repo === repo).sort((a, b) => rank(a) - rank(b));
+}
+
 /** What a repo's map box shows: its tickets least far first, and a repo-level last done and next */
 export function boxPlan(work: Work, repo: string): BoxPlan {
-	const rank = (t: WorkTicket) => COLUMN_ORDER.indexOf(ticketColumn(work, t) ?? 'none');
-	const tickets = work.tickets.filter((t) => t.repo === repo).sort((a, b) => rank(a) - rank(b));
+	const tickets = repoTickets(work, repo);
 	const shown = tickets.slice(0, BOX_TICKETS);
 	const last = work.repo_last.find((c) => c.repo === repo) ?? null;
 	const carried = !!last && shown.some((t) => lastCommit(t)?.id === last.id);

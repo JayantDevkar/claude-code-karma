@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Work, WorkCommit } from '$lib/api-types';
-	import { boxPlan, credit, repoWorkers, type BoxPlan } from '$lib/utils/works-chain';
+	import { boxPlan, credit, isOneRepo, repoTickets, type BoxPlan } from '$lib/utils/works-chain';
 	import { mapLayout } from '$lib/utils/works-map';
 	import {
 		BOX_TICKET,
@@ -11,15 +11,15 @@
 	} from '$lib/utils/works-map-geometry';
 	import {
 		ago,
-		needItems,
+		hasActionSteps,
 		repoHref,
 		repoState,
 		workRepos,
 		type ViewTone
 	} from '$lib/utils/works-view';
 	import CreditLine from './CreditLine.svelte';
+	import RepoHead from './RepoHead.svelte';
 	import RepoMark from './RepoMark.svelte';
-	import StateChip from './StateChip.svelte';
 	import TicketBlock from './TicketBlock.svelte';
 
 	interface Props {
@@ -35,24 +35,15 @@
 
 	let { work, joined, activeRepo, compact = false, now }: Props = $props();
 
-	/** How many of who works here a box names */
-	const NAMED = 2;
-
 	interface Card {
 		repo: string;
 		part: string;
 		tone: ViewTone;
 		label: string;
-		needs: number;
 		href: string;
 		/** What the repo feeds, at most two lines; the full text is in each title */
 		feeds: { text: string; title: string }[];
 		plan: BoxPlan;
-		names: string[];
-		/** How many more work here than are named */
-		others: number;
-		/** A live agent works here */
-		agent: boolean;
 	}
 
 	function feeds(repo: string, known: Set<string>): Card['feeds'] {
@@ -75,18 +66,13 @@
 	}
 
 	function card(repo: string, known: Set<string>): Card {
-		const workers = repoWorkers(work, repo);
 		return {
 			repo,
 			part: work.parts.find((p) => p.repo === repo)?.part ?? '',
 			...repoState(work, repo),
-			needs: needItems(work, { repo }).length,
 			href: repoHref(work, repo),
 			feeds: feeds(repo, known),
-			plan: boxPlan(work, repo),
-			names: workers.slice(0, NAMED).map((w) => w.who || w.id.slice(0, 8)),
-			others: Math.max(0, workers.length - NAMED),
-			agent: workers.some((w) => w.agent)
+			plan: boxPlan(work, repo)
 		};
 	}
 
@@ -104,6 +90,13 @@
 	const drawing = $derived(
 		layout ? mapGeometry(work, layout, size, compact ? undefined : heights) : null
 	);
+	/** A one-repo Work with tickets draws them under the repo's heading */
+	const single = $derived.by(() => {
+		if (compact || !isOneRepo(work)) return null;
+		const tickets = repoTickets(work, cards[0].repo);
+		return tickets.length ? { card: cards[0], tickets } : null;
+	});
+	const noSteps = $derived(!work.closed && !hasActionSteps(work));
 </script>
 
 {#snippet node(c: Card, fixed: boolean)}
@@ -136,56 +129,7 @@
 				? 'border-[var(--text-primary)] shadow-[0_0_0_1px_var(--text-primary)]'
 				: 'border-[var(--border-hover)]'}"
 		>
-			<div class="flex h-5 min-w-0 items-center justify-between gap-2">
-				<a
-					href={c.href}
-					data-repo={c.repo}
-					data-opener="repo:{c.repo}"
-					data-sveltekit-noscroll
-					aria-current={active ? 'true' : undefined}
-					class="min-w-0 truncate text-sm font-semibold text-[var(--text-primary)] hover:underline"
-					title={c.repo}>{c.repo}</a
-				>
-				{#if c.needs}
-					<span
-						aria-hidden="true"
-						class="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] px-1.5 text-xs font-bold text-[var(--bg-base)]"
-						>{c.needs}</span
-					>
-					<span class="sr-only"
-						>{c.needs === 1 ? '1 thing needs you' : `${c.needs} things need you`}</span
-					>
-				{/if}
-			</div>
-			<div
-				data-workers
-				class="flex h-[22px] min-w-0 items-center gap-1 text-[11px] leading-4 text-[var(--text-secondary)]"
-			>
-				{#if c.names.length}
-					<span data-workers-names class="min-w-0 truncate" title={c.names.join(', ')}
-						>{c.names.join(', ')}</span
-					>
-					{#if c.others}
-						<span
-							data-workers-more
-							aria-hidden="true"
-							class="shrink-0 text-[var(--text-muted)]">+{c.others}</span
-						>
-						<span class="sr-only"
-							>{c.others === 1 ? '1 more session' : `${c.others} more sessions`}</span
-						>
-					{/if}
-				{:else}
-					<span class="text-[var(--text-muted)]"
-						>{joined ? 'No agent' : 'Agents not read'}</span
-					>
-				{/if}
-				{#if c.agent}
-					<span class="ml-auto flex shrink-0"
-						><StateChip tone={c.tone} label={c.label} /></span
-					>
-				{/if}
-			</div>
+			<RepoHead {work} repo={c.repo} {joined} {active} />
 			<span
 				class="line-clamp-2 text-xs text-[var(--text-secondary)]"
 				title={c.part || undefined}>{c.part || 'No part recorded yet'}</span
@@ -265,7 +209,32 @@
 {/snippet}
 
 <div data-map-box data-compact={compact ? 'true' : 'false'} class="overflow-x-auto">
-	{#if drawing && layout}
+	{#if single}
+		{@const c = single.card}
+		<div class="space-y-3 p-1">
+			<div class="min-w-0 space-y-0.5">
+				<RepoHead {work} repo={c.repo} {joined} active={c.repo === activeRepo} heading />
+				<p class="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+					{c.part || 'No part recorded yet'}
+				</p>
+			</div>
+			<ul
+				aria-label="Tickets in {c.repo}"
+				class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,240px),1fr))] items-start gap-3"
+			>
+				{#each single.tickets as ticket (ticket.key)}
+					<li class="min-w-0">
+						<div
+							data-box-ticket={ticket.key}
+							class="rounded-xl border border-[var(--border-hover)] bg-[var(--bg-base)] px-3 py-2"
+						>
+							<TicketBlock {work} {ticket} {now} title />
+						</div>
+					</li>
+				{/each}
+			</ul>
+		</div>
+	{:else if drawing && layout}
 		<div class="relative" style:width="{drawing.width}px" style:height="{drawing.height}px">
 			<svg
 				data-map
@@ -350,3 +319,8 @@
 		</ul>
 	{/if}
 </div>
+{#if noSteps}
+	<p data-no-steps class="text-xs text-[var(--text-muted)]">
+		Next steps are not recorded for this Work
+	</p>
+{/if}

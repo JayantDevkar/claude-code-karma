@@ -12,8 +12,8 @@ import {
 	COMPACT,
 	FULL
 } from '$lib/utils/works-map-geometry';
-import { repoState } from '$lib/utils/works-view';
-import { IDS, KEPT, manyTickets, NOT_READ, OLDER } from './fixtures/works-chain';
+import { hasActionSteps, repoState } from '$lib/utils/works-view';
+import { IDS, KEPT, manyTickets, NOT_READ, OLDER, ONE_REPO } from './fixtures/works-chain';
 
 afterEach(cleanup);
 
@@ -505,5 +505,165 @@ describe('WorkMap boxes', () => {
 		expect(container.querySelector('a[data-repo="collector"]')!.textContent).toMatch(
 			/collector: idle/
 		);
+	});
+
+	it('one repo: a heading linking to the repo panel, and a box per ticket', () => {
+		const { container, getByRole } = map(ONE_REPO);
+		expect(container.querySelector('[data-box]')).toBeNull();
+		const named = [...container.querySelectorAll<HTMLAnchorElement>('[data-repo]')];
+		expect(named).toHaveLength(1);
+		const link = named[0];
+		expect(link.tagName).toBe('A');
+		expect(getByRole('heading', { name: 'scheduler' }).contains(link)).toBe(true);
+		expect(link.getAttribute('href')).toBe('/works/ENG-140/scheduler');
+		expect(link.getAttribute('data-opener')).toBe('repo:scheduler');
+		expect(link.hasAttribute('data-sveltekit-noscroll')).toBe(true);
+		expect(link.textContent?.trim()).toBe('scheduler');
+		expect(container.textContent).toContain('All four tickets');
+		// who works here, as in a repo box: no live agent, so no state chip
+		const who = container.querySelector<HTMLElement>('[data-workers]')!;
+		expect(who.textContent?.trim()).toBe('sched-lead, sched-night');
+		expect(who.querySelector('[data-tone]')).toBeNull();
+		// every ticket, least far first, each in its own box with its key and title
+		const boxes = [...container.querySelectorAll<HTMLElement>('[data-box-ticket]')];
+		expect(boxes.map((b) => b.getAttribute('data-box-ticket'))).toEqual([
+			'ENG-144',
+			'ENG-143',
+			'ENG-141',
+			'ENG-142'
+		]);
+		for (const box of boxes) {
+			const key = box.getAttribute('data-box-ticket')!;
+			expect(keysIn(box)).toEqual([key]);
+			expect(box.querySelector('[data-ticket-link]')!.textContent).toContain(
+				ticketOf(ONE_REPO, key).title
+			);
+			expect(box.querySelectorAll('[data-stop]')).toHaveLength(4);
+			// as tall as its content
+			expect(box.style.height).toBe('');
+			expect(box.classList).not.toContain('overflow-hidden');
+			expect(
+				link.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING
+			).toBeTruthy();
+		}
+		expect(container.querySelector('[data-more]')).toBeNull();
+		expect(container.querySelector('a a')).toBeNull();
+		cleanup();
+		// a live agent that needs you: the count, the agent named first, and its state
+		const asked: Work = {
+			...ONE_REPO,
+			peers: [
+				{
+					...KEPT.peers[0],
+					repo: 'scheduler',
+					name: 'eng-140-scheduler',
+					session_id: IDS.schedNight,
+					needs: 'Pick one retry limit'
+				}
+			]
+		};
+		const live = map(asked);
+		expect(within(live.container).getByText('1 thing needs you').className).toContain(
+			'sr-only'
+		);
+		const liveWho = live.container.querySelector<HTMLElement>('[data-workers]')!;
+		expect(liveWho.querySelector('[data-workers-names]')!.textContent).toBe(
+			'eng-140-scheduler, sched-lead'
+		);
+		expect(liveWho.querySelector('[data-tone]')!.textContent).toBe(
+			repoState(asked, 'scheduler').label
+		);
+		cleanup();
+		// no one recorded: "No agent", or "Agents not read" when the agents were not read
+		const nobody: Work = { ...ONE_REPO, repo_credits: [] };
+		expect(map(nobody).container.querySelector('[data-workers]')!.textContent?.trim()).toBe(
+			'No agent'
+		);
+		cleanup();
+		expect(
+			map(nobody, { joined: false })
+				.container.querySelector('[data-workers]')!
+				.textContent?.trim()
+		).toBe('Agents not read');
+	});
+
+	it('one repo with twenty tickets draws twenty boxes', () => {
+		const twenty = manyTickets(ONE_REPO, 'scheduler', 20);
+		expect(twenty.tickets).toHaveLength(20);
+		const { container } = map(twenty);
+		expect(container.querySelectorAll('[data-box-ticket]')).toHaveLength(20);
+		expect(new Set(keysIn(container)).size).toBe(20);
+		expect(container.querySelector('[data-more]')).toBeNull();
+		expect(container.querySelector('[data-box]')).toBeNull();
+		expect(container.querySelectorAll('[data-repo]')).toHaveLength(1);
+	});
+
+	it('one repo with no tickets draws the repo box', () => {
+		const { container, queryByRole } = map({ ...ONE_REPO, tickets: [] });
+		const box = boxOf(container, 'scheduler');
+		expect(box).toBeTruthy();
+		expect(box.querySelector('a[data-repo="scheduler"]')!.getAttribute('data-opener')).toBe(
+			'repo:scheduler'
+		);
+		expect(container.querySelector('[data-box-ticket]')).toBeNull();
+		expect(box.querySelector('[data-repo-last]')!.textContent).toContain(
+			'Add pause and resume'
+		);
+		expect(queryByRole('heading')).toBeNull();
+		cleanup();
+		// with a panel open a one-repo Work keeps the small box
+		const small = map(ONE_REPO, { compact: true, activeRepo: 'scheduler' });
+		expect(small.container.querySelector('[data-box-ticket]')).toBeNull();
+		expect(small.container.querySelector('[data-box]')).toBeNull();
+		expect(small.queryByRole('heading')).toBeNull();
+		const links = small.container.querySelectorAll('a[data-repo]');
+		expect(links).toHaveLength(1);
+		expect(links[0].querySelector('[data-repo-dot]')).not.toBeNull();
+	});
+
+	it('"Next steps are not recorded for this Work" is said once, and not when steps exist', () => {
+		const LINE = 'Next steps are not recorded for this Work';
+		const checksOnly: Work = { ...KEPT, steps: KEPT.steps.filter((s) => s.kind === 'check') };
+		const noFeeds: Work = {
+			...checksOnly,
+			parts: checksOnly.parts.map((p) => ({ ...p, feeds: [] }))
+		};
+		expect(hasActionSteps(ONE_REPO)).toBe(false);
+		expect(hasActionSteps(checksOnly)).toBe(false);
+		const layouts: [string, Work, { compact?: boolean }, string][] = [
+			['one repo', ONE_REPO, {}, '[data-box-ticket]'],
+			['one repo, panel open', ONE_REPO, { compact: true }, 'a[data-repo]'],
+			['map', checksOnly, {}, 'svg[data-map]'],
+			['wrapping list', noFeeds, {}, '[data-box]'],
+			['map, panel open', checksOnly, { compact: true }, 'svg[data-map]']
+		];
+		for (const [name, work, over, drawn] of layouts) {
+			const { container } = map(work, over);
+			expect(container.querySelector(drawn), name).not.toBeNull();
+			expect(container.querySelectorAll('[data-no-steps]'), name).toHaveLength(1);
+			expect(container.textContent?.split(LINE), name).toHaveLength(2);
+			// under the map, not inside it
+			const mapBox = container.querySelector('[data-map-box]')!;
+			const line = container.querySelector('[data-no-steps]')!;
+			expect(mapBox.contains(line), name).toBe(false);
+			expect(
+				mapBox.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING
+			).toBeTruthy();
+			cleanup();
+		}
+		const toDo: Work = { ...ONE_REPO, steps: [{ ...KEPT.steps[1], repo: 'scheduler' }] };
+		expect(hasActionSteps(KEPT)).toBe(true);
+		expect(hasActionSteps(toDo)).toBe(true);
+		for (const work of [
+			KEPT,
+			toDo,
+			{ ...ONE_REPO, closed: '2026-12-05' },
+			{ ...checksOnly, closed: '2026-12-05' }
+		]) {
+			const { container } = map(work);
+			expect(container.querySelector('[data-no-steps]')).toBeNull();
+			expect(container.textContent).not.toContain(LINE);
+			cleanup();
+		}
 	});
 });
