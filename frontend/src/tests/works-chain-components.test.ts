@@ -144,6 +144,10 @@ describe('StageRail', () => {
 		for (const stop of stops(container)) {
 			const label = stop.querySelector('[data-dot] + div')!;
 			expect(label.className).toContain('whitespace-nowrap');
+			// the date line is one line, and anything wider than the stop is hidden
+			const date = stop.querySelector('[data-dot] + div + div')!;
+			expect(date.className).toContain('whitespace-nowrap');
+			expect(date.className).toContain('overflow-hidden');
 			const note = stop.querySelector('[data-note]')!;
 			expect(note.className).toContain('overflow-hidden');
 			expect(note.className).toContain('h-6');
@@ -170,6 +174,11 @@ describe('StageRail', () => {
 		expect(
 			full.container.querySelector('[data-stop="dev"] [data-dot] + div')!.className
 		).not.toContain('whitespace-nowrap');
+		for (const stop of stops(full.container)) {
+			const date = stop.querySelector('[data-dot] + div + div')!;
+			expect(date.className).not.toContain('whitespace-nowrap');
+			expect(date.className).not.toContain('overflow-hidden');
+		}
 	});
 });
 

@@ -18,7 +18,7 @@
 			line: 'top-[6px]',
 			stage: 'text-[11px] leading-4 whitespace-nowrap',
 			small: 'text-[10px] leading-3',
-			date: 'min-h-3',
+			date: 'min-h-3 whitespace-nowrap overflow-hidden',
 			note: 'h-6 overflow-hidden'
 		},
 		full: {

@@ -14,15 +14,16 @@
 
 	/** The classes that make the stack a table from a container width, written out whole for Tailwind */
 	const TABLE_AT = {
-		440: {
-			head: 'sr-only @min-[440px]:not-sr-only @min-[440px]:grid @min-[440px]:grid-cols-[minmax(9rem,14rem)_repeat(var(--cols),minmax(0,1fr))] @min-[440px]:border-b',
-			corner: '@min-[440px]:col-start-1',
-			row: '@min-[440px]:grid @min-[440px]:grid-cols-[minmax(9rem,14rem)_repeat(var(--cols),minmax(0,1fr))]',
-			name: '@min-[440px]:col-start-1 @min-[440px]:bg-[var(--bg-subtle)]',
-			cell: '@min-[440px]:border-l @min-[440px]:border-[var(--border)] @min-[440px]:py-3',
-			empty: 'hidden @min-[440px]:block',
-			label: '@min-[440px]:hidden',
-			chips: 'flex flex-wrap gap-1.5 @min-[440px]:flex-col @min-[440px]:flex-nowrap'
+		600: {
+			head: 'sr-only @min-[600px]:not-sr-only @min-[600px]:grid @min-[600px]:grid-cols-[minmax(6rem,8rem)_repeat(var(--cols),minmax(0,1fr))] @min-[600px]:border-b',
+			corner: '@min-[600px]:col-start-1',
+			row: '@min-[600px]:grid @min-[600px]:grid-cols-[minmax(6rem,8rem)_repeat(var(--cols),minmax(0,1fr))]',
+			name: '@min-[600px]:col-start-1 @min-[600px]:bg-[var(--bg-subtle)]',
+			cell: '@min-[600px]:border-l @min-[600px]:border-[var(--border)] @min-[600px]:px-1.5 @min-[600px]:py-3',
+			empty: 'hidden @min-[600px]:block',
+			label: '@min-[600px]:hidden',
+			chips: 'flex flex-wrap gap-1.5 @min-[600px]:flex-col @min-[600px]:flex-nowrap',
+			chip: '@min-[600px]:px-1.5'
 		},
 		720: {
 			head: 'sr-only @min-[720px]:not-sr-only @min-[720px]:grid @min-[720px]:grid-cols-[minmax(9rem,14rem)_repeat(var(--cols),minmax(0,1fr))] @min-[720px]:border-b',
@@ -32,7 +33,8 @@
 			cell: '@min-[720px]:border-l @min-[720px]:border-[var(--border)] @min-[720px]:py-3',
 			empty: 'hidden @min-[720px]:block',
 			label: '@min-[720px]:hidden',
-			chips: 'flex flex-col gap-1.5'
+			chips: 'flex flex-col gap-1.5',
+			chip: ''
 		}
 	};
 </script>
@@ -82,8 +84,10 @@
 		return ORDER.filter((col) => used.has(col) || (col !== 'none' && col !== 'unread'));
 	});
 
-	// key chips are narrow, so five columns of them fit from 440 px
-	const at = $derived(TABLE_AT[chip === 'key' ? 440 : 720]);
+	// key chips are narrow, so five columns of them fit from 600 px
+	const at = $derived(TABLE_AT[chip === 'key' ? 600 : 720]);
+	// a key chip's key never breaks inside itself
+	const keyWrap = $derived(chip === 'key' ? 'whitespace-nowrap' : '[overflow-wrap:anywhere]');
 </script>
 
 {#snippet chipLink(row: BoardRow, ticket: WorkTicket, col: Column)}
@@ -98,7 +102,7 @@
 		aria-label={[ticket.key, ticket.title, ...also, COLUMN_LABEL[col]]
 			.filter(Boolean)
 			.join(', ')}
-		class="block min-h-11 min-w-0 rounded-[10px] border border-[var(--border-hover)] bg-[var(--bg-base)] px-2 py-1 hover:border-[var(--text-faint)] hover:bg-[var(--bg-subtle)]"
+		class="block min-h-11 min-w-0 rounded-[10px] border border-[var(--border-hover)] bg-[var(--bg-base)] px-2 py-1 hover:border-[var(--text-faint)] hover:bg-[var(--bg-subtle)] {at.chip}"
 	>
 		{#if chip === 'title'}
 			<span class="block truncate text-xs">
@@ -109,8 +113,7 @@
 				<span class="block text-[11px] leading-4 text-[var(--text-muted)]">{word}</span>
 			{/if}
 		{:else}
-			<span
-				class="block font-mono text-xs font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]"
+			<span class="block font-mono text-xs font-semibold text-[var(--text-primary)] {keyWrap}"
 				>{ticket.key}</span
 			>
 			{#if also.length}

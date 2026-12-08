@@ -402,7 +402,7 @@ describe('StageBoard', () => {
 		expect(filled?.className).not.toContain('hidden');
 	});
 
-	it('a key-chip board is a table from 440 px; the other kinds from 720 px', () => {
+	it('a key-chip board is a table from 600 px; the other kinds from 720 px', () => {
 		/** Every container width the board's classes switch at */
 		const widths = (view: View) =>
 			new Set(
@@ -410,21 +410,30 @@ describe('StageBoard', () => {
 					[...el.classList].flatMap((c) => c.match(/^@min-\[(\d+)px\]:/)?.[1] ?? [])
 				)
 			);
+		const head = {
+			key: 'minmax(6rem,8rem)',
+			title: 'minmax(9rem,14rem)',
+			repo: 'minmax(9rem,14rem)'
+		};
 		for (const [chip, at] of [
-			['key', '440'],
+			['key', '600'],
 			['title', '720'],
 			['repo', '720']
 		] as const) {
 			const view = board(byRepo(OLDER), chip);
 			expect([...widths(view)], chip).toEqual([at]);
+			expect(view.container.innerHTML, chip).not.toContain('@min-[440px]:');
 			const { container } = view;
 			expect(container.querySelector('thead tr')?.className, chip).toContain(
 				`@min-[${at}px]:not-sr-only`
 			);
+			expect(container.querySelector('thead tr')?.className, chip).toContain(
+				`@min-[${at}px]:grid-cols-[${head[chip]}_repeat(var(--cols),minmax(0,1fr))]`
+			);
 			const row = container.querySelector('[data-row="exporter"]');
 			expect(row?.className, chip).toContain(`@min-[${at}px]:grid`);
 			expect(row?.className, chip).toContain(
-				`@min-[${at}px]:grid-cols-[minmax(9rem,14rem)_repeat(var(--cols),minmax(0,1fr))]`
+				`@min-[${at}px]:grid-cols-[${head[chip]}_repeat(var(--cols),minmax(0,1fr))]`
 			);
 			const empty = row?.querySelector('[data-col="main"]');
 			expect(empty?.className, chip).toContain(`@min-[${at}px]:block`);
@@ -437,8 +446,46 @@ describe('StageBoard', () => {
 		// a Work that was not read, at the key width
 		const none = board(byWork(NOT_READ), 'key');
 		const cell = none.getByText('Stages not read').closest('[role="cell"]');
-		expect(cell?.className).toContain('@min-[440px]:py-3');
-		expect([...widths(none)]).toEqual(['440']);
+		expect(cell?.className).toContain('@min-[600px]:py-3');
+		expect([...widths(none)]).toEqual(['600']);
+		expect(none.container.innerHTML).not.toContain('@min-[440px]:');
+	});
+
+	it('a key-chip grid is tighter: cells and chips take less padding than the other kinds', () => {
+		const padding = (chip: 'key' | 'title' | 'repo') => {
+			const view = board(byRepo(OLDER), chip);
+			const cell = view.container.querySelector('[data-col="dev"]');
+			const found = {
+				cell: cell?.className ?? '',
+				chip: view.container.querySelector('[data-chip]')?.className ?? ''
+			};
+			cleanup();
+			return found;
+		};
+		const key = padding('key');
+		expect(key.cell).toContain('@min-[600px]:px-1.5');
+		expect(key.chip).toContain('@min-[600px]:px-1.5');
+		for (const chip of ['title', 'repo'] as const) {
+			const other = padding(chip);
+			expect(other.cell, chip).not.toMatch(/@min-\[\d+px\]:px-/);
+			expect(other.chip, chip).not.toMatch(/@min-\[\d+px\]:px-/);
+		}
+	});
+
+	it("a key chip's key does not wrap, at any width; other chips' keys are unchanged", () => {
+		const keyOf = (chip: 'key' | 'title' | 'repo') => {
+			const view = board(byRepo(OLDER), chip);
+			const span = [...view.container.querySelectorAll('[data-chip="ENG-122"] span')].find(
+				(s) => s.textContent?.trim() === 'ENG-122'
+			);
+			const found = span?.className ?? '';
+			cleanup();
+			return found;
+		};
+		expect(keyOf('key')).toContain('whitespace-nowrap');
+		expect(keyOf('title')).not.toContain('whitespace-nowrap');
+		expect(keyOf('repo')).not.toContain('whitespace-nowrap');
+		expect(keyOf('repo')).toContain('[overflow-wrap:anywhere]');
 	});
 
 	it('key chips in a stacked cell sit side by side and wrap; other chips stack one per row', () => {
@@ -451,7 +498,7 @@ describe('StageBoard', () => {
 		expect(keys).toContain('flex-wrap');
 		expect(keys).not.toContain('flex-col');
 		// as a table the cell is narrow again, so the chips stack
-		expect(keys).toContain('@min-[440px]:flex-col');
+		expect(keys).toContain('@min-[600px]:flex-col');
 		// the "+N" link sits in the same row of chips
 		expect(list(key).contains(key.getByRole('link', { name: '2 more tickets, on main' }))).toBe(
 			true
@@ -480,6 +527,13 @@ describe('StageBoard', () => {
 				names: [...view.container.querySelectorAll('[data-chip]')].map((c) =>
 					c.getAttribute('aria-label')
 				),
+				openers: [...view.container.querySelectorAll('[data-chip]')].map((c) =>
+					c.getAttribute('data-opener')
+				),
+				spans: [...view.container.querySelectorAll('[aria-colspan]')].map(
+					(c) => `${c.getAttribute('colspan')}:${c.getAttribute('aria-colspan')}`
+				),
+				count: view.getByRole('table').getAttribute('aria-colcount'),
 				headers: headers(view)
 			};
 			cleanup();
@@ -489,6 +543,9 @@ describe('StageBoard', () => {
 		const title = shape('title');
 		expect(key.roles).toEqual(title.roles);
 		expect(key.names).toEqual(title.names);
+		expect(key.openers).toEqual(title.openers);
+		expect(key.spans).toEqual(title.spans);
+		expect(key.count).toBe(title.count);
 		expect(key.headers).toEqual(title.headers);
 	});
 });
