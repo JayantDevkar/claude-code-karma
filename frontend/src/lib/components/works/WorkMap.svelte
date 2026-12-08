@@ -1,13 +1,13 @@
 <script lang="ts">
-	import type { Work, WorkCommit } from '$lib/api-types';
+	import type { Work, WorkCommit, WorkStepRec } from '$lib/api-types';
 	import { boxPlan, credit, isOneRepo, type BoxPlan } from '$lib/utils/works-chain';
 	import { mapLayout } from '$lib/utils/works-map';
 	import {
-		BOX_TICKET,
 		boxHeight,
-		COMPACT,
-		FULL,
-		mapGeometry
+		boxText,
+		mapGeometry,
+		mapSize,
+		ticketHeight
 	} from '$lib/utils/works-map-geometry';
 	import {
 		ago,
@@ -41,37 +41,15 @@
 		tone: ViewTone;
 		label: string;
 		href: string;
-		/** What the repo feeds, at most two lines; the full text is in each title */
-		feeds: { text: string; title: string }[];
 		plan: BoxPlan;
 	}
 
-	function feeds(repo: string, known: Set<string>): Card['feeds'] {
-		const targets = new Map<string, string[]>();
-		for (const part of work.parts.filter((p) => p.repo === repo)) {
-			for (const feed of part.feeds.filter((f) => known.has(f.repo))) {
-				const labels = targets.get(feed.repo) ?? [];
-				if (feed.label.trim()) labels.push(feed.label.trim());
-				targets.set(feed.repo, labels);
-			}
-		}
-		const lines = [...targets].map(([to, labels]) =>
-			labels.length ? `→ ${to}: ${labels.join(' · ')}` : `→ ${to}`
-		);
-		if (lines.length <= 2) return lines.map((text) => ({ text, title: text }));
-		return [
-			{ text: lines[0], title: lines[0] },
-			{ text: `→ and ${lines.length - 1} more`, title: lines.slice(1).join('\n') }
-		];
-	}
-
-	function card(repo: string, known: Set<string>): Card {
+	function card(repo: string): Card {
 		return {
 			repo,
 			part: work.parts.find((p) => p.repo === repo)?.part ?? '',
 			...repoState(work, repo),
 			href: repoHref(work, repo),
-			feeds: feeds(repo, known),
 			plan: boxPlan(work, repo)
 		};
 	}
@@ -80,11 +58,9 @@
 		[credit(work, commit).words, ago(commit.at, now)].filter(Boolean).join(' · ');
 
 	const layout = $derived(mapLayout(work));
-	const size = $derived(compact ? COMPACT : FULL);
-	const cards = $derived.by(() => {
-		const known = new Set(workRepos(work));
-		return [...known].map((repo) => card(repo, known));
-	});
+	const cards = $derived(workRepos(work).map(card));
+	const plans = $derived(cards.map((c) => c.plan));
+	const size = $derived(mapSize(plans, compact));
 	const cardOf = $derived(new Map(cards.map((c) => [c.repo, c])));
 	const heights = $derived(new Map(cards.map((c) => [c.repo, boxHeight(c.plan)])));
 	const drawing = $derived(
@@ -130,23 +106,29 @@
 				: 'border-[var(--border-hover)]'}"
 		>
 			<RepoHead {work} repo={c.repo} {joined} {active} />
-			<span
-				class="line-clamp-2 text-xs text-[var(--text-secondary)]"
-				title={c.part || undefined}>{c.part || 'No part recorded yet'}</span
+			<div
+				data-box-text
+				class={fixed ? 'overflow-hidden' : undefined}
+				style:height={fixed ? `${boxText(c.plan.feeds.length)}px` : undefined}
 			>
-			{#each c.feeds as feed, i (i)}
 				<span
-					data-feed
-					class="block truncate text-[11px] leading-4 text-[var(--text-secondary)]"
-					title={feed.title}>{feed.text}</span
+					class="line-clamp-2 text-xs text-[var(--text-secondary)]"
+					title={c.part || undefined}>{c.part || 'No part recorded yet'}</span
 				>
-			{/each}
-			{#each c.plan.shown as ticket (ticket.key)}
+				{#each c.plan.feeds as feed, i (i)}
+					<span
+						data-feed
+						class="block truncate text-[11px] leading-4 text-[var(--text-secondary)]"
+						title={feed.title}>{feed.text}</span
+					>
+				{/each}
+			</div>
+			{#each c.plan.shown as ticket, i (ticket.key)}
 				<!-- the side padding keeps a link's focus ring inside the clip -->
 				<div
 					data-box-ticket={ticket.key}
-					class="-mx-1 overflow-hidden px-1 pt-1.5"
-					style:height="{BOX_TICKET}px"
+					class="-mx-1 px-1 pt-1.5 {fixed ? 'overflow-hidden' : ''}"
+					style:height={fixed ? `${ticketHeight(c.plan.parts[i])}px` : undefined}
 				>
 					<div class="border-t border-[var(--border)] pt-1.5">
 						<TicketBlock {work} {ticket} {now} />
@@ -168,12 +150,17 @@
 					</div>
 				</div>
 			{/if}
-			{#if c.plan.repoLast || c.plan.repoNext}
+			{#if c.plan.repoLast}
 				<div class="pt-1.5">
-					<div
-						class="grid gap-1.5 border-t border-[var(--border)] pt-1.5 text-xs leading-[18px]"
-					>
-						{@render repoLines(c.plan)}
+					<div class="border-t border-[var(--border)] pt-1.5 text-xs leading-[18px]">
+						{@render lastLine(c.plan.repoLast)}
+					</div>
+				</div>
+			{/if}
+			{#if c.plan.repoNext}
+				<div class="pt-1.5">
+					<div class="border-t border-[var(--border)] pt-1.5 text-xs leading-[18px]">
+						{@render nextLine(c.plan.repoNext)}
 					</div>
 				</div>
 			{/if}
@@ -181,30 +168,27 @@
 	{/if}
 {/snippet}
 
-{#snippet repoLines(plan: BoxPlan)}
-	{#if plan.repoLast}
-		{@const last = plan.repoLast}
-		<div data-repo-last class="grid grid-cols-[62px_minmax(0,1fr)] gap-1.5">
-			<span class="text-[var(--text-muted)]">Last done</span>
-			<span class="block min-w-0">
-				<span class="block truncate text-[var(--text-primary)]" title={last.subject}
-					>{last.subject}</span
-				>
-				<span data-credit class="block h-9 overflow-hidden" title={creditText(last)}>
-					<CreditLine {work} commit={last} {now} plain />
-				</span>
-			</span>
-		</div>
-	{/if}
-	{#if plan.repoNext}
-		<div data-repo-next class="grid grid-cols-[62px_minmax(0,1fr)] gap-1.5">
-			<span class="text-[var(--text-muted)]">Next</span>
-			<span
-				class="block min-w-0 truncate text-[var(--text-primary)]"
-				title={plan.repoNext.text}>{plan.repoNext.text}</span
+{#snippet lastLine(last: WorkCommit)}
+	<div data-repo-last class="grid grid-cols-[62px_minmax(0,1fr)] gap-1.5">
+		<span class="text-[var(--text-muted)]">Last done</span>
+		<span class="block min-w-0">
+			<span class="block truncate text-[var(--text-primary)]" title={last.subject}
+				>{last.subject}</span
 			>
-		</div>
-	{/if}
+			<span data-credit class="block h-9 overflow-hidden" title={creditText(last)}>
+				<CreditLine {work} commit={last} {now} plain />
+			</span>
+		</span>
+	</div>
+{/snippet}
+
+{#snippet nextLine(step: WorkStepRec)}
+	<div data-repo-next class="grid grid-cols-[62px_minmax(0,1fr)] gap-1.5">
+		<span class="text-[var(--text-muted)]">Next</span>
+		<span class="block min-w-0 truncate text-[var(--text-primary)]" title={step.text}
+			>{step.text}</span
+		>
+	</div>
 {/snippet}
 
 <div data-map-box data-compact={compact ? 'true' : 'false'} class="overflow-x-auto">
@@ -218,13 +202,14 @@
 				</p>
 				{#if single.plan.repoLast || single.plan.repoNext}
 					<div class="grid max-w-xl gap-1.5 pt-1.5 text-xs leading-[18px]">
-						{@render repoLines(single.plan)}
+						{#if single.plan.repoLast}{@render lastLine(single.plan.repoLast)}{/if}
+						{#if single.plan.repoNext}{@render nextLine(single.plan.repoNext)}{/if}
 					</div>
 				{/if}
 			</div>
 			<ul
 				aria-label="Tickets in {c.repo}"
-				class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,240px),1fr))] items-start gap-3"
+				class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] items-start gap-3"
 			>
 				{#each single.plan.shown as ticket (ticket.key)}
 					<li class="min-w-0">

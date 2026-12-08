@@ -109,21 +109,32 @@ describe('StageRail', () => {
 		expect(queryByRole('img')).toBeNull();
 	});
 
-	it('box size reserves three lines for a note under every stop, whatever the note', () => {
-		const reserved = (stages: WorkTicket['stages']) => {
+	it('box size draws a two-line note area only when a stop has a note', () => {
+		const areas = (stages: WorkTicket['stages']) => {
 			const { container } = render(StageRail, { props: { stages, size: 'box' } });
 			const found = [...container.querySelectorAll('[data-note]')].map((n) =>
-				n.className.split(' ').filter((c) => /^(min-)?h-/.test(c))
+				n.className.split(' ').filter((c) => /^(min-|max-)?h-/.test(c))
 			);
 			cleanup();
 			return found;
 		};
-		const bare = reserved(ticketOf(KEPT, 'ENG-101').stages);
-		const noted = reserved(ticketOf(KEPT, 'ENG-102').stages);
-		expect(bare).toHaveLength(4);
-		expect(noted).toEqual(bare);
-		// three 12px lines of the 10px note text
-		expect(bare.every((heights) => heights.join() === 'h-9')).toBe(true);
+		// ENG-101 reached every stage with no note: no note area at all
+		expect(areas(ticketOf(KEPT, 'ENG-101').stages)).toEqual([]);
+		// ENG-102 has "no longer on dev", ENG-103 "not recorded", ENG-104 "first seen"
+		for (const key of ['ENG-102', 'ENG-103', 'ENG-104']) {
+			const found = areas(ticketOf(KEPT, key).stages);
+			expect(found, key).toHaveLength(4);
+			// two 12px lines of the 10px note text, under every stop so the columns line up
+			expect(
+				found.every((heights) => heights.join() === 'h-6'),
+				key
+			).toBe(true);
+		}
+		// OLDER's "latest commit" and "not recorded"
+		expect(areas(ticketOf(OLDER, 'ENG-121').stages)).toHaveLength(4);
+		// the full size keeps its note line under every stop, noted or not
+		const full = render(StageRail, { props: { stages: ticketOf(KEPT, 'ENG-101').stages } });
+		expect(full.container.querySelectorAll('[data-note]')).toHaveLength(4);
 	});
 
 	it('box size keeps each label on one line and clips its note, with the full note in a title', () => {
@@ -135,8 +146,11 @@ describe('StageRail', () => {
 			expect(label.className).toContain('whitespace-nowrap');
 			const note = stop.querySelector('[data-note]')!;
 			expect(note.className).toContain('overflow-hidden');
-			expect(note.className).toContain('h-9');
+			expect(note.className).toContain('h-6');
 			expect(note.className).toContain('leading-3');
+			// a note wraps between words only, never inside one
+			expect(note.className).not.toContain('overflow-wrap');
+			expect(note.className).not.toContain('break-');
 		}
 		const lost = container.querySelector('[data-stop="dev"] [data-note]')!;
 		expect(lost.textContent?.trim()).toBe('no longer on dev');
@@ -151,6 +165,8 @@ describe('StageRail', () => {
 		const note = full.container.querySelector('[data-stop="dev"] [data-note]')!;
 		expect(note.hasAttribute('title')).toBe(false);
 		expect(note.className).not.toContain('overflow-hidden');
+		expect(note.className).toContain('min-h-4');
+		expect(note.className).toContain('[overflow-wrap:anywhere]');
 		expect(
 			full.container.querySelector('[data-stop="dev"] [data-dot] + div')!.className
 		).not.toContain('whitespace-nowrap');

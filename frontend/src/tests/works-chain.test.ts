@@ -6,16 +6,19 @@ import {
 	STAGES,
 	boxPlan,
 	credit,
+	feedLines,
 	isOneRepo,
 	lastCommit,
 	nextStep,
 	notStartedWord,
+	railNoted,
 	railStops,
 	railText,
 	repoWorkers,
 	sessionLetter,
 	stageDate,
-	ticketColumn
+	ticketColumn,
+	ticketParts
 } from '$lib/utils/works-chain';
 import { IDS, KEPT, NOT_READ, OLDER, ONE_REPO, manyTickets } from './fixtures/works-chain';
 
@@ -598,6 +601,101 @@ describe('boxPlan', () => {
 	it('takes the repo next from nextStep', () => {
 		expect(boxPlan(KEPT, 'infra').repoNext?.id).toBe('s2');
 		expect(boxPlan(KEPT, 'exporter').repoNext).toBeNull();
+	});
+
+	it("carries what each shown ticket shows, in the same order, and the repo's feed lines", () => {
+		for (const [work, repo, cap] of [
+			[KEPT, 'exporter', 3],
+			[manyTickets(KEPT, 'exporter', 5), 'exporter', 3],
+			[NOT_READ, 'exporter', 3],
+			[ONE_REPO, 'scheduler', Infinity]
+		] as const) {
+			const plan = boxPlan(work, repo, cap);
+			expect(plan.parts).toEqual(plan.shown.map((t) => ticketParts(work, t)));
+			expect(plan.feeds).toEqual(feedLines(work, repo));
+		}
+		expect(boxPlan(KEPT, 'infra').parts).toEqual([]);
+	});
+});
+
+describe('ticketParts', () => {
+	it('a ticket read in full: its rail, whether a stop has a note, last done, next and "branch gone"', () => {
+		const eng101 = ticketOf(KEPT, 'ENG-101');
+		expect(ticketParts(KEPT, eng101)).toEqual({
+			rail: true,
+			note: false,
+			last: lastCommit(eng101),
+			next: null,
+			gone: true
+		});
+		const eng102 = ticketOf(KEPT, 'ENG-102');
+		expect(ticketParts(KEPT, eng102)).toEqual({
+			rail: true,
+			note: true,
+			last: lastCommit(eng102),
+			next: nextStep(KEPT, 'exporter', 'ENG-102'),
+			gone: false
+		});
+		expect(ticketParts(KEPT, eng102).next?.id).toBe('s1');
+		// "first seen" is a note too
+		expect(ticketParts(KEPT, ticketOf(KEPT, 'ENG-104')).note).toBe(true);
+	});
+
+	it('a ticket with stages not read has no rail and so no note', () => {
+		expect(ticketParts(OLDER, ticketOf(OLDER, 'ENG-123'))).toMatchObject({
+			rail: false,
+			note: false,
+			last: null
+		});
+		const unread = ticketParts(NOT_READ, ticketOf(NOT_READ, 'ENG-102'));
+		expect(unread).toMatchObject({ rail: false, note: false, last: null, gone: false });
+		// what is still known still shows
+		expect(unread.next?.id).toBe('s1');
+		// a lost stop would carry a note, but there is no rail to hold it
+		const lostStages = ticketOf(KEPT, 'ENG-102').stages;
+		const ticket = { ...ticketOf(KEPT, 'ENG-102'), unread: true, stages: lostStages };
+		expect(ticketParts(KEPT, ticket)).toMatchObject({ rail: false, note: false });
+	});
+
+	it('note is true exactly when a stop of the rail has a note', () => {
+		for (const work of [KEPT, OLDER, ONE_REPO]) {
+			for (const t of work.tickets.filter((t) => !t.unread)) {
+				const stops = railStops(t.stages);
+				expect(ticketParts(work, t).note).toBe(stops.some((s) => s.note !== ''));
+				expect(railNoted(stops)).toBe(ticketParts(work, t).note);
+			}
+		}
+		expect(railNoted(railStops([]))).toBe(false);
+	});
+});
+
+describe('feedLines', () => {
+	it("says what a repo feeds among the Work's repos, at most two lines", () => {
+		expect(feedLines(KEPT, 'collector')).toEqual([
+			{ text: '→ exporter: rollup topic', title: '→ exporter: rollup topic' }
+		]);
+		expect(feedLines(KEPT, 'exporter')).toEqual([]);
+		const three: Work = {
+			...KEPT,
+			parts: KEPT.parts.map((p) =>
+				p.repo === 'infra'
+					? {
+							...p,
+							feeds: [
+								{ repo: 'exporter', label: 'queue' },
+								{ repo: 'exporter', label: 'bucket' },
+								{ repo: 'collector', label: '' },
+								{ repo: 'elsewhere', label: 'not in this Work' },
+								{ repo: 'collector', label: 'rollup config' }
+							]
+						}
+					: p
+			)
+		};
+		expect(feedLines(three, 'infra')).toEqual([
+			{ text: '→ exporter: queue · bucket', title: '→ exporter: queue · bucket' },
+			{ text: '→ collector: rollup config', title: '→ collector: rollup config' }
+		]);
 	});
 });
 

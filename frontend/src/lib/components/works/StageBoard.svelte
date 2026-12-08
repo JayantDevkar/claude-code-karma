@@ -12,8 +12,29 @@
 
 	export const CHIPS_PER_CELL = 4;
 
-	const ROW_GRID =
-		'@min-[720px]:grid-cols-[minmax(9rem,14rem)_repeat(var(--cols),minmax(0,1fr))]';
+	/** The classes that make the stack a table from a container width, written out whole for Tailwind */
+	const TABLE_AT = {
+		440: {
+			head: 'sr-only @min-[440px]:not-sr-only @min-[440px]:grid @min-[440px]:grid-cols-[minmax(9rem,14rem)_repeat(var(--cols),minmax(0,1fr))] @min-[440px]:border-b',
+			corner: '@min-[440px]:col-start-1',
+			row: '@min-[440px]:grid @min-[440px]:grid-cols-[minmax(9rem,14rem)_repeat(var(--cols),minmax(0,1fr))]',
+			name: '@min-[440px]:col-start-1 @min-[440px]:bg-[var(--bg-subtle)]',
+			cell: '@min-[440px]:border-l @min-[440px]:border-[var(--border)] @min-[440px]:py-3',
+			empty: 'hidden @min-[440px]:block',
+			label: '@min-[440px]:hidden',
+			chips: 'flex flex-wrap gap-1.5 @min-[440px]:flex-col @min-[440px]:flex-nowrap'
+		},
+		720: {
+			head: 'sr-only @min-[720px]:not-sr-only @min-[720px]:grid @min-[720px]:grid-cols-[minmax(9rem,14rem)_repeat(var(--cols),minmax(0,1fr))] @min-[720px]:border-b',
+			corner: '@min-[720px]:col-start-1',
+			row: '@min-[720px]:grid @min-[720px]:grid-cols-[minmax(9rem,14rem)_repeat(var(--cols),minmax(0,1fr))]',
+			name: '@min-[720px]:col-start-1 @min-[720px]:bg-[var(--bg-subtle)]',
+			cell: '@min-[720px]:border-l @min-[720px]:border-[var(--border)] @min-[720px]:py-3',
+			empty: 'hidden @min-[720px]:block',
+			label: '@min-[720px]:hidden',
+			chips: 'flex flex-col gap-1.5'
+		}
+	};
 </script>
 
 <script lang="ts">
@@ -60,6 +81,9 @@
 		const used = new Set(placed.flatMap((p) => [...p.cells.keys()]));
 		return ORDER.filter((col) => used.has(col) || (col !== 'none' && col !== 'unread'));
 	});
+
+	// key chips are narrow, so five columns of them fit from 440 px
+	const at = $derived(TABLE_AT[chip === 'key' ? 440 : 720]);
 </script>
 
 {#snippet chipLink(row: BoardRow, ticket: WorkTicket, col: Column)}
@@ -111,12 +135,9 @@
 		<!-- svelte-ignore a11y_no_redundant_roles (set so the table survives the display change) -->
 		<thead role="rowgroup" class="block">
 			<!-- svelte-ignore a11y_no_redundant_roles (set so the table survives the display change) -->
-			<tr
-				role="row"
-				class="sr-only @min-[720px]:not-sr-only @min-[720px]:grid {ROW_GRID} border-[var(--border)] bg-[var(--bg-muted)] @min-[720px]:border-b"
-			>
+			<tr role="row" class="{at.head} border-[var(--border)] bg-[var(--bg-muted)]">
 				<th role="columnheader" scope="col" aria-colindex="1" class="sr-only">Name</th>
-				<td role="cell" aria-colindex="2" class="block @min-[720px]:col-start-1"></td>
+				<td role="cell" aria-colindex="2" class="block {at.corner}"></td>
 				{#each columns as col, i (col)}
 					<th
 						role="columnheader"
@@ -137,17 +158,13 @@
 				<tr
 					role="row"
 					data-row={row.id}
-					class="block border-b border-[var(--border)] last:border-b-0 @min-[720px]:grid {ROW_GRID}"
+					class="block border-b border-[var(--border)] last:border-b-0 {at.row}"
 					class:opacity-70={row.dimmed}
 				>
 					<th role="rowheader" scope="row" aria-colindex="1" class="sr-only"
 						>{row.name}</th
 					>
-					<td
-						role="cell"
-						aria-colindex="2"
-						class="block min-w-0 p-3 @min-[720px]:col-start-1 @min-[720px]:bg-[var(--bg-subtle)]"
-					>
+					<td role="cell" aria-colindex="2" class="block min-w-0 p-3 {at.name}">
 						{@render head(row)}
 					</td>
 					{#if row.work.read === 'none'}
@@ -157,7 +174,7 @@
 							colspan={columns.length}
 							aria-colspan={columns.length}
 							style:grid-column="2 / -1"
-							class="block px-3 pb-3 text-xs text-[var(--text-muted)] @min-[720px]:border-l @min-[720px]:border-[var(--border)] @min-[720px]:py-3"
+							class="block px-3 pb-3 text-xs text-[var(--text-muted)] {at.cell}"
 						>
 							Stages not read
 						</td>
@@ -170,18 +187,18 @@
 								aria-colindex={i + 3}
 								data-col={col}
 								style:grid-column={i + 2}
-								class="min-w-0 px-3 pb-3 @min-[720px]:border-l @min-[720px]:border-[var(--border)] @min-[720px]:py-3 {tickets.length
+								class="min-w-0 px-3 pb-3 {at.cell} {tickets.length
 									? 'block'
-									: 'hidden @min-[720px]:block'}"
+									: at.empty}"
 							>
 								{#if tickets.length}
 									<span
 										data-col-label
 										aria-hidden="true"
-										class="mb-1 block text-[11px] font-semibold text-[var(--text-muted)] @min-[720px]:hidden"
+										class="mb-1 block text-[11px] font-semibold text-[var(--text-muted)] {at.label}"
 										>{COLUMN_LABEL[col]}</span
 									>
-									<div class="flex flex-col gap-1.5">
+									<div class={at.chips}>
 										{#each tickets.slice(0, CHIPS_PER_CELL) as ticket, n (n)}
 											{@render chipLink(row, ticket, col)}
 										{/each}

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { WorkStage } from '$lib/api-types';
-	import { railStops, railText, type RailStop } from '$lib/utils/works-chain';
+	import { railNoted, railStops, railText, type RailStop } from '$lib/utils/works-chain';
 
 	interface Props {
 		/** null when the Work's stages were not read */
@@ -19,7 +19,7 @@
 			stage: 'text-[11px] leading-4 whitespace-nowrap',
 			small: 'text-[10px] leading-3',
 			date: 'min-h-3',
-			note: 'h-9 overflow-hidden'
+			note: 'h-6 overflow-hidden'
 		},
 		full: {
 			dot: 'h-4 w-4',
@@ -27,7 +27,7 @@
 			stage: 'text-xs leading-4',
 			small: 'text-[11px] leading-4',
 			date: 'min-h-4',
-			note: 'min-h-4'
+			note: 'min-h-4 [overflow-wrap:anywhere]'
 		}
 	};
 
@@ -44,6 +44,7 @@
 	const furthest = $derived(stops.findIndex((stop) => stop.furthest));
 	const name = $derived([label, railText(stops)].filter(Boolean).join(': '));
 	const look = $derived(SIZES[size]);
+	const noted = $derived(size === 'full' || railNoted(stops));
 </script>
 
 {#if stages === null}
@@ -84,15 +85,17 @@
 					{stop.label}
 				</div>
 				<div class="text-[var(--text-muted)] {look.date} {look.small}">{stop.date}</div>
-				<div
-					data-note
-					title={size === 'box' && stop.note ? stop.note : undefined}
-					class="{look.note} {look.small} [overflow-wrap:anywhere] {stop.state === 'lost'
-						? 'text-[var(--warning)]'
-						: 'text-[var(--text-muted)]'}"
-				>
-					{stop.note}
-				</div>
+				{#if noted}
+					<div
+						data-note
+						title={size === 'box' && stop.note ? stop.note : undefined}
+						class="{look.note} {look.small} {stop.state === 'lost'
+							? 'text-[var(--warning)]'
+							: 'text-[var(--text-muted)]'}"
+					>
+						{stop.note}
+					</div>
+				{/if}
 			</div>
 		{/each}
 	</div>

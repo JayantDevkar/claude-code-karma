@@ -3,14 +3,14 @@ import { cleanup, render, within } from '@testing-library/svelte';
 import type { RepoCredit, Work, WorkCommit, WorkTicket } from '$lib/api-types';
 import TicketBlock from '$lib/components/works/TicketBlock.svelte';
 import WorkMap from '$lib/components/works/WorkMap.svelte';
-import { boxPlan, repoWorkers } from '$lib/utils/works-chain';
+import { boxPlan, repoWorkers, ticketParts } from '$lib/utils/works-chain';
 import {
-	BOX_HEAD,
-	BOX_LINE,
-	BOX_TICKET,
 	boxHeight,
+	boxText,
 	COMPACT,
-	FULL
+	FULL,
+	ticketHeight,
+	WIDE
 } from '$lib/utils/works-map-geometry';
 import { hasActionSteps, repoState } from '$lib/utils/works-view';
 import { IDS, KEPT, manyTickets, NOT_READ, OLDER, ONE_REPO } from './fixtures/works-chain';
@@ -441,18 +441,9 @@ describe('WorkMap boxes', () => {
 		expect(who.querySelector('[data-tone]')).toBeNull();
 	});
 
-	it("each box's height is boxHeight of its plan", () => {
-		const empty = { shown: [], more: 0, repoLast: null, repoNext: null };
-		expect(FULL.h).toBe(136);
-		expect(boxHeight(empty)).toBe(FULL.h);
-		expect(BOX_HEAD).toBeLessThanOrEqual(FULL.h);
-		const plan = boxPlan(KEPT, 'collector');
-		expect(boxHeight(plan)).toBe(BOX_HEAD + BOX_TICKET + BOX_LINE);
-		const infra = boxPlan(KEPT, 'infra');
-		expect(boxHeight(infra)).toBe(Math.max(FULL.h, BOX_HEAD + 2 * BOX_LINE));
+	it("each box's height is boxHeight of its plan, and each ticket's is ticketHeight of its parts", () => {
 		const five = manyTickets(KEPT, 'exporter', 5);
-		expect(boxHeight(boxPlan(five, 'exporter'))).toBe(BOX_HEAD + 3 * BOX_TICKET + BOX_LINE);
-		for (const work of [KEPT, five]) {
+		for (const work of [KEPT, five, NOT_READ]) {
 			const { container } = map(work);
 			const items = [
 				...container.querySelectorAll<HTMLElement>('ul[aria-label="Repos"] > li')
@@ -464,12 +455,139 @@ describe('WorkMap boxes', () => {
 				expect(li.style.height).toBe(`${boxHeight(boxPlan(work, repo))}px`);
 				expect(box.classList).toContain('h-full');
 				expect(box.classList).toContain('overflow-hidden');
+				// the part and feed lines take a fixed area too
+				const text = box.querySelector<HTMLElement>('[data-box-text]')!;
+				expect(text.style.height).toBe(`${boxText(boxPlan(work, repo).feeds.length)}px`);
+				expect(text.classList).toContain('overflow-hidden');
 			}
 			for (const wrapper of container.querySelectorAll<HTMLElement>('[data-box-ticket]')) {
-				expect(wrapper.style.height).toBe(`${BOX_TICKET}px`);
+				const ticket = ticketOf(work, wrapper.getAttribute('data-box-ticket')!);
+				expect(wrapper.style.height).toBe(`${ticketHeight(ticketParts(work, ticket))}px`);
 				expect(wrapper.classList).toContain('overflow-hidden');
 			}
 			cleanup();
+		}
+		// a box with nothing extra keeps the floor
+		const bare = map({ ...KEPT, tickets: [], repo_last: [], steps: [] });
+		for (const li of bare.container.querySelectorAll<HTMLElement>(
+			'ul[aria-label="Repos"] > li'
+		))
+			expect(li.style.height).toBe(`${FULL.h}px`);
+	});
+
+	it('a ticket box is as tall as what the ticket shows', () => {
+		const heights = (work: Work) => {
+			const { container } = map(work);
+			const found = new Map(
+				[...container.querySelectorAll<HTMLElement>('[data-box-ticket]')].map((w) => [
+					w.getAttribute('data-box-ticket'),
+					w.style.height
+				])
+			);
+			cleanup();
+			return found;
+		};
+		const read = heights(KEPT);
+		const notRead = heights(NOT_READ);
+		// stages not read: one short line in place of the rail
+		for (const key of ['ENG-101', 'ENG-102', 'ENG-103', 'ENG-104']) {
+			expect(parseFloat(notRead.get(key)!), key).toBeLessThan(parseFloat(read.get(key)!));
+		}
+		// ENG-102 has a next step and ENG-103 has none; both have a note and a last done
+		expect(parseFloat(read.get('ENG-102')!)).toBeGreaterThan(parseFloat(read.get('ENG-103')!));
+		// a ticket with no commit has no last-done block
+		const noCommit = heights(withTicket(KEPT, 'ENG-104', { commits: [] }));
+		expect(parseFloat(noCommit.get('ENG-104')!)).toBeLessThan(parseFloat(read.get('ENG-104')!));
+	});
+
+	it('a ticket with no note has no note area in its box', () => {
+		const { container } = map(KEPT);
+		// ENG-101 reached every stage with no note
+		const eng101 = container.querySelector('[data-box-ticket="ENG-101"]')!;
+		expect(eng101.querySelectorAll('[data-stop]')).toHaveLength(4);
+		expect(eng101.querySelector('[data-note]')).toBeNull();
+		const eng102 = container.querySelector('[data-box-ticket="ENG-102"]')!;
+		expect(eng102.querySelectorAll('[data-note]')).toHaveLength(4);
+		expect(eng102.querySelector('[data-note][title="no longer on dev"]')).not.toBeNull();
+	});
+
+	it('the boxes are wide when any box draws a ticket, and as before when none does', () => {
+		const widths = (work: Work, over: { compact?: boolean } = {}) => {
+			const { container } = map(work, over);
+			const found = [
+				...container.querySelectorAll<HTMLElement>('ul[aria-label="Repos"] > li')
+			].map((li) => li.style.width);
+			cleanup();
+			return found;
+		};
+		expect(widths(KEPT)).toEqual(Array(3).fill(`${WIDE.w}px`));
+		expect(widths(NOT_READ)).toEqual(Array(3).fill(`${WIDE.w}px`));
+		expect(widths({ ...KEPT, tickets: [] })).toEqual(Array(3).fill(`${FULL.w}px`));
+		expect(widths(KEPT, { compact: true })).toEqual(Array(3).fill(`${COMPACT.w}px`));
+		// the wrapping list (no feeds, so no map) takes the same width
+		expect(widths(OLDER)).toEqual(Array(2).fill(`${WIDE.w}px`));
+		const parts = [
+			{ repo: 'collector', part: 'Collects', feeds: [] },
+			{ repo: 'exporter', part: 'Reports', feeds: [] }
+		];
+		expect(widths({ ...OLDER, tickets: [], parts })).toEqual(Array(2).fill(`${FULL.w}px`));
+		// the map is laid out for the wide box
+		const { container } = map(KEPT);
+		const drawn = container.querySelector<HTMLElement>('[data-map-box] > div')!;
+		const lefts = [
+			...container.querySelectorAll<HTMLElement>('ul[aria-label="Repos"] > li')
+		].map((li) => parseFloat(li.style.left));
+		const gap = Math.max(...lefts) - Math.min(...lefts);
+		expect(gap).toBe(WIDE.w + WIDE.colGap);
+		expect(parseFloat(drawn.style.width)).toBeGreaterThanOrEqual(Math.max(...lefts) + WIDE.w);
+	});
+
+	it('in the wrapping list a ticket is as tall as its content', () => {
+		expect(OLDER.parts).toEqual([]);
+		const { container } = map(OLDER);
+		expect(container.querySelector('svg[data-map]')).toBeNull();
+		const wrappers = [...container.querySelectorAll<HTMLElement>('[data-box-ticket]')];
+		// exporter's box comes first: its agent is listed before the tickets
+		expect(wrappers.map((w) => w.getAttribute('data-box-ticket'))).toEqual([
+			'ENG-123',
+			'ENG-122',
+			'ENG-121'
+		]);
+		for (const wrapper of wrappers) {
+			expect(wrapper.style.height).toBe('');
+			expect(wrapper.classList).not.toContain('overflow-hidden');
+		}
+		for (const text of container.querySelectorAll<HTMLElement>('[data-box-text]')) {
+			expect(text.style.height).toBe('');
+			expect(text.classList).not.toContain('overflow-hidden');
+		}
+	});
+
+	it("each of the box's repo lines sits under its own rule", () => {
+		const five = manyTickets(KEPT, 'exporter', 5);
+		const hidden: Work = {
+			...five,
+			tickets: five.tickets.map((t) => (t.key === 'ENG-104' ? { ...t, reached: 'main' } : t)),
+			steps: [...five.steps, { ...KEPT.steps[1], id: 's9', repo: 'exporter' }]
+		};
+		const plan = boxPlan(hidden, 'exporter');
+		expect(plan.more).toBeGreaterThan(0);
+		expect(plan.repoLast).not.toBeNull();
+		expect(plan.repoNext).not.toBeNull();
+		const { container } = map(hidden);
+		const box = boxOf(container, 'exporter');
+		for (const line of [
+			box.querySelector('[data-more]')!,
+			box.querySelector('[data-repo-last]')!,
+			box.querySelector('[data-repo-next]')!
+		]) {
+			const rule = line.closest('.border-t')!;
+			expect(rule).not.toBeNull();
+			expect(rule.closest('[data-box-ticket]')).toBeNull();
+			// one line to a rule
+			expect(
+				rule.querySelectorAll('[data-more], [data-repo-last], [data-repo-next]')
+			).toHaveLength(1);
 		}
 	});
 
@@ -635,6 +753,21 @@ describe('WorkMap boxes', () => {
 		expect(plain.container.querySelector('[data-box-ticket="ENG-144"]')!.textContent).toContain(
 			'Add pause and resume'
 		);
+	});
+
+	it('one repo: each ticket box is at least 260 px wide and as tall as its content', () => {
+		const { container } = map(ONE_REPO);
+		const grid = container.querySelector('ul[aria-label="Tickets in scheduler"]')!;
+		expect(grid.className).toContain(
+			'grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))]'
+		);
+		for (const box of container.querySelectorAll<HTMLElement>('[data-box-ticket]')) {
+			expect(box.style.height).toBe('');
+			expect(box.classList).not.toContain('overflow-hidden');
+		}
+		// no stop of ONE_REPO's tickets has a note, so no rail has a note area
+		expect(container.querySelectorAll('[data-stop]')).toHaveLength(16);
+		expect(container.querySelector('[data-note]')).toBeNull();
 	});
 
 	it('one repo with twenty tickets draws twenty boxes', () => {

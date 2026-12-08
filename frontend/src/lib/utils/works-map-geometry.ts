@@ -1,5 +1,5 @@
 import type { Work } from '$lib/api-types';
-import type { BoxPlan } from '$lib/utils/works-chain';
+import type { BoxPlan, TicketParts } from '$lib/utils/works-chain';
 import type { MapLayout } from '$lib/utils/works-map';
 import { stepStatus } from '$lib/utils/works-view';
 
@@ -18,18 +18,64 @@ export interface MapSize {
 
 export const FULL: MapSize = { w: 210, h: 136, colGap: 93, rowGap: 40, reach: 18, r: 10, run: 12 };
 export const COMPACT: MapSize = { w: 132, h: 56, colGap: 24, rowGap: 40, reach: 16, r: 8, run: 0 };
+/** FULL with room for a ticket's rail and credit */
+export const WIDE: MapSize = { ...FULL, w: 280 };
 
-/** A full box's frame and head: name, who works here, two lines of part, two feed lines */
-export const BOX_HEAD = 120;
-/** One ticket block with its rule above, last done and next included */
-export const BOX_TICKET = 210;
-/** One of "and N more", the repo's last done or its next, with the rule above them */
-export const BOX_LINE = 72;
+/** Small with a panel open; wide when any box draws a ticket */
+export function mapSize(plans: BoxPlan[], compact: boolean): MapSize {
+	if (compact) return COMPACT;
+	return plans.some((plan) => plan.shown.length > 0) ? WIDE : FULL;
+}
 
-/** A full box's height in px: never less than FULL.h */
+/** A full box's border 2, py-1.5 12, name row 20 and who-works-here row 22 */
+export const BOX_HEAD = 56;
+
+/** The part's two 16 px lines, a 16 px line per feed, and 4 px spare */
+export function boxText(feeds: number): number {
+	return (2 + feeds) * 16 + 4;
+}
+
+/** A ticket's 6 + 1 + 6 of rule, its 18 px key line, and 4 px spare */
+const TICKET_BASE = 35;
+/** The "branch gone" chip's borders make the key line 20 */
+const TICKET_GONE = 2;
+/** Gap 6, then the rail's dot 18, label 16 and date 12 */
+const TICKET_RAIL = 52;
+/** The rail's two 12 px note lines */
+const TICKET_NOTE = 24;
+/** Gap 6 and the 16 px "Stages not read", in place of the rail */
+const TICKET_UNREAD = 22;
+/** Gap 6, then the subject 18 and the credit's two lines 36 */
+const TICKET_LAST = 60;
+/** Gap 6 and the 18 px Next line */
+const TICKET_NEXT = 24;
+
+/** A ticket's height in a map box, from what it shows */
+export function ticketHeight(parts: TicketParts): number {
+	return (
+		TICKET_BASE +
+		(parts.gone ? TICKET_GONE : 0) +
+		(parts.rail ? TICKET_RAIL + (parts.note ? TICKET_NOTE : 0) : TICKET_UNREAD) +
+		(parts.last ? TICKET_LAST : 0) +
+		(parts.next ? TICKET_NEXT : 0)
+	);
+}
+
+/** "and N more": 13 of rule, one 18 px line, and 4 px spare */
+export const REPO_MORE = 35;
+/** The repo's Last done: 13 of rule, the subject 18, the credit's two lines 36, and 4 px spare */
+export const REPO_LAST = 71;
+/** The repo's Next: 13 of rule, one 18 px line, and 4 px spare */
+export const REPO_NEXT = 35;
+
+/** A full box's height in px: its head, its tickets and its repo lines; never less than FULL.h */
 export function boxHeight(plan: BoxPlan): number {
-	const lines = [plan.more > 0, !!plan.repoLast, !!plan.repoNext].filter(Boolean).length;
-	return Math.max(FULL.h, BOX_HEAD + plan.shown.length * BOX_TICKET + lines * BOX_LINE);
+	const tickets = plan.parts.reduce((sum, parts) => sum + ticketHeight(parts), 0);
+	const lines =
+		(plan.more > 0 ? REPO_MORE : 0) +
+		(plan.repoLast ? REPO_LAST : 0) +
+		(plan.repoNext ? REPO_NEXT : 0);
+	return Math.max(FULL.h, BOX_HEAD + boxText(plan.feeds.length) + tickets + lines);
 }
 
 const GUTTER = 28;

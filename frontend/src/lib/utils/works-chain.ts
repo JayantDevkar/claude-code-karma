@@ -99,6 +99,11 @@ export function railStops(stages: WorkStage[]): RailStop[] {
 	});
 }
 
+/** A stop of the rail has a note, so the rail has a note area */
+export function railNoted(stops: RailStop[]): boolean {
+	return stops.some((stop) => stop.note !== '');
+}
+
 /** "branch reached Dec 3; PR not recorded; on dev reached Dec 6; on main not reached" */
 export function railText(stops: RailStop[]): string {
 	return stops
@@ -186,14 +191,67 @@ export function nextStep(work: Work, repo: string, ticket = ''): WorkStepRec | n
 	);
 }
 
+export interface TicketParts {
+	/** false: the one line "Stages not read" in place of the rail */
+	rail: boolean;
+	/** A stop of the rail has a note */
+	note: boolean;
+	last: WorkCommit | null;
+	next: WorkStepRec | null;
+	/** The "branch gone" chip */
+	gone: boolean;
+}
+
+/** What a ticket block shows; its height and its render both follow this */
+export function ticketParts(work: Work, ticket: WorkTicket): TicketParts {
+	const column = ticketColumn(work, ticket);
+	const rail = column !== null && column !== 'unread';
+	return {
+		rail,
+		note: rail && railNoted(railStops(ticket.stages)),
+		last: lastCommit(ticket),
+		next: nextStep(work, ticket.repo, ticket.key),
+		gone: ticket.branches.length === 0 && ticket.kept_branches.some((b) => b.mark === 'gone')
+	};
+}
+
+export interface FeedLine {
+	text: string;
+	title: string;
+}
+
+/** What a repo feeds among the Work's repos, at most two lines; the full text is in each title */
+export function feedLines(work: Work, repo: string): FeedLine[] {
+	const known = new Set(workRepos(work));
+	const targets = new Map<string, string[]>();
+	for (const part of work.parts.filter((p) => p.repo === repo)) {
+		for (const feed of part.feeds.filter((f) => known.has(f.repo))) {
+			const labels = targets.get(feed.repo) ?? [];
+			if (feed.label.trim()) labels.push(feed.label.trim());
+			targets.set(feed.repo, labels);
+		}
+	}
+	const lines = [...targets].map(([to, labels]) =>
+		labels.length ? `→ ${to}: ${labels.join(' · ')}` : `→ ${to}`
+	);
+	if (lines.length <= 2) return lines.map((text) => ({ text, title: text }));
+	return [
+		{ text: lines[0], title: lines[0] },
+		{ text: `→ and ${lines.length - 1} more`, title: lines.slice(1).join('\n') }
+	];
+}
+
 export interface BoxPlan {
 	shown: WorkTicket[];
+	/** What each shown ticket shows, in the same order */
+	parts: TicketParts[];
 	more: number;
 	repoLast: WorkCommit | null;
 	repoNext: WorkStepRec | null;
+	feeds: FeedLine[];
 }
 
-/** What a repo's map box shows: `cap` of its tickets least far first, and a repo-level last done and next */
+/** What a repo's map box shows: `cap` of its tickets least far first, a repo-level last done and next, and its feeds */
 export function boxPlan(work: Work, repo: string, cap = BOX_TICKETS): BoxPlan {
 	const rank = (t: WorkTicket) => COLUMN_ORDER.indexOf(ticketColumn(work, t) ?? 'none');
 	const tickets = work.tickets.filter((t) => t.repo === repo).sort((a, b) => rank(a) - rank(b));
@@ -202,9 +260,11 @@ export function boxPlan(work: Work, repo: string, cap = BOX_TICKETS): BoxPlan {
 	const carried = !!last && shown.some((t) => lastCommit(t)?.id === last.id);
 	return {
 		shown,
+		parts: shown.map((t) => ticketParts(work, t)),
 		more: tickets.length - shown.length,
 		repoLast: carried ? null : last,
-		repoNext: nextStep(work, repo)
+		repoNext: nextStep(work, repo),
+		feeds: feedLines(work, repo)
 	};
 }
 

@@ -1,15 +1,26 @@
 import { describe, it, expect } from 'vitest';
 import type { Work, WorkStepRec } from '$lib/api-types';
+import { boxPlan, ticketParts, type BoxPlan, type TicketParts } from '$lib/utils/works-chain';
 import { mapLayout, type MapLayout, type MapRoute } from '$lib/utils/works-map';
 import {
 	FULL,
 	COMPACT,
+	WIDE,
+	BOX_HEAD,
+	REPO_LAST,
+	REPO_MORE,
+	REPO_NEXT,
+	boxHeight,
+	boxText,
 	mapGeometry,
+	mapSize,
 	samplePath,
+	ticketHeight,
 	type Box,
 	type Point
 } from '$lib/utils/works-map-geometry';
 import { WORK } from './fixtures/works-command-center';
+import { KEPT, NOT_READ } from './fixtures/works-chain';
 
 const inside = ([x, y]: Point, b: Box) => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h;
 const overlap = (a: Box, b: Box) =>
@@ -577,5 +588,131 @@ describe('map geometry: boxes of different heights', () => {
 		expect([plain.gridBottom, plain.width, plain.height]).toEqual([480, 545, 484]);
 		const laned = sized(grid([], [['delta', 'alpha', 'back']]));
 		expect([laned.gridBottom, laned.height]).toEqual([480, 518]);
+	});
+});
+
+describe('map geometry: the wide size', () => {
+	it('is FULL with a 280 px box', () => {
+		expect(WIDE).toEqual({ ...FULL, w: 280 });
+		// FULL and COMPACT are unchanged
+		expect([FULL.w, FULL.h, COMPACT.w, COMPACT.h]).toEqual([210, 136, 132, 56]);
+	});
+
+	it('is chosen when a box draws a ticket, FULL otherwise, and COMPACT with a panel open', () => {
+		const plans = (work: Work) =>
+			['collector', 'exporter', 'infra'].map((r) => boxPlan(work, r));
+		expect(mapSize(plans(KEPT), false)).toBe(WIDE);
+		expect(mapSize(plans(NOT_READ), false)).toBe(WIDE);
+		expect(mapSize(plans({ ...KEPT, tickets: [] }), false)).toBe(FULL);
+		expect(mapSize([], false)).toBe(FULL);
+		expect(mapSize(plans(KEPT), true)).toBe(COMPACT);
+		expect(mapSize(plans({ ...KEPT, tickets: [] }), true)).toBe(COMPACT);
+		// one ticket in one box is enough
+		const one = { ...KEPT, tickets: KEPT.tickets.filter((t) => t.key === 'ENG-101') };
+		expect(mapSize(plans(one), false)).toBe(WIDE);
+	});
+
+	it('places boxes 280 px wide with the same gaps', () => {
+		const g = mapGeometry(WORK, mapLayout(WORK)!, WIDE);
+		const f = mapGeometry(WORK, mapLayout(WORK)!, FULL);
+		for (const [repo, box] of g.nodes) {
+			expect(box.w).toBe(WIDE.w);
+			const col = Math.round((f.nodes.get(repo)!.x - 28) / (FULL.w + FULL.colGap));
+			expect(box.x).toBe(28 + col * (WIDE.w + WIDE.colGap));
+		}
+	});
+});
+
+describe('ticket and box heights', () => {
+	const none: TicketParts = { rail: true, note: false, last: null, next: null, gone: false };
+	const last = KEPT.tickets[0].commits[0];
+	const next = KEPT.steps[0];
+
+	it('a ticket is as tall as the parts it shows: each part adds the same px whatever else is there', () => {
+		const toggles: [keyof TicketParts, unknown][] = [
+			['gone', true],
+			['last', last],
+			['next', next]
+		];
+		const every: TicketParts[] = [];
+		for (const rail of [true, false])
+			for (const note of rail ? [true, false] : [false])
+				for (const gone of [true, false])
+					for (const l of [last, null])
+						for (const n of [next, null])
+							every.push({ rail, note, gone, last: l, next: n });
+		for (const [key, on] of toggles) {
+			const adds = new Set(
+				every.map(
+					(p) =>
+						ticketHeight({ ...p, [key]: on }) -
+						ticketHeight({ ...p, [key]: key === 'gone' ? false : null })
+				)
+			);
+			expect(adds.size, key).toBe(1);
+			expect([...adds][0], key).toBeGreaterThan(0);
+		}
+		// a note area adds height only to a rail
+		const noteAdds = ticketHeight({ ...none, note: true }) - ticketHeight(none);
+		expect(noteAdds).toBeGreaterThan(0);
+		for (const p of every.filter((p) => p.rail && !p.note))
+			expect(ticketHeight({ ...p, note: true }) - ticketHeight(p)).toBe(noteAdds);
+	});
+
+	it('a ticket with stages not read is short', () => {
+		const unread = { ...none, rail: false };
+		expect(ticketHeight(unread)).toBeLessThan(ticketHeight(none));
+		expect(ticketHeight(unread)).toBeLessThan(ticketHeight({ ...none, note: true }));
+		// NOT_READ's tickets are each shorter than the same ticket read in full
+		for (const read of KEPT.tickets) {
+			const notRead = NOT_READ.tickets.find((t) => t.key === read.key)!;
+			expect(ticketHeight(ticketParts(NOT_READ, notRead)), read.key).toBeLessThan(
+				ticketHeight(ticketParts(KEPT, read))
+			);
+		}
+	});
+
+	it("the head's text is the part's two lines and a line per feed", () => {
+		const line = boxText(1) - boxText(0);
+		expect(line).toBeGreaterThan(0);
+		expect(boxText(2) - boxText(1)).toBe(line);
+		expect(boxText(0)).toBeGreaterThanOrEqual(2 * line);
+		// the head with two feeds still fits the old floor
+		expect(BOX_HEAD + boxText(2)).toBeLessThanOrEqual(FULL.h);
+	});
+
+	it('a box is its head, its tickets and its repo lines, and never under FULL.h', () => {
+		const base = boxPlan(KEPT, 'exporter');
+		const empty: BoxPlan = {
+			...base,
+			shown: [],
+			parts: [],
+			more: 0,
+			repoLast: null,
+			repoNext: null
+		};
+		expect(boxHeight(empty)).toBe(FULL.h);
+		const twoFeeds = [
+			{ text: 'a', title: 'a' },
+			{ text: 'b', title: 'b' }
+		];
+		expect(boxHeight({ ...empty, feeds: twoFeeds })).toBe(FULL.h);
+		// above the floor every part adds its own px
+		const lines: BoxPlan = { ...empty, more: 2, repoLast: last, repoNext: next };
+		expect(boxHeight(lines)).toBe(BOX_HEAD + boxText(0) + REPO_MORE + REPO_LAST + REPO_NEXT);
+		expect(boxHeight(lines) - boxHeight({ ...lines, more: 0 })).toBe(REPO_MORE);
+		expect(boxHeight(lines) - boxHeight({ ...lines, repoLast: null })).toBe(REPO_LAST);
+		expect(boxHeight(lines) - boxHeight({ ...lines, repoNext: null })).toBe(REPO_NEXT);
+		const fed = { ...lines, feeds: [{ text: 'a', title: 'a' }] };
+		expect(boxHeight(fed) - boxHeight(lines)).toBe(boxText(1) - boxText(0));
+		const ticketed = { ...lines, shown: base.shown, parts: base.parts };
+		expect(boxHeight(ticketed) - boxHeight(lines)).toBe(
+			base.parts.reduce((sum, p) => sum + ticketHeight(p), 0)
+		);
+		expect(boxHeight(base)).toBe(
+			BOX_HEAD +
+				boxText(base.feeds.length) +
+				base.parts.reduce((s, p) => s + ticketHeight(p), 0)
+		);
 	});
 });
