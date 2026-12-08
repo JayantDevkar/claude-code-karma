@@ -338,6 +338,17 @@ describe('nextStep', () => {
 		expect(nextStep(KEPT, 'exporter', 'ENG-102')?.id).toBe('s1');
 	});
 
+	it('with two ready steps for the same repo and ticket, takes the earlier one in record order', () => {
+		const ready = { repo: 'exporter', ticket: 'ENG-102', kind: 'action', ready: true };
+		const work: Work = {
+			...KEPT,
+			steps: [step({ id: 'first', ...ready }), step({ id: 'second', ...ready })]
+		};
+		expect(nextStep(work, 'exporter', 'ENG-102')?.id).toBe('first');
+		const reversed: Work = { ...work, steps: [...work.steps].reverse() };
+		expect(nextStep(reversed, 'exporter', 'ENG-102')?.id).toBe('second');
+	});
+
 	it('a repo with no ticket takes the ready step that names no ticket', () => {
 		expect(nextStep(KEPT, 'infra')?.id).toBe('s2');
 	});
