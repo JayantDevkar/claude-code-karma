@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Work, WorkCommit } from '$lib/api-types';
-	import { boxPlan, credit, isOneRepo, repoTickets, type BoxPlan } from '$lib/utils/works-chain';
+	import { boxPlan, credit, isOneRepo, type BoxPlan } from '$lib/utils/works-chain';
 	import { mapLayout } from '$lib/utils/works-map';
 	import {
 		BOX_TICKET,
@@ -90,11 +90,11 @@
 	const drawing = $derived(
 		layout ? mapGeometry(work, layout, size, compact ? undefined : heights) : null
 	);
-	/** A one-repo Work with tickets draws them under the repo's heading */
+	/** A one-repo Work with tickets draws all of them under the repo's heading */
 	const single = $derived.by(() => {
 		if (compact || !isOneRepo(work)) return null;
-		const tickets = repoTickets(work, cards[0].repo);
-		return tickets.length ? { card: cards[0], tickets } : null;
+		const plan = boxPlan(work, cards[0].repo, Infinity);
+		return plan.shown.length ? { card: cards[0], plan } : null;
 	});
 	const noSteps = $derived(!work.closed && !hasActionSteps(work));
 </script>
@@ -173,37 +173,36 @@
 					<div
 						class="grid gap-1.5 border-t border-[var(--border)] pt-1.5 text-xs leading-[18px]"
 					>
-						{#if c.plan.repoLast}
-							{@const last = c.plan.repoLast}
-							<div data-repo-last class="grid grid-cols-[62px_minmax(0,1fr)] gap-1.5">
-								<span class="text-[var(--text-muted)]">Last done</span>
-								<span class="block min-w-0">
-									<span
-										class="block truncate text-[var(--text-primary)]"
-										title={last.subject}>{last.subject}</span
-									>
-									<span
-										data-credit
-										class="block h-9 overflow-hidden"
-										title={creditText(last)}
-									>
-										<CreditLine {work} commit={last} {now} plain />
-									</span>
-								</span>
-							</div>
-						{/if}
-						{#if c.plan.repoNext}
-							<div data-repo-next class="grid grid-cols-[62px_minmax(0,1fr)] gap-1.5">
-								<span class="text-[var(--text-muted)]">Next</span>
-								<span
-									class="block min-w-0 truncate text-[var(--text-primary)]"
-									title={c.plan.repoNext.text}>{c.plan.repoNext.text}</span
-								>
-							</div>
-						{/if}
+						{@render repoLines(c.plan)}
 					</div>
 				</div>
 			{/if}
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet repoLines(plan: BoxPlan)}
+	{#if plan.repoLast}
+		{@const last = plan.repoLast}
+		<div data-repo-last class="grid grid-cols-[62px_minmax(0,1fr)] gap-1.5">
+			<span class="text-[var(--text-muted)]">Last done</span>
+			<span class="block min-w-0">
+				<span class="block truncate text-[var(--text-primary)]" title={last.subject}
+					>{last.subject}</span
+				>
+				<span data-credit class="block h-9 overflow-hidden" title={creditText(last)}>
+					<CreditLine {work} commit={last} {now} plain />
+				</span>
+			</span>
+		</div>
+	{/if}
+	{#if plan.repoNext}
+		<div data-repo-next class="grid grid-cols-[62px_minmax(0,1fr)] gap-1.5">
+			<span class="text-[var(--text-muted)]">Next</span>
+			<span
+				class="block min-w-0 truncate text-[var(--text-primary)]"
+				title={plan.repoNext.text}>{plan.repoNext.text}</span
+			>
 		</div>
 	{/if}
 {/snippet}
@@ -217,12 +216,17 @@
 				<p class="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
 					{c.part || 'No part recorded yet'}
 				</p>
+				{#if single.plan.repoLast || single.plan.repoNext}
+					<div class="grid max-w-xl gap-1.5 pt-1.5 text-xs leading-[18px]">
+						{@render repoLines(single.plan)}
+					</div>
+				{/if}
 			</div>
 			<ul
 				aria-label="Tickets in {c.repo}"
 				class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,240px),1fr))] items-start gap-3"
 			>
-				{#each single.tickets as ticket (ticket.key)}
+				{#each single.plan.shown as ticket (ticket.key)}
 					<li class="min-w-0">
 						<div
 							data-box-ticket={ticket.key}

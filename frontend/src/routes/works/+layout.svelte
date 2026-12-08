@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { onMount } from 'svelte';
 	import { Info, RefreshCw } from 'lucide-svelte';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/stores';
 	import type { WorksResponse } from '$lib/api-types';
 	import ZoomBar from '$lib/components/works/ZoomBar.svelte';
@@ -150,38 +150,50 @@
 
 	const readAgo = $derived(res ? ago(res.fetched_at, now) : '');
 
-	/** The data-opener of what opened the open panel; in memory only */
-	let opener: string | null = null;
+	/** "/works/KEY/REPO" as a panel's links write it; "" for a path that is not a panel */
+	function panelPath(pathname: string): string {
+		const parts = pathname.split('/');
+		return parts[1] === 'works' && parts[2] && parts[3] ? parts.slice(0, 4).join('/') : '';
+	}
+
+	/** What opened the open panel: its data-opener and the panel its link leads to; in memory only */
+	let opener: { value: string; panel: string } | null = null;
 
 	function onClick(event: MouseEvent) {
 		if (!(event.target instanceof Element)) return;
 		const node = event.target.closest<HTMLElement>('[data-opener]');
-		if (node) opener = node.dataset.opener ?? null;
+		if (!node) return;
+		const link = node.closest<HTMLAnchorElement>('a[href]');
+		opener = link
+			? { value: node.dataset.opener ?? '', panel: panelPath(link.pathname) }
+			: null;
 	}
 
-	$effect(() => {
-		// Off the panels there is no panel to go back from
-		if (!params.repo) opener = null;
-	});
-
-	/** Up a layer; closing a panel gives focus back to what opened it, else to its repo on the map */
-	async function goUp(up: string, keepScroll: boolean, closing: string | undefined) {
+	// Runs after SvelteKit's own focus reset; Esc, the Back link, a crumb and browser Back all land here
+	afterNavigate(({ from, to }) => {
 		const back = opener;
-		if (keepScroll) await goto(up, { noScroll: true });
-		else await goto(up);
-		if (!closing) return;
-		await tick();
-		const fromOpener = back
-			? [...document.querySelectorAll<HTMLElement>('[data-opener]')].find(
-					(el) => el.dataset.opener === back
-				)
-			: undefined;
+		if (!to || !panelPath(to.url.pathname)) opener = null;
+		const closed = from ? panelPath(from.url.pathname) : '';
+		if (!closed || !to || to.url.pathname.replace(/\/+$/, '') !== parentPath(closed)) return;
+		// The opener counts only for the panel it opened
+		const fromOpener =
+			back?.panel === closed
+				? [...document.querySelectorAll<HTMLElement>('[data-opener]')].find(
+						(el) => el.dataset.opener === back.value
+					)
+				: undefined;
 		const node =
 			fromOpener ??
 			[...document.querySelectorAll<HTMLElement>('a[data-repo]')].find(
-				(a) => a.dataset.repo === closing
+				(a) => a.dataset.repo === from?.params?.repo
 			);
 		node?.focus();
+	});
+
+	/** Up a layer */
+	function goUp(up: string, keepScroll: boolean) {
+		if (keepScroll) void goto(up, { noScroll: true });
+		else void goto(up);
 	}
 
 	function onKeydown(event: KeyboardEvent) {
@@ -191,11 +203,10 @@
 		if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
 		// Leaving a repo or ticket panel keeps the window where it was, like the Back link
 		const depth = $page.url.pathname.replace(/\/+$/, '').split('/').length;
-		const closing = depth === 4 ? params.repo : undefined;
 		clearTimeout(pendingEsc);
 		// Decided after every listener has run: within one key press, microtasks run between listeners
 		pendingEsc = setTimeout(() => {
-			if (!event.defaultPrevented) void goUp(up, depth > 3, closing);
+			if (!event.defaultPrevented) goUp(up, depth > 3);
 		});
 	}
 

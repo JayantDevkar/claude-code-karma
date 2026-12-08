@@ -563,6 +563,38 @@ describe('boxPlan', () => {
 		expect(boxPlan(NOT_READ, 'infra').repoLast).toBeNull();
 	});
 
+	it('with every ticket drawn: none left as more, and a repo last-done only for a commit no ticket shows', () => {
+		const five = manyTickets(KEPT, 'exporter', 5);
+		const hidden: Work = {
+			...five,
+			tickets: five.tickets.map((t) => (t.key === 'ENG-104' ? { ...t, reached: 'main' } : t))
+		};
+		// with three drawn ENG-104 is left out, so the repo line says its commit
+		expect(boxPlan(hidden, 'exporter').repoLast?.sha).toBe('8'.repeat(40));
+		const all = boxPlan(hidden, 'exporter', Infinity);
+		expect(all.shown.map((t) => t.key)).toHaveLength(5);
+		expect(all.shown.map((t) => t.key)).toContain('ENG-104');
+		expect(all.more).toBe(0);
+		expect(all.repoLast).toBeNull();
+		// ONE_REPO's newest commit is ENG-144's
+		const one = boxPlan(ONE_REPO, 'scheduler', Infinity);
+		expect(one.shown).toHaveLength(4);
+		expect(one).toMatchObject({ more: 0, repoLast: null, repoNext: null });
+		// a newest commit with no ticket
+		const tidy: WorkCommit = {
+			...ONE_REPO.repo_last[0],
+			id: `scheduler:${'e'.repeat(40)}:`,
+			sha: 'e'.repeat(40),
+			ticket: '',
+			subject: 'Tidy the scheduler config'
+		};
+		expect(boxPlan({ ...ONE_REPO, repo_last: [tidy] }, 'scheduler', Infinity).repoLast).toEqual(
+			tidy
+		);
+		// without a cap given, three as before
+		expect(boxPlan(five, 'exporter')).toEqual(boxPlan(five, 'exporter', 3));
+	});
+
 	it('takes the repo next from nextStep', () => {
 		expect(boxPlan(KEPT, 'infra').repoNext?.id).toBe('s2');
 		expect(boxPlan(KEPT, 'exporter').repoNext).toBeNull();

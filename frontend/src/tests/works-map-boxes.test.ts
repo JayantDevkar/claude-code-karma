@@ -587,6 +587,56 @@ describe('WorkMap boxes', () => {
 		).toBe('Agents not read');
 	});
 
+	it("one repo: the repo's own last done and next sit under the heading", () => {
+		const tidy: WorkCommit = {
+			...ONE_REPO.repo_last[0],
+			id: `scheduler:${'e'.repeat(40)}:`,
+			sha: 'e'.repeat(40),
+			ticket: '',
+			at: '2026-12-06T10:00:00Z',
+			subject: 'Tidy the scheduler config'
+		};
+		const { container } = map({ ...ONE_REPO, repo_last: [tidy] });
+		expect(container.querySelector('[data-box]')).toBeNull();
+		const last = container.querySelector<HTMLElement>('[data-repo-last]')!;
+		expect(last.textContent).toContain('Last done');
+		expect(last.querySelector('[title="Tidy the scheduler config"]')!.className).toContain(
+			'truncate'
+		);
+		const area = last.querySelector<HTMLElement>('[data-credit]')!;
+		expect(area.textContent).toContain('sched-night');
+		expect(area.getAttribute('title')).toBe('sched-night · 3 h ago');
+		expect(area.querySelector('a')).toBeNull();
+		expect(last.closest('[data-box-ticket]')).toBeNull();
+		const first = container.querySelector('[data-box-ticket]')!;
+		expect(last.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(container.querySelector('[data-repo-next]')).toBeNull();
+		cleanup();
+		// a ready step with no ticket
+		const step = { ...KEPT.steps[1], repo: 'scheduler', text: 'Turn the old cron off on dev' };
+		expect(step).toMatchObject({ ticket: '', ready: true, kind: 'action' });
+		const next = map({ ...ONE_REPO, steps: [step] });
+		const line = next.container.querySelector<HTMLElement>('[data-repo-next]')!;
+		expect(line.textContent).toContain('Next');
+		expect(line.querySelector('[title="Turn the old cron off on dev"]')!.textContent).toBe(
+			'Turn the old cron off on dev'
+		);
+		expect(line.closest('[data-box-ticket]')).toBeNull();
+		expect(
+			line.compareDocumentPosition(next.container.querySelector('[data-box-ticket]')!) &
+				Node.DOCUMENT_POSITION_FOLLOWING
+		).toBeTruthy();
+		expect(next.container.querySelector('[data-repo-last]')).toBeNull();
+		cleanup();
+		// ONE_REPO as it is: its newest commit is shown in ENG-144's box, and every step has a ticket
+		const plain = map(ONE_REPO);
+		expect(plain.container.querySelector('[data-repo-last]')).toBeNull();
+		expect(plain.container.querySelector('[data-repo-next]')).toBeNull();
+		expect(plain.container.querySelector('[data-box-ticket="ENG-144"]')!.textContent).toContain(
+			'Add pause and resume'
+		);
+	});
+
 	it('one repo with twenty tickets draws twenty boxes', () => {
 		const twenty = manyTickets(ONE_REPO, 'scheduler', 20);
 		expect(twenty.tickets).toHaveLength(20);
