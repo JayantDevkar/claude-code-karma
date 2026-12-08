@@ -1,4 +1,5 @@
 import type { Work } from '$lib/api-types';
+import type { BoxPlan } from '$lib/utils/works-chain';
 import type { MapLayout } from '$lib/utils/works-map';
 import { stepStatus } from '$lib/utils/works-view';
 
@@ -17,6 +18,19 @@ export interface MapSize {
 
 export const FULL: MapSize = { w: 210, h: 136, colGap: 93, rowGap: 40, reach: 18, r: 10, run: 12 };
 export const COMPACT: MapSize = { w: 132, h: 56, colGap: 24, rowGap: 40, reach: 16, r: 8, run: 0 };
+
+/** A full box's frame and head: name, who works here, two lines of part, two feed lines */
+export const BOX_HEAD = 120;
+/** One ticket block with its rule above, last done and next included */
+export const BOX_TICKET = 194;
+/** One of "and N more", the repo's last done or its next, with the rule above them */
+export const BOX_LINE = 68;
+
+/** A full box's height in px: never less than FULL.h */
+export function boxHeight(plan: BoxPlan): number {
+	const lines = [plan.more > 0, !!plan.repoLast, !!plan.repoNext].filter(Boolean).length;
+	return Math.max(FULL.h, BOX_HEAD + plan.shown.length * BOX_TICKET + lines * BOX_LINE);
+}
 
 const GUTTER = 28;
 const PAD = 4;

@@ -12,6 +12,8 @@ import WorkBrief from '$lib/components/works/WorkBrief.svelte';
 import WorkMap from '$lib/components/works/WorkMap.svelte';
 import WorkRowHead from '$lib/components/works/WorkRowHead.svelte';
 import ZoomBar from '$lib/components/works/ZoomBar.svelte';
+import { boxPlan } from '$lib/utils/works-chain';
+import { boxHeight } from '$lib/utils/works-map-geometry';
 import { allNeeds, handoffs } from '$lib/utils/works-view';
 import { unrecorded, WORK } from './fixtures/works-command-center';
 import WorkGateHarness from './fixtures/WorkGateHarness.svelte';
@@ -519,7 +521,7 @@ describe('WorkBrief', () => {
 
 describe('WorkMap', () => {
 	it('draws a node per repo that links to its panel, and numbers the hand-offs', () => {
-		const { container } = render(WorkMap, { props: { work: WORK, joined: true } });
+		const { container } = render(WorkMap, { props: { work: WORK, joined: true, now: NOW } });
 		expect(
 			[...container.querySelectorAll('a[data-repo]')].map((a) => a.getAttribute('href'))
 		).toEqual([
@@ -532,13 +534,15 @@ describe('WorkMap', () => {
 		expect(container.querySelector('svg[data-map]')?.getAttribute('aria-hidden')).toBe('true');
 	});
 	it('is a list when there is no flow', () => {
-		const { container } = render(WorkMap, { props: { work: unrecorded(), joined: true } });
+		const { container } = render(WorkMap, {
+			props: { work: unrecorded(), joined: true, now: NOW }
+		});
 		expect(container.querySelector('svg[data-map]')).toBeNull();
 		expect(container.querySelectorAll('a[data-repo]')).toHaveLength(4);
 	});
 	it('shrinks its nodes when a panel is open', () => {
 		const { container } = render(WorkMap, {
-			props: { work: WORK, joined: true, compact: true }
+			props: { work: WORK, joined: true, now: NOW, compact: true }
 		});
 		expect(container.querySelector('[data-map-box]')?.getAttribute('data-compact')).toBe(
 			'true'
@@ -548,7 +552,7 @@ describe('WorkMap', () => {
 		);
 	});
 	it('draws a matched hand-off solid and one not confirmed dashed', () => {
-		const { container } = render(WorkMap, { props: { work: WORK, joined: true } });
+		const { container } = render(WorkMap, { props: { work: WORK, joined: true, now: NOW } });
 		expect(
 			container.querySelector('[data-route="1"]')?.getAttribute('stroke-dasharray')
 		).toBeNull();
@@ -563,28 +567,35 @@ describe('WorkMap', () => {
 			repo: 'exporter',
 			to_repo: 'collector'
 		};
-		const { container } = render(WorkMap, {
-			props: { work: { ...WORK, steps: [...WORK.steps, back] }, joined: true }
-		});
-		expect(container.querySelectorAll('[data-handoff-n]')).toHaveLength(3);
-		expect(container.querySelector('[data-route="3"]')?.getAttribute('d')).toMatch(/L 28 86$/);
+		const backRoute = (work: typeof WORK) => {
+			render(WorkMap, { props: { work, joined: true, now: NOW } });
+			return document.querySelector('[data-route="3"]')?.getAttribute('d');
+		};
+		const work = { ...WORK, steps: [...WORK.steps, back] };
+		// with its ticket, collector's box is taller and the route ends lower by half the extra height
+		expect(backRoute({ ...work, tickets: [] })).toMatch(/L 28 86$/);
+		cleanup();
+		const collector = boxHeight(boxPlan(work, 'collector'));
+		expect(collector).toBeGreaterThan(136);
+		expect(backRoute(work)?.endsWith(`L 28 ${86 + (collector - 136) / 2}`)).toBe(true);
+		expect(document.querySelectorAll('[data-handoff-n]')).toHaveLength(3);
 	});
 	const feeding = (feeds: { repo: string; label: string }[]) => ({
 		...WORK,
 		parts: WORK.parts.map((p) => (p.repo === 'collector' ? { ...p, feeds } : p))
 	});
 	const feedLines = (container: HTMLElement, repo: string) =>
-		[...container.querySelectorAll(`a[data-repo="${repo}"] [data-feed]`)].map((l) => ({
+		[...container.querySelectorAll(`[data-box="${repo}"] [data-feed]`)].map((l) => ({
 			text: l.textContent?.trim(),
 			title: l.getAttribute('title')
 		}));
 	it('says what a repo feeds inside its node, as text a screen reader reads', () => {
-		const { container } = render(WorkMap, { props: { work: WORK, joined: true } });
+		const { container } = render(WorkMap, { props: { work: WORK, joined: true, now: NOW } });
 		expect(feedLines(container, 'collector')).toEqual([
 			{ text: '→ exporter: row files', title: '→ exporter: row files' }
 		]);
 		expect(feedLines(container, 'exporter')).toEqual([]);
-		const line = container.querySelector('a[data-repo="collector"] [data-feed]')!;
+		const line = container.querySelector('[data-box="collector"] [data-feed]')!;
 		expect(line.closest('[aria-hidden="true"]')).toBeNull();
 		expect(line.className).toContain('truncate');
 	});
@@ -593,7 +604,7 @@ describe('WorkMap', () => {
 			{ repo: 'exporter', label: 'row files' },
 			{ repo: 'exporter', label: 'row counts' }
 		]);
-		const { container } = render(WorkMap, { props: { work, joined: true } });
+		const { container } = render(WorkMap, { props: { work, joined: true, now: NOW } });
 		expect(container.querySelectorAll('[data-flow]')).toHaveLength(3);
 		expect(feedLines(container, 'collector').map((l) => l.text)).toEqual([
 			'→ exporter: row files · row counts'
@@ -605,14 +616,14 @@ describe('WorkMap', () => {
 			{ repo: 'scheduler', label: 'run times' },
 			{ repo: 'infra', label: 'bucket names' }
 		]);
-		const { container } = render(WorkMap, { props: { work, joined: true } });
+		const { container } = render(WorkMap, { props: { work, joined: true, now: NOW } });
 		expect(feedLines(container, 'collector')).toEqual([
 			{ text: '→ exporter: row files', title: '→ exporter: row files' },
 			{ text: '→ and 2 more', title: '→ scheduler: run times\n→ infra: bucket names' }
 		]);
 	});
 	it('draws no labels on the lines and no feed lines when compact', () => {
-		const full = render(WorkMap, { props: { work: WORK, joined: true } });
+		const full = render(WorkMap, { props: { work: WORK, joined: true, now: NOW } });
 		expect(full.container.querySelectorAll('[data-flow-label]')).toHaveLength(0);
 		expect(full.container.querySelectorAll('svg[data-map] text')).toHaveLength(
 			full.container.querySelectorAll('[data-handoff-n] text').length
@@ -620,21 +631,21 @@ describe('WorkMap', () => {
 		expect(full.container.querySelectorAll('[data-map-box] > div > span')).toHaveLength(0);
 		cleanup();
 		const { container } = render(WorkMap, {
-			props: { work: WORK, joined: true, compact: true }
+			props: { work: WORK, joined: true, now: NOW, compact: true }
 		});
 		expect(container.querySelectorAll('[data-flow-label]')).toHaveLength(0);
 		expect(container.querySelectorAll('[data-feed]')).toHaveLength(0);
 		expect(container.querySelector('a[data-repo="collector"]')?.textContent).not.toMatch(/→/);
 	});
 	it('takes every colour from a token', () => {
-		const { container } = render(WorkMap, { props: { work: WORK, joined: true } });
+		const { container } = render(WorkMap, { props: { work: WORK, joined: true, now: NOW } });
 		expect(container.querySelector('svg[data-map]')?.outerHTML).not.toMatch(
 			/#[0-9a-f]{3,8}\b|rgba?\(/i
 		);
 	});
 	it('keeps the scroll when a node opens its panel, and marks the open repo', () => {
 		const { container } = render(WorkMap, {
-			props: { work: WORK, joined: true, compact: true, activeRepo: 'infra' }
+			props: { work: WORK, joined: true, now: NOW, compact: true, activeRepo: 'infra' }
 		});
 		for (const a of container.querySelectorAll('a[data-repo]')) {
 			expect(a.hasAttribute('data-sveltekit-noscroll')).toBe(true);
@@ -646,24 +657,20 @@ describe('WorkMap', () => {
 			/infra: needs you/
 		);
 	});
-	it('does not count PRs it did not read', () => {
-		const { container } = render(WorkMap, { props: { work: WORK, joined: false } });
-		expect(container.querySelector('a[data-repo="infra"]')?.textContent).toMatch(
-			/2 tickets · PRs not read/
-		);
-	});
 	it("reads a stopped agent's repo as Stopped, at both sizes", () => {
-		const full = render(WorkMap, { props: { work: WORK, joined: true } });
-		const node = full.container.querySelector('a[data-repo="scheduler"]')!;
+		const full = render(WorkMap, { props: { work: WORK, joined: true, now: NOW } });
+		const node = full.container.querySelector('[data-box="scheduler"]')!;
 		expect(node.querySelector('[data-tone]')?.textContent).toBe('Stopped');
 		cleanup();
-		const compact = render(WorkMap, { props: { work: WORK, joined: true, compact: true } });
+		const compact = render(WorkMap, {
+			props: { work: WORK, joined: true, now: NOW, compact: true }
+		});
 		expect(compact.container.querySelector('a[data-repo="scheduler"]')?.textContent).toMatch(
 			/scheduler: stopped/
 		);
 	});
 	it('draws flow arrows in a token that stands out from the page, thinner than hand-offs', () => {
-		const { container } = render(WorkMap, { props: { work: WORK, joined: true } });
+		const { container } = render(WorkMap, { props: { work: WORK, joined: true, now: NOW } });
 		const flows = [...container.querySelectorAll('path[data-flow]')];
 		const heads = [...container.querySelectorAll('path[data-flow-head]')];
 		expect([flows.length, heads.length]).toEqual([3, 3]);
@@ -679,20 +686,32 @@ describe('WorkMap', () => {
 		}
 	});
 	it('sizes full cards to their content in a list, and fixes their height only on the map', () => {
-		const list = render(WorkMap, { props: { work: unrecorded(), joined: true } });
+		const list = render(WorkMap, { props: { work: unrecorded(), joined: true, now: NOW } });
 		for (const li of list.container.querySelectorAll('ul[aria-label="Repos"] > li')) {
 			expect((li as HTMLElement).style.height).toBe('');
-			expect(li.querySelector('a[data-repo]')?.classList).not.toContain('h-full');
+			expect(li.querySelector('[data-box]')?.classList).not.toContain('h-full');
 		}
 		cleanup();
-		const map = render(WorkMap, { props: { work: WORK, joined: true } });
-		for (const li of map.container.querySelectorAll('ul[aria-label="Repos"] > li')) {
-			expect((li as HTMLElement).style.height).toBe('136px');
+		const heights = (work: typeof WORK) => {
+			const map = render(WorkMap, { props: { work, joined: true, now: NOW } });
+			const items = [
+				...map.container.querySelectorAll<HTMLElement>('ul[aria-label="Repos"] > li')
+			];
+			expect(items).toHaveLength(4);
+			return items.map((li) => [
+				li.querySelector('[data-box]')!.getAttribute('data-box'),
+				li.style.height
+			]);
+		};
+		expect(heights({ ...WORK, tickets: [] }).map(([, h]) => h)).toEqual(Array(4).fill('136px'));
+		cleanup();
+		for (const [repo, h] of heights(WORK)) {
+			expect(h).toBe(`${boxHeight(boxPlan(WORK, repo!))}px`);
 		}
 	});
 	it('lets a compact repo name take two lines before it is cut, with the whole name in its title', () => {
 		const { container } = render(WorkMap, {
-			props: { work: WORK, joined: true, compact: true }
+			props: { work: WORK, joined: true, now: NOW, compact: true }
 		});
 		const name = container.querySelector('a[data-repo="collector"] [title="collector"]')!;
 		expect(name.classList).toContain('line-clamp-2');
@@ -1235,8 +1254,8 @@ describe('RepoPanel, layout and rules', () => {
 		expect([chip.textContent, chip.getAttribute('data-tone')]).toEqual(['Idle', 'idle']);
 		expect(container.querySelector('[aria-label="Needs you"]')).not.toBeNull();
 		cleanup();
-		const map = render(WorkMap, { props: { work: WORK, joined: true } });
-		const node = map.container.querySelector('a[data-repo="infra"] [data-tone]')!;
+		const map = render(WorkMap, { props: { work: WORK, joined: true, now: NOW } });
+		const node = map.container.querySelector('[data-box="infra"] [data-tone]')!;
 		expect([node.textContent, node.getAttribute('data-tone')]).toEqual(['Needs you', 'needs']);
 	});
 	it('reads an agent that asks something as needing you in the agent section', () => {

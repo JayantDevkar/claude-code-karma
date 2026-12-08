@@ -175,7 +175,13 @@
 					>
 						Each repo's part
 					</h2>
-					<WorkMap {work} joined={ctx.joined} activeRepo={repo} compact={panelOpen} />
+					<WorkMap
+						{work}
+						joined={ctx.joined}
+						activeRepo={repo}
+						compact={panelOpen}
+						now={ctx.now}
+					/>
 				</section>
 
 				<div class="@container">

@@ -1,8 +1,19 @@
-import { afterEach, expect, it } from 'vitest';
-import { cleanup, render } from '@testing-library/svelte';
-import type { Work, WorkCommit, WorkTicket } from '$lib/api-types';
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, render, within } from '@testing-library/svelte';
+import type { RepoCredit, Work, WorkCommit, WorkTicket } from '$lib/api-types';
 import TicketBlock from '$lib/components/works/TicketBlock.svelte';
-import { IDS, KEPT, NOT_READ, OLDER } from './fixtures/works-chain';
+import WorkMap from '$lib/components/works/WorkMap.svelte';
+import { boxPlan, repoWorkers } from '$lib/utils/works-chain';
+import {
+	BOX_HEAD,
+	BOX_LINE,
+	BOX_TICKET,
+	boxHeight,
+	COMPACT,
+	FULL
+} from '$lib/utils/works-map-geometry';
+import { repoState } from '$lib/utils/works-view';
+import { IDS, KEPT, manyTickets, NOT_READ, OLDER } from './fixtures/works-chain';
 
 afterEach(cleanup);
 
@@ -188,4 +199,283 @@ it('TicketBlock: the credit area always takes two lines and its title reads in f
 		expect(text).not.toMatch(/[·\s]$/);
 		cleanup();
 	}
+});
+
+describe('WorkMap boxes', () => {
+	const map = (work: Work, over: { compact?: boolean; activeRepo?: string } = {}) =>
+		render(WorkMap, { props: { work, joined: true, now: NOW, ...over } });
+
+	const boxOf = (container: HTMLElement, repo: string) =>
+		container.querySelector<HTMLElement>(`[data-box="${repo}"]`)!;
+
+	const keysIn = (el: HTMLElement) =>
+		[...el.querySelectorAll('[data-ticket-link]')].map((a) =>
+			a.getAttribute('data-ticket-link')
+		);
+
+	const credited = (repo: string, n: number, who: string): RepoCredit => ({
+		repo,
+		session: `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`,
+		who,
+		commits: 1,
+		timing: 0,
+		last_at: ''
+	});
+
+	it('a box holds a ticket block per ticket', () => {
+		const { container } = map(KEPT);
+		expect(keysIn(boxOf(container, 'collector'))).toEqual(['ENG-101']);
+		expect(keysIn(boxOf(container, 'exporter'))).toEqual(['ENG-104', 'ENG-102', 'ENG-103']);
+		expect(keysIn(boxOf(container, 'infra'))).toEqual([]);
+		const wrappers = [...container.querySelectorAll<HTMLElement>('[data-box-ticket]')];
+		expect(wrappers).toHaveLength(4);
+		for (const wrapper of wrappers) {
+			expect(wrapper.querySelectorAll('[data-ticket-link]')).toHaveLength(1);
+			expect(wrapper.querySelectorAll('[data-stop]')).toHaveLength(4);
+			expect(wrapper.getAttribute('data-box-ticket')).toBe(
+				wrapper.querySelector('[data-ticket-link]')!.getAttribute('data-ticket-link')
+			);
+		}
+		// the block's own last done and next
+		const eng102 = container.querySelector<HTMLElement>('[data-box-ticket="ENG-102"]')!;
+		expect(eng102.textContent).toContain('Write the export in one pass');
+		expect(eng102.textContent).toContain('Keep the old reader behind a flag, or delete it?');
+	});
+
+	it('the repo name is the link to the repo panel and the box is not a link', () => {
+		const { container } = map(KEPT);
+		const named = [...container.querySelectorAll('[data-repo]')];
+		expect(named.map((el) => el.tagName)).toEqual(['A', 'A', 'A']);
+		for (const repo of ['collector', 'exporter', 'infra']) {
+			const box = boxOf(container, repo);
+			expect(box.tagName).toBe('DIV');
+			expect(box.closest('a')).toBeNull();
+			expect(box.querySelector('a a')).toBeNull();
+			const name = box.querySelector<HTMLAnchorElement>('a[data-repo]')!;
+			expect(name.getAttribute('data-repo')).toBe(repo);
+			expect(name.getAttribute('href')).toBe(`/works/ENG-100/${repo}`);
+			expect(name.getAttribute('data-opener')).toBe(`repo:${repo}`);
+			expect(name.hasAttribute('data-sveltekit-noscroll')).toBe(true);
+			expect(name.textContent?.trim()).toBe(repo);
+			expect(name.hasAttribute('aria-current')).toBe(false);
+		}
+		cleanup();
+		const open = map(KEPT, { activeRepo: 'infra' });
+		expect(
+			open.container.querySelector('a[data-repo="infra"]')!.getAttribute('aria-current')
+		).toBe('true');
+	});
+
+	it('five tickets: three shown, least far first, then "and 2 more" to the repo panel', () => {
+		const { container } = map(manyTickets(KEPT, 'exporter', 5));
+		const box = boxOf(container, 'exporter');
+		// ENG-104 is on a branch, ENG-102 and ENG-200 have a PR; ENG-201 (PR) and ENG-103 (on dev) are left out
+		expect(keysIn(box)).toEqual(['ENG-104', 'ENG-102', 'ENG-200']);
+		const more = box.querySelector<HTMLAnchorElement>('a[data-more]')!;
+		expect(more.textContent).toContain('and 2 more');
+		expect(more.getAttribute('href')).toBe('/works/ENG-100/exporter');
+		expect(more.hasAttribute('data-sveltekit-noscroll')).toBe(true);
+		expect(more.hasAttribute('data-repo')).toBe(false);
+		const lastTicket = box.querySelectorAll('[data-box-ticket]')[2];
+		expect(
+			lastTicket.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING
+		).toBeTruthy();
+		cleanup();
+		const three = map(KEPT);
+		expect(boxOf(three.container, 'exporter').querySelector('[data-more]')).toBeNull();
+	});
+
+	it('a repo with no tickets shows its last commit', () => {
+		const { container } = map(KEPT);
+		const box = boxOf(container, 'infra');
+		expect(box.querySelector('[data-box-ticket]')).toBeNull();
+		const last = box.querySelector<HTMLElement>('[data-repo-last]')!;
+		expect(last.textContent).toContain('Last done');
+		expect(
+			last.querySelector('[title="Add the export queue and bucket"]')!.className
+		).toContain('truncate');
+		// who and when, with no link: the lead has a session page, but this line is plain
+		const area = last.querySelector<HTMLElement>('[data-credit]')!;
+		expect(area.textContent).toContain('export-lead');
+		expect(area.getAttribute('title')).toBe('export-lead · 3 d ago');
+		expect(area.className).toContain('h-9');
+		expect(area.className).toContain('overflow-hidden');
+		expect(area.querySelector('[data-mark]')!.getAttribute('data-mark')).toBe('solid');
+		expect(last.querySelector('a')).toBeNull();
+		// a repo that never committed has no last-done line
+		cleanup();
+		const quiet = map({ ...KEPT, repo_last: KEPT.repo_last.filter((c) => c.repo !== 'infra') });
+		expect(boxOf(quiet.container, 'infra').querySelector('[data-repo-last]')).toBeNull();
+	});
+
+	it('the repo last-done is not repeated when a shown ticket carries that commit', () => {
+		const newest = KEPT.repo_last.find((c) => c.repo === 'exporter')!;
+		expect(newest.id).toBe(KEPT.tickets.find((t) => t.key === 'ENG-104')!.commits[0].id);
+		const { container } = map(KEPT);
+		const box = boxOf(container, 'exporter');
+		expect(box.querySelector('[data-repo-last]')).toBeNull();
+		expect(box.textContent?.match(/Retry when the file is short/g)).toHaveLength(1);
+		// collector's newest commit has no ticket, so its box says it as well as ENG-101's
+		expect(
+			boxOf(container, 'collector').querySelector('[data-repo-last]')!.textContent
+		).toContain('Tidy the rollup config');
+		cleanup();
+		// without ENG-104 in the box the repo line says it
+		const without = map({ ...KEPT, tickets: KEPT.tickets.filter((t) => t.key !== 'ENG-104') });
+		const line = boxOf(without.container, 'exporter').querySelector('[data-repo-last]')!;
+		expect(line.textContent).toContain('Retry when the file is short');
+	});
+
+	it("a repo-level ready step shows as the box's next", () => {
+		const { container } = map(KEPT);
+		const next = boxOf(container, 'infra').querySelector<HTMLElement>('[data-repo-next]')!;
+		expect(next.textContent).toContain('Next');
+		const text = next.querySelector('[title="Apply the queue and bucket to dev"]')!;
+		expect(text.textContent).toBe('Apply the queue and bucket to dev');
+		expect(text.className).toContain('truncate');
+		// a ticket's step is that ticket's next, not the box's
+		expect(boxOf(container, 'exporter').querySelector('[data-repo-next]')).toBeNull();
+		cleanup();
+		const waiting = map({
+			...KEPT,
+			steps: KEPT.steps.map((s) => (s.id === 's2' ? { ...s, ready: false } : s))
+		});
+		expect(boxOf(waiting.container, 'infra').querySelector('[data-repo-next]')).toBeNull();
+	});
+
+	it('a repo with an agent and a second credited session names both', () => {
+		const work: Work = {
+			...KEPT,
+			repo_credits: [
+				...KEPT.repo_credits,
+				{ ...credited('collector', 1, ''), session: IDS.lead }
+			]
+		};
+		expect(repoWorkers(work, 'collector').map((w) => [w.who, w.agent])).toEqual([
+			['eng-100-collector', true],
+			['export-lead', false]
+		]);
+		const { container } = map(work);
+		const who = boxOf(container, 'collector').querySelector<HTMLElement>('[data-workers]')!;
+		expect(who.textContent).toContain('eng-100-collector, export-lead');
+		expect(who.querySelector('[data-workers-more]')).toBeNull();
+		const chip = who.querySelector('[data-tone]')!;
+		expect(chip.textContent).toBe(repoState(work, 'collector').label);
+		expect(chip.textContent).toBe('Idle');
+		// more sessions than fit, and the repo's state, which needs you
+		const exporter = boxOf(container, 'exporter').querySelector<HTMLElement>('[data-workers]')!;
+		expect(exporter.textContent).toContain('eng-100-exporter, export-lead');
+		expect(exporter.querySelector('[data-workers-more]')!.textContent).toBe('+3');
+		expect(exporter.querySelector('[data-tone]')!.textContent).toBe('Needs you');
+	});
+
+	it('a repo with no agent names the session that committed there and has no state chip', () => {
+		expect(repoWorkers(KEPT, 'infra').map((w) => [w.who, w.agent])).toEqual([
+			['export-lead', false]
+		]);
+		const { container } = map(KEPT);
+		const box = boxOf(container, 'infra');
+		expect(box.querySelector('[data-workers]')!.textContent?.trim()).toBe('export-lead');
+		expect(box.querySelector('[data-tone]')).toBeNull();
+		expect(box.textContent).not.toContain('No agent');
+	});
+
+	it('a repo with neither reads "No agent"', () => {
+		const work: Work = {
+			...KEPT,
+			repo_credits: KEPT.repo_credits.filter((c) => c.repo !== 'infra')
+		};
+		expect(repoWorkers(work, 'infra')).toEqual([]);
+		const { container } = map(work);
+		const box = boxOf(container, 'infra');
+		expect(box.querySelector('[data-workers]')!.textContent?.trim()).toBe('No agent');
+		expect(box.querySelector('[data-tone]')).toBeNull();
+	});
+
+	it('sixty credited sessions: two names and "+58"', () => {
+		const sixty = Array.from({ length: 60 }, (_, i) =>
+			credited('infra', i + 1, `infra-${i + 1}`)
+		);
+		const work: Work = {
+			...KEPT,
+			repo_credits: [...KEPT.repo_credits.filter((c) => c.repo !== 'infra'), ...sixty]
+		};
+		expect(repoWorkers(work, 'infra')).toHaveLength(60);
+		const { container } = map(work);
+		const who = boxOf(container, 'infra').querySelector<HTMLElement>('[data-workers]')!;
+		const names = who.querySelector<HTMLElement>('[data-workers-names]')!;
+		expect(names.textContent).toBe('infra-1, infra-2');
+		expect(names.className).toContain('truncate');
+		const more = who.querySelector('[data-workers-more]')!;
+		expect(more.textContent).toBe('+58');
+		expect(more.getAttribute('aria-hidden')).toBe('true');
+		expect(within(who).getByText('58 more sessions').className).toContain('sr-only');
+		expect(who.querySelector('[data-tone]')).toBeNull();
+	});
+
+	it("each box's height is boxHeight of its plan", () => {
+		const empty = { shown: [], more: 0, repoLast: null, repoNext: null };
+		expect(FULL.h).toBe(136);
+		expect(boxHeight(empty)).toBe(FULL.h);
+		expect(BOX_HEAD).toBeLessThanOrEqual(FULL.h);
+		const plan = boxPlan(KEPT, 'collector');
+		expect(boxHeight(plan)).toBe(BOX_HEAD + BOX_TICKET + BOX_LINE);
+		const infra = boxPlan(KEPT, 'infra');
+		expect(boxHeight(infra)).toBe(Math.max(FULL.h, BOX_HEAD + 2 * BOX_LINE));
+		const five = manyTickets(KEPT, 'exporter', 5);
+		expect(boxHeight(boxPlan(five, 'exporter'))).toBe(BOX_HEAD + 3 * BOX_TICKET + BOX_LINE);
+		for (const work of [KEPT, five]) {
+			const { container } = map(work);
+			const items = [
+				...container.querySelectorAll<HTMLElement>('ul[aria-label="Repos"] > li')
+			];
+			expect(items).toHaveLength(3);
+			for (const li of items) {
+				const box = li.querySelector<HTMLElement>('[data-box]')!;
+				const repo = box.getAttribute('data-box')!;
+				expect(li.style.height).toBe(`${boxHeight(boxPlan(work, repo))}px`);
+				expect(box.classList).toContain('h-full');
+				expect(box.classList).toContain('overflow-hidden');
+			}
+			for (const wrapper of container.querySelectorAll<HTMLElement>('[data-box-ticket]')) {
+				expect(wrapper.style.height).toBe(`${BOX_TICKET}px`);
+				expect(wrapper.classList).toContain('overflow-hidden');
+			}
+			cleanup();
+		}
+	});
+
+	it('with a panel open the boxes are the small ones, unchanged', () => {
+		const { container } = map(KEPT, { compact: true, activeRepo: 'infra' });
+		expect(container.querySelector('[data-map-box]')!.getAttribute('data-compact')).toBe(
+			'true'
+		);
+		for (const gone of [
+			'[data-box]',
+			'[data-box-ticket]',
+			'[data-ticket-link]',
+			'[data-workers]',
+			'[data-repo-last]',
+			'[data-repo-next]',
+			'[data-more]',
+			'[data-feed]'
+		]) {
+			expect(container.querySelector(gone)).toBeNull();
+		}
+		for (const li of container.querySelectorAll<HTMLElement>('ul[aria-label="Repos"] > li')) {
+			expect(li.style.height).toBe(`${COMPACT.h}px`);
+		}
+		const links = [...container.querySelectorAll<HTMLAnchorElement>('a[data-repo]')];
+		expect(links).toHaveLength(3);
+		for (const a of links) {
+			expect(a.querySelector('[data-repo-dot]')).not.toBeNull();
+			expect(a.hasAttribute('data-sveltekit-noscroll')).toBe(true);
+		}
+		const infra = container.querySelector('a[data-repo="infra"]')!;
+		expect(infra.textContent).toMatch(/infra: no agent/);
+		expect(infra.getAttribute('aria-current')).toBe('true');
+		expect(container.querySelector('a[data-repo="collector"]')!.textContent).toMatch(
+			/collector: idle/
+		);
+	});
 });
