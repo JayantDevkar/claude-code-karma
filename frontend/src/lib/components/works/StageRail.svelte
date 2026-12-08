@@ -16,10 +16,10 @@
 		box: {
 			dot: 'h-3.5 w-3.5',
 			line: 'top-[6px]',
-			stage: 'text-[11px] leading-4',
+			stage: 'text-[11px] leading-4 whitespace-nowrap',
 			small: 'text-[10px] leading-3',
 			date: 'min-h-3',
-			note: 'h-6'
+			note: 'h-9 overflow-hidden'
 		},
 		full: {
 			dot: 'h-4 w-4',
@@ -86,6 +86,7 @@
 				<div class="text-[var(--text-muted)] {look.date} {look.small}">{stop.date}</div>
 				<div
 					data-note
+					title={size === 'box' && stop.note ? stop.note : undefined}
 					class="{look.note} {look.small} [overflow-wrap:anywhere] {stop.state === 'lost'
 						? 'text-[var(--warning)]'
 						: 'text-[var(--text-muted)]'}"

@@ -202,8 +202,10 @@ it('TicketBlock: the credit area always takes two lines and its title reads in f
 });
 
 describe('WorkMap boxes', () => {
-	const map = (work: Work, over: { compact?: boolean; activeRepo?: string } = {}) =>
-		render(WorkMap, { props: { work, joined: true, now: NOW, ...over } });
+	const map = (
+		work: Work,
+		over: { compact?: boolean; activeRepo?: string; joined?: boolean } = {}
+	) => render(WorkMap, { props: { work, joined: true, now: NOW, ...over } });
 
 	const boxOf = (container: HTMLElement, repo: string) =>
 		container.querySelector<HTMLElement>(`[data-box="${repo}"]`)!;
@@ -390,6 +392,32 @@ describe('WorkMap boxes', () => {
 		const box = boxOf(container, 'infra');
 		expect(box.querySelector('[data-workers]')!.textContent?.trim()).toBe('No agent');
 		expect(box.querySelector('[data-tone]')).toBeNull();
+	});
+
+	it('a repo with no one recorded reads "Agents not read" when the agents were not read', () => {
+		const work: Work = {
+			...KEPT,
+			repo_credits: KEPT.repo_credits.filter((c) => c.repo !== 'infra')
+		};
+		const unjoined = map(work, { joined: false });
+		const who = boxOf(unjoined.container, 'infra').querySelector('[data-workers]')!;
+		expect(who.textContent?.trim()).toBe('Agents not read');
+		expect(who.textContent).not.toContain('No agent');
+		// a repo with someone recorded still names them
+		expect(
+			boxOf(unjoined.container, 'exporter').querySelector('[data-workers-names]')!.textContent
+		).toBe('eng-100-exporter, export-lead');
+		cleanup();
+		const joined = map(work, { joined: true });
+		expect(
+			boxOf(joined.container, 'infra').querySelector('[data-workers]')!.textContent?.trim()
+		).toBe('No agent');
+		cleanup();
+		// the small boxes are unchanged
+		const compact = map(work, { joined: false, compact: true });
+		expect(compact.container.querySelector('a[data-repo="infra"]')!.textContent).toMatch(
+			/infra: no agent/
+		);
 	});
 
 	it('sixty credited sessions: two names and "+58"', () => {

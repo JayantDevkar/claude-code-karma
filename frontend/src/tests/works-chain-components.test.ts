@@ -109,7 +109,7 @@ describe('StageRail', () => {
 		expect(queryByRole('img')).toBeNull();
 	});
 
-	it('box size reserves two lines for a note under every stop, whatever the note', () => {
+	it('box size reserves three lines for a note under every stop, whatever the note', () => {
 		const reserved = (stages: WorkTicket['stages']) => {
 			const { container } = render(StageRail, { props: { stages, size: 'box' } });
 			const found = [...container.querySelectorAll('[data-note]')].map((n) =>
@@ -122,7 +122,38 @@ describe('StageRail', () => {
 		const noted = reserved(ticketOf(KEPT, 'ENG-102').stages);
 		expect(bare).toHaveLength(4);
 		expect(noted).toEqual(bare);
-		expect(bare.every((heights) => heights.join() === 'h-6')).toBe(true);
+		// three 12px lines of the 10px note text
+		expect(bare.every((heights) => heights.join() === 'h-9')).toBe(true);
+	});
+
+	it('box size keeps each label on one line and clips its note, with the full note in a title', () => {
+		const { container } = render(StageRail, {
+			props: { stages: ticketOf(KEPT, 'ENG-102').stages, size: 'box' }
+		});
+		for (const stop of stops(container)) {
+			const label = stop.querySelector('[data-dot] + div')!;
+			expect(label.className).toContain('whitespace-nowrap');
+			const note = stop.querySelector('[data-note]')!;
+			expect(note.className).toContain('overflow-hidden');
+			expect(note.className).toContain('h-9');
+			expect(note.className).toContain('leading-3');
+		}
+		const lost = container.querySelector('[data-stop="dev"] [data-note]')!;
+		expect(lost.textContent?.trim()).toBe('no longer on dev');
+		expect(lost.getAttribute('title')).toBe('no longer on dev');
+		// an empty note has no title
+		expect(
+			container.querySelector('[data-stop="main"] [data-note]')!.hasAttribute('title')
+		).toBe(false);
+		cleanup();
+		// the full size is unchanged
+		const full = render(StageRail, { props: { stages: ticketOf(KEPT, 'ENG-102').stages } });
+		const note = full.container.querySelector('[data-stop="dev"] [data-note]')!;
+		expect(note.hasAttribute('title')).toBe(false);
+		expect(note.className).not.toContain('overflow-hidden');
+		expect(
+			full.container.querySelector('[data-stop="dev"] [data-dot] + div')!.className
+		).not.toContain('whitespace-nowrap');
 	});
 });
 

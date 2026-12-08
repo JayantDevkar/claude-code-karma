@@ -22,9 +22,9 @@ export const COMPACT: MapSize = { w: 132, h: 56, colGap: 24, rowGap: 40, reach: 
 /** A full box's frame and head: name, who works here, two lines of part, two feed lines */
 export const BOX_HEAD = 120;
 /** One ticket block with its rule above, last done and next included */
-export const BOX_TICKET = 194;
+export const BOX_TICKET = 210;
 /** One of "and N more", the repo's last done or its next, with the rule above them */
-export const BOX_LINE = 68;
+export const BOX_LINE = 72;
 
 /** A full box's height in px: never less than FULL.h */
 export function boxHeight(plan: BoxPlan): number {

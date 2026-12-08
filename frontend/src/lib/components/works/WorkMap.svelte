@@ -24,6 +24,7 @@
 
 	interface Props {
 		work: Work;
+		/** local-agent joined the record; without it the agents were not read */
 		joined: boolean;
 		/** The repo whose panel is open */
 		activeRepo?: string;
@@ -32,7 +33,7 @@
 		now: number;
 	}
 
-	let { work, activeRepo, compact = false, now }: Props = $props();
+	let { work, joined, activeRepo, compact = false, now }: Props = $props();
 
 	/** How many of who works here a box names */
 	const NAMED = 2;
@@ -175,7 +176,9 @@
 						>
 					{/if}
 				{:else}
-					<span class="text-[var(--text-muted)]">No agent</span>
+					<span class="text-[var(--text-muted)]"
+						>{joined ? 'No agent' : 'Agents not read'}</span
+					>
 				{/if}
 				{#if c.agent}
 					<span class="ml-auto flex shrink-0"
