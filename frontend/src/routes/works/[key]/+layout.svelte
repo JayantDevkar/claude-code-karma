@@ -128,7 +128,7 @@
 				}))
 			: []
 	);
-	const eachTicket = $derived(!!work && isOneRepo(work) && work.tickets.length > 0);
+	const eachTicket = $derived(!!work && !panelOpen && isOneRepo(work) && work.tickets.length > 0);
 </script>
 
 {#snippet boardHead(row: BoardRow)}
@@ -211,7 +211,17 @@
 				<WorkBrief {work} now={ctx.now} />
 
 				{#if boardRows.length}
-					<div data-sveltekit-noscroll>
+					<section
+						aria-labelledby="work-board-heading"
+						class="space-y-2"
+						data-sveltekit-noscroll
+					>
+						<h2
+							id="work-board-heading"
+							class="text-base font-semibold text-[var(--text-primary)]"
+						>
+							How far each ticket has got
+						</h2>
 						<StageBoard
 							rows={boardRows}
 							head={boardHead}
@@ -219,7 +229,7 @@
 							now={ctx.now}
 							caption="How far each ticket has got"
 						/>
-					</div>
+					</section>
 				{/if}
 
 				<section aria-labelledby="work-map-heading" class="space-y-2">

@@ -310,6 +310,17 @@ describe('one Work: who leads, the sessions and the board', () => {
 		expect(strip.querySelector('[data-unknown]')?.textContent).toMatch(
 			/1 commit with no session found/
 		);
+		cleanup();
+		const noted = mount({ ...KEPT, problems: ['One record could not be read'] });
+		const lists = [...noted.container.querySelectorAll('header ul')];
+		const problems = lists.find((ul) =>
+			ul.textContent!.includes('One record could not be read')
+		);
+		inOrder(
+			noted.container.querySelector('header p'),
+			lists.find((ul) => ul.querySelector('[data-session]')) ?? null,
+			problems ?? null
+		);
 	});
 
 	it('draws the board above the map: a row per repo, chips with key and title', () => {
@@ -331,6 +342,18 @@ describe('one Work: who leads, the sessions and the board', () => {
 			board,
 			container.querySelector('section[aria-labelledby="work-map-heading"]')
 		);
+	});
+
+	it("titles the board with a heading before the map's, and the board sits in the section it labels", () => {
+		const { container, getByRole } = mount(KEPT);
+		const heading = getByRole('heading', { level: 2, name: 'How far each ticket has got' });
+		const mapHeading = getByRole('heading', { level: 2, name: "Each repo's part" });
+		inOrder(heading, mapHeading);
+		const section = heading.closest('section')!;
+		expect(section.getAttribute('aria-labelledby')).toBe(heading.id);
+		expect(section.contains(container.querySelector('table'))).toBe(true);
+		expect(section.hasAttribute('data-sveltekit-noscroll')).toBe(true);
+		expect(section.contains(mapHeading)).toBe(false);
 	});
 
 	it("a ticket whose branch is in another repo sits in its own repo's row", () => {
@@ -380,6 +403,15 @@ describe('one Work: who leads, the sessions and the board', () => {
 		expect(many.queryByText('Each ticket')).toBeNull();
 	});
 
+	it('with a panel open the map heading stays "Each repo\'s part" for a one-repo Work', () => {
+		at({ key: 'ENG-140', repo: 'scheduler' });
+		const { getByRole, queryByRole } = render(Harness, {
+			props: { res: answer([ONE_REPO]), status: 'ready', now: NOW }
+		});
+		expect(getByRole('heading', { name: "Each repo's part" })).toBeTruthy();
+		expect(queryByRole('heading', { name: 'Each ticket' })).toBeNull();
+	});
+
 	it('older output: no strip, no decisions warning', () => {
 		const { container } = mount({ ...OLDER, sessions: KEPT.sessions, unknown_commits: 2 });
 		expect(container.querySelector('[data-session]')).toBeNull();
@@ -387,6 +419,11 @@ describe('one Work: who leads, the sessions and the board', () => {
 		expect(container.textContent).not.toContain(NOTE);
 		expect(leadLine(container)).toBe('Led by report-lead · idle');
 		expect(container.querySelector('table a[data-chip="ENG-121"]')).not.toBeNull();
+		cleanup();
+		// the note follows the recorded fact, not the read state
+		const said = mount({ ...OLDER, lead_reads_decisions: false });
+		expect(leadLine(said.container)).toBe(`Led by report-lead · idle · ${NOTE}`);
+		expect(said.container.querySelector('[data-session]')).toBeNull();
 	});
 
 	it('not read: "Stages not read" in place of the board\'s chips', () => {
