@@ -10,7 +10,7 @@ import TaskDigest from '$lib/components/works/TaskDigest.svelte';
 import TicketPanel from '$lib/components/works/TicketPanel.svelte';
 import WorkBrief from '$lib/components/works/WorkBrief.svelte';
 import WorkMap from '$lib/components/works/WorkMap.svelte';
-import WorkRow from '$lib/components/works/WorkRow.svelte';
+import WorkRowHead from '$lib/components/works/WorkRowHead.svelte';
 import ZoomBar from '$lib/components/works/ZoomBar.svelte';
 import { allNeeds, handoffs } from '$lib/utils/works-view';
 import { unrecorded, WORK } from './fixtures/works-command-center';
@@ -373,40 +373,26 @@ describe('CopyLine', () => {
 	});
 });
 
-describe('WorkRow', () => {
-	it('sums the Work up in one row', () => {
-		const { getByText, container } = render(WorkRow, {
+describe('WorkRowHead', () => {
+	it('heads a Work with its link, chip, checks and what changed since the last look', () => {
+		const { getByText, container } = render(WorkRowHead, {
 			props: { work: WORK, joined: true, now: NOW, seen: '2026-12-01T11:00:00Z' }
 		});
 		expect(container.querySelector('a')?.getAttribute('href')).toBe('/works/ENG-100');
 		expect(getByText('2 need you')).toBeTruthy();
-		expect(getByText('3 PRs open, 1 merged · 1 ticket with no branch yet')).toBeTruthy();
 		expect(getByText('1 of 2 checks proven')).toBeTruthy();
 		expect(getByText('Since you last looked: 1 task, 1 decision, 4 steps')).toBeTruthy();
-		expect(
-			[...container.querySelectorAll('[data-repo-dot]')].map((d) =>
-				d.getAttribute('data-state')
-			)
-		).toEqual(['needs', 'idle', 'needs', 'working']);
 	});
-	it('says so when nothing is recorded', () => {
-		const { getByText, queryByText } = render(WorkRow, {
+	it('says nothing about a brief, checks or changes when nothing is recorded', () => {
+		const { queryByText } = render(WorkRowHead, {
 			props: { work: unrecorded(), joined: true, now: NOW, seen: '' }
 		});
-		expect(getByText('No brief recorded yet')).toBeTruthy();
+		expect(queryByText(/brief/i)).toBeNull();
 		expect(queryByText(/Since you last looked/)).toBeNull();
 		expect(queryByText(/checks proven/)).toBeNull();
 	});
-	it('names each repo for a screen reader, not by colour alone', () => {
-		const { getByText } = render(WorkRow, {
-			props: { work: WORK, joined: true, now: NOW, seen: '' }
-		});
-		expect(getByText('collector: needs you')).toBeTruthy();
-		expect(getByText('exporter: working')).toBeTruthy();
-		expect(getByText('scheduler: stopped')).toBeTruthy();
-	});
 	it('says when part of the record could not be read, in amber words', () => {
-		const { getByText } = render(WorkRow, {
+		const { getByText } = render(WorkRowHead, {
 			props: {
 				work: { ...WORK, problems: ['1 step in the record could not be read', 'x'] },
 				joined: true,
@@ -418,27 +404,13 @@ describe('WorkRow', () => {
 		expect(line.className).toContain('--warning');
 	});
 	it('says nothing about the record when all of it was read', () => {
-		const { queryByText } = render(WorkRow, {
+		const { queryByText } = render(WorkRowHead, {
 			props: { work: WORK, joined: true, now: NOW, seen: '' }
 		});
 		expect(queryByText(/Record partly unreadable/)).toBeNull();
 	});
-	it('counts tickets with no branch only when branches were read', () => {
-		const tickets = WORK.tickets.map((t) => ({ ...t, branches: [] }));
-		const { getByText } = render(WorkRow, {
-			props: { work: { ...WORK, tickets }, joined: true, now: NOW, seen: '' }
-		});
-		expect(getByText('0 PRs open, 0 merged · 5 tickets with no branch yet')).toBeTruthy();
-	});
-	it('does not claim PR counts when local-agent was not read', () => {
-		const { getByText, queryByText } = render(WorkRow, {
-			props: { work: WORK, joined: false, now: NOW, seen: '' }
-		});
-		expect(getByText('PRs not read')).toBeTruthy();
-		expect(queryByText(/PRs open/)).toBeNull();
-	});
 	it('reads a closed Work as closed, not idle', () => {
-		const { getByText, queryByText } = render(WorkRow, {
+		const { getByText, queryByText } = render(WorkRowHead, {
 			props: { work: { ...WORK, closed: '2026-12-01' }, joined: true, now: NOW, seen: '' }
 		});
 		expect(getByText('Closed')).toBeTruthy();
@@ -451,7 +423,7 @@ describe('WorkRow', () => {
 			steps: WORK.steps.map((s) => ({ ...s, ready: false })),
 			peers: WORK.peers.map((p) => ({ ...p, state: 'idle', needs: '' }))
 		};
-		const { getByText, queryByText, container } = render(WorkRow, {
+		const { getByText, queryByText, container } = render(WorkRowHead, {
 			props: { work: unknown, joined: true, now: NOW, seen: '' }
 		});
 		expect(getByText('Next steps unknown')).toBeTruthy();
@@ -466,14 +438,14 @@ describe('WorkRow', () => {
 			next_known: false,
 			steps: WORK.steps.map((s) => ({ ...s, ready: false }))
 		};
-		const { getByText, queryByText } = render(WorkRow, {
+		const { getByText, queryByText } = render(WorkRowHead, {
 			props: { work: unknown, joined: true, now: NOW, seen: '' }
 		});
 		expect(getByText('Working')).toBeTruthy();
 		expect(queryByText('Next steps unknown')).toBeNull();
 	});
 	it('stays Idle when nothing is recorded, since there are no steps to be unknown', () => {
-		const { getByText, queryByText } = render(WorkRow, {
+		const { getByText, queryByText } = render(WorkRowHead, {
 			props: {
 				work: {
 					...unrecorded(),
@@ -495,65 +467,15 @@ describe('WorkRow', () => {
 			tasks: WORK.tasks.map((t) => ({ ...t, open: [] })),
 			peers: WORK.peers.map((p) => ({ ...p, state: 'idle', needs: '' }))
 		};
-		const { getByText, queryByText } = render(WorkRow, {
+		const { getByText, queryByText } = render(WorkRowHead, {
 			props: { work: checksOnly, joined: true, now: NOW, seen: '' }
 		});
 		expect(getByText('Idle')).toBeTruthy();
 		expect(queryByText('Next steps unknown')).toBeNull();
 	});
-	const withRepos = (names: string[]) => ({
-		...WORK,
-		parts: [...WORK.parts, ...names.map((repo) => ({ repo, part: 'Does its part', feeds: [] }))]
-	});
-	const strip = (work: typeof WORK) =>
-		render(WorkRow, { props: { work, joined: true, now: NOW, seen: '' } });
-	it('shows the four repos of the fixture and no more mark', () => {
-		const { container, queryByText } = strip(WORK);
-		expect(container.querySelectorAll('[data-repo-dot]')).toHaveLength(4);
-		expect(container.querySelector('[data-repo-more]')).toBeNull();
-		expect(queryByText(/^\+\d/)).toBeNull();
-	});
-	it('shows five repos, all of them', () => {
-		const { container } = strip(withRepos(['billing']));
-		expect(container.querySelectorAll('[data-repo-dot]')).toHaveLength(5);
-		expect(container.querySelector('[data-repo-more]')).toBeNull();
-	});
-	it('shows the first four of seven repos and counts the rest, naming them for a screen reader', () => {
-		const { container, getByText } = strip(withRepos(['billing', 'search', 'mailer']));
-		expect(container.querySelectorAll('[data-repo-dot]')).toHaveLength(4);
-		expect(getByText('+3')).toBeTruthy();
-		expect(container.querySelector('[data-repo-more] .sr-only')?.textContent).toBe(
-			'3 more repos: billing, search, mailer'
-		);
-	});
-	it('counts the rest as +2 for six repos', () => {
-		const { container, getByText } = strip(withRepos(['billing', 'search']));
-		expect(container.querySelectorAll('[data-repo-dot]')).toHaveLength(4);
-		expect(getByText('+2')).toBeTruthy();
-	});
-	it('keeps the strip on one line; a name may take two lines, with the full name in its title', () => {
-		const { container } = strip(WORK);
-		const list = container.querySelector('[data-repo-strip]')!;
-		expect(list.classList).toContain('flex-nowrap');
-		expect(list.classList).not.toContain('flex-wrap');
-		const name = list.querySelector('[title="collector"]')!;
-		expect(name.classList).toContain('line-clamp-2');
-		expect(name.classList).not.toContain('truncate');
-		expect(name.textContent).toBe('collector');
-	});
-	it('draws a line only between two repo marks that are both shown', () => {
-		const { container } = strip(withRepos(['billing', 'search', 'mailer']));
-		const marks = [...container.querySelectorAll('[data-repo-strip] > li')].filter((li) =>
-			li.querySelector('[data-repo-dot]')
-		);
-		expect(marks.map((li) => li.querySelectorAll('[data-repo-line]').length)).toEqual([
-			1, 2, 2, 1
-		]);
-		expect(container.querySelector('[data-repo-more] [data-repo-line]')).toBeNull();
-	});
 	it('says which one of a single need and a single check it is', () => {
 		const one = { ...WORK, steps: WORK.steps.filter((s) => s.id !== 's4' && s.id !== 's7') };
-		const { getByText } = render(WorkRow, {
+		const { getByText } = render(WorkRowHead, {
 			props: { work: one, joined: true, now: NOW, seen: '' }
 		});
 		expect(getByText('1 needs you')).toBeTruthy();
