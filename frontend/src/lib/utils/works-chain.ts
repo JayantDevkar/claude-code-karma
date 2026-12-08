@@ -174,21 +174,25 @@ export function credit(
 	return { mark: 'solid', words: name, name, ...found };
 }
 
-/** How a found hand-back id is credited; the same words as `credit` gives a commit */
+/** How a found hand-back id is credited; a proof has no raw word, so `other` shows the name alone */
 export function proofWords(proof: Pick<TaskProof, 'who' | 'way'>): string {
 	if (proof.way === 'none' || !proof.who) return 'no session found';
 	return proof.way === 'timing' ? `${proof.who} · by timing` : proof.who;
 }
 
-/** "commit a1a1a1a is on dev · eng-100-exporter · Dec 6"; the id is as the hand-back wrote it */
+/** "commit a1a1a1a is on dev · eng-100-exporter · Dec 6", or "" when the id or the branch is missing */
 export function proofLine(proof: TaskProof): string {
-	return [
-		`commit ${proof.names.slice(0, 7)} is on ${proof.branch}`,
-		proofWords(proof),
-		stageDate(proof.at)
-	]
+	const names = proof.names.trim().slice(0, 7);
+	const branch = proof.branch.trim();
+	if (!names || !branch) return '';
+	return [`commit ${names} is on ${branch}`, proofWords(proof), stageDate(proof.at)]
 		.filter(Boolean)
 		.join(' · ');
+}
+
+/** The lines a task's proofs draw; a proof that cannot be written whole draws none */
+export function proofLines(proofs: TaskProof[]): string[] {
+	return proofs.map(proofLine).filter(Boolean);
 }
 
 export function lastCommit(ticket: WorkTicket): WorkCommit | null {

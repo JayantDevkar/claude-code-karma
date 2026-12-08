@@ -92,8 +92,36 @@ describe('TaskDigest proof lines', () => {
 		const task = handBack({ proofs: [proof()] });
 		expect(task.ready_for_you).toMatch(/a1a1a1a and b2b2b2b/);
 		const { container } = digest(task);
-		expect(lines(container)).toHaveLength(1);
+		const found = lines(container);
+		expect(found).toHaveLength(1);
+		expect(found[0].textContent).toContain('commit a1a1a1a is on dev');
+		expect(found[0].textContent).not.toContain('b2b2b2b');
 		expect(container.textContent).toContain(task.ready_for_you);
+	});
+
+	it('a proof with no branch or no id draws no line, next to one that has both', () => {
+		const half = [proof({ branch: '' }), proof({ names: '  ' })];
+		const { container } = digest(handBack({ proofs: [...half, proof()] }));
+		expect(lines(container).map((p) => p.textContent)).toEqual([
+			`commit a1a1a1a is on dev · eng-100-exporter · ${day(AT)}`
+		]);
+	});
+
+	it('a task whose proofs are all unshowable renders as a task with none', () => {
+		const none = digest(handBack()).container.innerHTML;
+		cleanup();
+		const half = digest(
+			handBack({ proofs: [proof({ branch: '' }), proof({ names: '', branch: ' ' })] })
+		).container;
+		expect(lines(half)).toHaveLength(0);
+		expect(half.innerHTML).toBe(none);
+		cleanup();
+		const bare = { ...handBack({ ready_for_you: '' }) };
+		const before = digest(bare).container.innerHTML;
+		cleanup();
+		const unshown = digest({ ...bare, proofs: [proof({ branch: '' })] }).container.innerHTML;
+		expect(unshown).toBe(before);
+		expect(unshown).not.toContain('Handed back to you');
 	});
 
 	it('no proof, no line', () => {
@@ -132,6 +160,29 @@ describe('NeedsYou proof lines', () => {
 		);
 		expect(found[0].children).toHaveLength(0);
 		expect(container.querySelector('a a')).toBeNull();
+	});
+
+	it('a proof with no branch or no id draws no line, next to one that has both', () => {
+		const half = [proof({ branch: '' }), proof({ names: '  ' })];
+		for (const expanded of [false, true]) {
+			const { container } = needs(handBack({ proofs: [...half, proof()] }), expanded);
+			expect(lines(container).map((p) => p.textContent)).toEqual([
+				`commit a1a1a1a is on dev · eng-100-exporter · ${day(AT)}`
+			]);
+			cleanup();
+		}
+	});
+
+	it('an item whose proofs are all unshowable renders as an item with none', () => {
+		const half = [proof({ branch: '' }), proof({ names: '', branch: ' ' })];
+		for (const expanded of [false, true]) {
+			const none = needs(handBack(), expanded).container.innerHTML;
+			cleanup();
+			const { container } = needs(handBack({ proofs: half }), expanded);
+			expect(lines(container)).toHaveLength(0);
+			expect(container.innerHTML).toBe(none);
+			cleanup();
+		}
 	});
 
 	it('an expanded item shows the line too', () => {

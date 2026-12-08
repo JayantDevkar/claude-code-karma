@@ -12,6 +12,7 @@ import {
 	nextStep,
 	notStartedWord,
 	proofLine,
+	proofLines,
 	proofWords,
 	railNoted,
 	railStops,
@@ -363,8 +364,8 @@ describe('credit', () => {
 describe('proofWords', () => {
 	const found = { who: 'eng-100-exporter' };
 
-	it('is the name alone for output and moment', () => {
-		for (const way of ['output', 'moment']) {
+	it('is the name alone for output, moment and other, since a proof has no raw word', () => {
+		for (const way of ['output', 'moment', 'other']) {
 			expect(proofWords({ ...found, way })).toBe('eng-100-exporter');
 		}
 	});
@@ -411,11 +412,50 @@ describe('proofLine', () => {
 		expect(proofLine({ ...proof, names: 'a1a1' })).toMatch(/^commit a1a1 is on /);
 	});
 
+	it('is empty when the branch or the id is empty or only spaces', () => {
+		for (const over of [
+			{ branch: '' },
+			{ branch: '   ' },
+			{ names: '' },
+			{ names: '  \t' },
+			{ names: '', branch: '' }
+		]) {
+			expect(proofLine({ ...proof, ...over })).toBe('');
+		}
+	});
+
 	it('leaves the date out when the time is missing or unreadable', () => {
 		expect(proofLine({ ...proof, at: '' })).toBe('commit a1a1a1a is on dev · eng-100-exporter');
 		expect(proofLine({ ...proof, at: 'soon', who: '' })).toBe(
 			'commit a1a1a1a is on dev · no session found'
 		);
+	});
+});
+
+describe('proofLines', () => {
+	const proof = {
+		names: 'a1a1a1a',
+		branch: 'dev',
+		at: noon(6),
+		who: 'eng-100-exporter',
+		way: 'output'
+	};
+
+	it('is one line per proof that can be shown, in order', () => {
+		const second = { ...proof, names: 'b2b2b2b', branch: 'main' };
+		expect(proofLines([proof, second])).toEqual([proofLine(proof), proofLine(second)]);
+		expect(proofLines([])).toEqual([]);
+	});
+
+	it('leaves out a proof with no branch or no id, and keeps the rest', () => {
+		const lines = proofLines([{ ...proof, branch: '' }, proof, { ...proof, names: ' ' }]);
+		expect(lines).toEqual([proofLine(proof)]);
+		expect(
+			proofLines([
+				{ ...proof, branch: ' ' },
+				{ ...proof, names: '' }
+			])
+		).toEqual([]);
 	});
 });
 

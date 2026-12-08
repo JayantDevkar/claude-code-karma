@@ -1,6 +1,5 @@
 <script lang="ts">
-	import type { TaskProof } from '$lib/api-types';
-	import { proofLine } from '$lib/utils/works-chain';
+	import { proofLines } from '$lib/utils/works-chain';
 	import { ago, repoHref, workHref, type NeedItem } from '$lib/utils/works-view';
 	import ClampText from './ClampText.svelte';
 	import CopyLine from './CopyLine.svelte';
@@ -51,9 +50,9 @@
 	const within = (path: string) => !!here && (here === path || here.startsWith(`${path}/`));
 
 	/** Only a hand-back line has proofs: they are the commits it names that were found */
-	function proofsOf(item: NeedItem): TaskProof[] {
+	function proofsOf(item: NeedItem): string[] {
 		const task = item.task;
-		return task && item.text === task.ready_for_you ? task.proofs : [];
+		return task && item.text === task.ready_for_you ? proofLines(task.proofs) : [];
 	}
 
 	/** "ENG-100 · infra · ENG-104 · 3 h ago", without what is empty or what this page already names */
@@ -87,9 +86,9 @@
 	{@const proofs = proofsOf(item)}
 	{#if proofs.length}
 		<div class="space-y-0.5">
-			{#each proofs as proof, i (i)}
+			{#each proofs as line, i (i)}
 				<p data-proof class="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-					{proofLine(proof)}
+					{line}
 				</p>
 			{/each}
 		</div>
