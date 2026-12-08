@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Work, WorkTicket } from '$lib/api-types';
-	import { lastCommit, nextStep, ticketColumn } from '$lib/utils/works-chain';
-	import { repoHref } from '$lib/utils/works-view';
+	import { credit, lastCommit, nextStep, ticketColumn } from '$lib/utils/works-chain';
+	import { ago, repoHref } from '$lib/utils/works-view';
 	import CreditLine from './CreditLine.svelte';
 	import StageRail from './StageRail.svelte';
 
@@ -18,6 +18,15 @@
 	const column = $derived(ticketColumn(work, ticket));
 	const stages = $derived(column === null || column === 'unread' ? null : ticket.stages);
 	const commit = $derived(lastCommit(ticket));
+	const elsewhere = $derived(!!commit && commit.repo !== ticket.repo);
+	// the credit line's own words, so a cut third line can still be read
+	const creditText = $derived(
+		commit
+			? [credit(work, commit).words, elsewhere ? commit.repo : '', ago(commit.at, now)]
+					.filter(Boolean)
+					.join(' · ')
+			: ''
+	);
 	const next = $derived(nextStep(work, ticket.repo, ticket.key));
 	const gone = $derived(
 		ticket.branches.length === 0 && ticket.kept_branches.some((b) => b.mark === 'gone')
@@ -53,8 +62,8 @@
 				<span class="block truncate text-[var(--text-primary)]" title={commit.subject}
 					>{commit.subject}</span
 				>
-				<span class="block max-h-[18px] overflow-hidden">
-					<CreditLine {work} {commit} {now} showRepo={commit.repo !== ticket.repo} />
+				<span data-credit class="block h-9 overflow-hidden" title={creditText}>
+					<CreditLine {work} {commit} {now} showRepo={elsewhere} />
 				</span>
 			</span>
 		</div>

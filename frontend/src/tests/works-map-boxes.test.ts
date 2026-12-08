@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/svelte';
-import type { Work, WorkTicket } from '$lib/api-types';
+import type { Work, WorkCommit, WorkTicket } from '$lib/api-types';
 import TicketBlock from '$lib/components/works/TicketBlock.svelte';
 import { IDS, KEPT, NOT_READ, OLDER } from './fixtures/works-chain';
 
@@ -149,4 +149,43 @@ it('TicketBlock: "branch gone" for a ticket whose counting branch was deleted', 
 	const history = withTicket(KEPT, 'ENG-104', { branches: [] });
 	expect(ticketOf(history, 'ENG-104').kept_branches[0].mark).toBe('history');
 	expect(block(history, 'ENG-104').container.textContent).not.toContain('branch gone');
+});
+
+it('TicketBlock: the credit area always takes two lines and its title reads in full', () => {
+	const withLast = (patch: Partial<WorkCommit>) => {
+		const [first, ...rest] = ticketOf(KEPT, 'ENG-102').commits;
+		return withTicket(KEPT, 'ENG-102', { commits: [{ ...first, ...patch }, ...rest] });
+	};
+	const credit = (work: Work) =>
+		block(work, 'ENG-102').container.querySelector<HTMLElement>('[data-credit]')!;
+	const titles = [
+		[KEPT, 'eng-100-exporter · 2 h ago'],
+		[withLast({ way: 'timing' }), 'eng-100-exporter · by timing · 2 h ago'],
+		[withLast({ repo: 'infra' }), 'eng-100-exporter · infra · 2 h ago'],
+		[
+			withLast({ way: 'timing', repo: 'infra' }),
+			'eng-100-exporter · by timing · infra · 2 h ago'
+		],
+		[withLast({ way: 'none', session: '', who: '' }), 'no session found · 2 h ago']
+	] as const;
+	for (const [work, title] of titles) {
+		const area = credit(work);
+		expect(area.getAttribute('title')).toBe(title);
+		// two lines of 18px whatever the text, and nothing taller than that
+		expect(area.className).toContain('h-9');
+		expect(area.className).toContain('overflow-hidden');
+		expect(area.className).not.toContain('max-h');
+		cleanup();
+	}
+	// an unreadable age leaves no "undefined" and no trailing separator
+	for (const [patch, title] of [
+		[{ at: '' }, 'eng-100-exporter'],
+		[{ at: 'not a time', repo: 'infra' }, 'eng-100-exporter · infra']
+	] as const) {
+		const text = credit(withLast(patch)).getAttribute('title')!;
+		expect(text).toBe(title);
+		expect(text).not.toContain('undefined');
+		expect(text).not.toMatch(/[·\s]$/);
+		cleanup();
+	}
 });
