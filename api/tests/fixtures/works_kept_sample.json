@@ -1,0 +1,366 @@
+{
+ "key": "ENG-100",
+ "lead": "",
+ "lead_state": "not running",
+ "lead_session": "s-two",
+ "problems": [],
+ "tickets": [
+  {
+   "key": "ENG-102",
+   "repo": "exporter",
+   "title": "Read row files in batches",
+   "status": "",
+   "links": [],
+   "reached": {
+    "stage": "main",
+    "sha": "ffffffffffffffffffffffffffffffffffffffff",
+    "at": "2026-12-03T08:00:05.000Z"
+   },
+   "stages": [
+    {
+     "stage": "branch",
+     "at": "2026-12-02T09:00:10.000Z",
+     "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "at_is": "reached",
+     "left_at": ""
+    },
+    {
+     "stage": "pr",
+     "at": "2026-12-02T12:00:00.000Z",
+     "sha": "0000000000000000000000000000000000000000",
+     "at_is": "reached",
+     "left_at": ""
+    },
+    {
+     "stage": "main",
+     "at": "2026-12-03T08:00:05.000Z",
+     "sha": "ffffffffffffffffffffffffffffffffffffffff",
+     "at_is": "reached",
+     "left_at": ""
+    }
+   ],
+   "branches": []
+  },
+  {
+   "key": "ENG-104",
+   "repo": "exporter",
+   "title": "Export bucket",
+   "status": "",
+   "links": [],
+   "reached": {
+    "stage": "dev",
+    "sha": "3333333333333333333333333333333333333333",
+    "at": "2026-12-03T09:00:10.000Z"
+   },
+   "stages": [
+    {
+     "stage": "branch",
+     "at": "2026-12-02T11:00:10.000Z",
+     "sha": "8888888888888888888888888888888888888888",
+     "at_is": "reached",
+     "left_at": ""
+    },
+    {
+     "stage": "pr",
+     "at": "2026-12-02T13:00:00.000Z",
+     "sha": "8888888888888888888888888888888888888888",
+     "at_is": "reached",
+     "left_at": ""
+    },
+    {
+     "stage": "dev",
+     "at": "2026-12-03T09:00:10.000Z",
+     "sha": "3333333333333333333333333333333333333333",
+     "at_is": "reached",
+     "left_at": ""
+    }
+   ],
+   "branches": [
+    {
+     "repo": "exporter",
+     "name": "sam/eng-104-bucket",
+     "where": "no worktree",
+     "pr": "PR #18 open",
+     "linked": false,
+     "reached": {
+      "stage": "dev",
+      "sha": "3333333333333333333333333333333333333333",
+      "at": "2026-12-03T09:00:10.000Z"
+     }
+    }
+   ]
+  }
+ ],
+ "kept": {
+  "v": 1,
+  "present": true,
+  "branches": [
+   {
+    "id": "exporter:sam/eng-102-batches",
+    "repo": "exporter",
+    "name": "sam/eng-102-batches",
+    "ticket": "ENG-102",
+    "linked": false,
+    "counts": true,
+    "in_repo": false,
+    "first_seen": "2026-12-08T10:00:00.000Z",
+    "gone_at": "2026-12-08T10:00:00.000Z",
+    "pr": {
+     "base": "main",
+     "closed_at": "2026-12-03T08:00:05.000Z",
+     "head_sha": "0000000000000000000000000000000000000000",
+     "merge_sha": "ffffffffffffffffffffffffffffffffffffffff",
+     "merged_at": "2026-12-03T08:00:05.000Z",
+     "number": 17,
+     "opened_at": "2026-12-02T12:00:00.000Z",
+     "state": "merged"
+    },
+    "reached": {
+     "stage": "main",
+     "sha": "ffffffffffffffffffffffffffffffffffffffff",
+     "at": "2026-12-03T08:00:05.000Z"
+    },
+    "stages": [
+     {
+      "stage": "branch",
+      "at": "2026-12-02T09:00:10.000Z",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "at_is": "reached",
+      "left_at": ""
+     },
+     {
+      "stage": "pr",
+      "at": "2026-12-02T12:00:00.000Z",
+      "sha": "0000000000000000000000000000000000000000",
+      "at_is": "reached",
+      "left_at": ""
+     },
+     {
+      "stage": "main",
+      "at": "2026-12-03T08:00:05.000Z",
+      "sha": "ffffffffffffffffffffffffffffffffffffffff",
+      "at_is": "reached",
+      "left_at": ""
+     }
+    ]
+   },
+   {
+    "id": "exporter:sam/eng-104-bucket",
+    "repo": "exporter",
+    "name": "sam/eng-104-bucket",
+    "ticket": "ENG-104",
+    "linked": false,
+    "counts": true,
+    "in_repo": true,
+    "first_seen": "2026-12-08T10:00:00.000Z",
+    "gone_at": "",
+    "pr": {
+     "base": "main",
+     "closed_at": "",
+     "head_sha": "8888888888888888888888888888888888888888",
+     "merge_sha": "",
+     "merged_at": "",
+     "number": 18,
+     "opened_at": "2026-12-02T13:00:00.000Z",
+     "state": "open"
+    },
+    "reached": {
+     "stage": "dev",
+     "sha": "3333333333333333333333333333333333333333",
+     "at": "2026-12-03T09:00:10.000Z"
+    },
+    "stages": [
+     {
+      "stage": "branch",
+      "at": "2026-12-02T11:00:10.000Z",
+      "sha": "8888888888888888888888888888888888888888",
+      "at_is": "reached",
+      "left_at": ""
+     },
+     {
+      "stage": "pr",
+      "at": "2026-12-02T13:00:00.000Z",
+      "sha": "8888888888888888888888888888888888888888",
+      "at_is": "reached",
+      "left_at": ""
+     },
+     {
+      "stage": "dev",
+      "at": "2026-12-03T09:00:10.000Z",
+      "sha": "3333333333333333333333333333333333333333",
+      "at_is": "reached",
+      "left_at": ""
+     }
+    ]
+   }
+  ],
+  "commits": [
+   {
+    "repo": "exporter",
+    "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "at": "2026-12-02T09:00:10.000Z",
+    "branches": [
+     "sam/eng-102-batches"
+    ],
+    "ticket": "ENG-102",
+    "subject": "Read in batches",
+    "pushed": true,
+    "picked_from": "",
+    "found": "gone",
+    "missing_at": "2026-12-08T10:00:00.000Z",
+    "rewritten_at": "",
+    "credit": {
+     "by": "peer",
+     "session": "s-exp",
+     "way": "output",
+     "searched": true
+    }
+   },
+   {
+    "repo": "exporter",
+    "sha": "0000000000000000000000000000000000000000",
+    "at": "2026-12-02T10:00:10.000Z",
+    "branches": [
+     "sam/eng-102-batches"
+    ],
+    "ticket": "ENG-102",
+    "subject": "Tidy the reader",
+    "pushed": true,
+    "picked_from": "",
+    "found": "gone",
+    "missing_at": "2026-12-08T10:00:00.000Z",
+    "rewritten_at": "",
+    "credit": {
+     "by": "nobody",
+     "session": "",
+     "way": "none",
+     "searched": true
+    }
+   },
+   {
+    "repo": "exporter",
+    "sha": "8888888888888888888888888888888888888888",
+    "at": "2026-12-02T11:00:10.000Z",
+    "branches": [
+     "sam/eng-104-bucket"
+    ],
+    "ticket": "ENG-104",
+    "subject": "Add the bucket",
+    "pushed": true,
+    "picked_from": "",
+    "found": "in_repo",
+    "missing_at": "",
+    "rewritten_at": "",
+    "credit": {
+     "by": "session",
+     "session": "s-new",
+     "way": "output",
+     "searched": true
+    }
+   },
+   {
+    "repo": "exporter",
+    "sha": "ffffffffffffffffffffffffffffffffffffffff",
+    "at": "2026-12-03T08:00:00.000Z",
+    "branches": [
+     "main"
+    ],
+    "ticket": "ENG-102",
+    "subject": "Read in batches (#17)",
+    "pushed": true,
+    "picked_from": "",
+    "found": "in_repo",
+    "missing_at": "",
+    "rewritten_at": "",
+    "credit": {
+     "by": "nobody",
+     "session": "",
+     "way": "none",
+     "searched": true
+    }
+   },
+   {
+    "repo": "exporter",
+    "sha": "3333333333333333333333333333333333333333",
+    "at": "2026-12-03T09:00:10.000Z",
+    "branches": [
+     "dev"
+    ],
+    "ticket": "ENG-104",
+    "subject": "Add the bucket",
+    "pushed": true,
+    "picked_from": "8888888888888888888888888888888888888888",
+    "found": "in_repo",
+    "missing_at": "",
+    "rewritten_at": "",
+    "credit": {
+     "by": "lead",
+     "session": "s-two",
+     "way": "output",
+     "searched": true
+    }
+   }
+  ],
+  "sessions": [
+   {
+    "id": "s-lead",
+    "name": "export-lead",
+    "repo": "",
+    "how": "lead",
+    "joined_at": "2026-12-01",
+    "joined_is": "day",
+    "last_commit_at": "",
+    "last_command_at": "2026-12-02T08:00:00.000Z",
+    "replaced_at": "",
+    "decisions_read": true,
+    "leads": false
+   },
+   {
+    "id": "s-new",
+    "name": "",
+    "repo": "exporter",
+    "how": "made_commit",
+    "joined_at": "2026-12-02T11:00:10.000Z",
+    "joined_is": "time",
+    "last_commit_at": "2026-12-02T11:00:10.000Z",
+    "last_command_at": "",
+    "replaced_at": "",
+    "decisions_read": false,
+    "leads": false
+   },
+   {
+    "id": "s-two",
+    "name": "",
+    "repo": "exporter",
+    "how": "took_lead",
+    "joined_at": "2026-12-03T07:00:00.000Z",
+    "joined_is": "time",
+    "last_commit_at": "2026-12-03T09:00:10.000Z",
+    "last_command_at": "2026-12-03T07:00:00.000Z",
+    "replaced_at": "",
+    "decisions_read": false,
+    "leads": true
+   },
+   {
+    "id": "s-exp",
+    "name": "eng-100-exporter",
+    "repo": "exporter",
+    "how": "agent",
+    "joined_at": "2026-12-08T10:00:00.000Z",
+    "joined_is": "first_seen",
+    "last_commit_at": "2026-12-02T09:00:10.000Z",
+    "last_command_at": "",
+    "replaced_at": "",
+    "decisions_read": true,
+    "leads": false
+   }
+  ],
+  "dropped_tickets": [
+   {
+    "key": "ENG-105",
+    "repo": "exporter",
+    "title": "Raise job memory"
+   }
+  ]
+ }
+}

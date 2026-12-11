@@ -46,6 +46,7 @@ router = APIRouter(prefix="/works", tags=["works"])
 
 CACHE_SECONDS = 120
 COMMAND_TIMEOUT = 45
+SESSION_CHUNK = 500
 
 
 class SessionRef(BaseModel):
@@ -63,6 +64,95 @@ class TicketRef(BaseModel):
     external_key: str
 
 
+class WorkStage(BaseModel):
+    """One stop on a ticket's way: where it got to, and how its time is known."""
+
+    stage: str = ""  # branch | pr | dev | main
+    at: str = ""
+    at_kind: str = "reached"  # reached | first_seen | latest_commit
+    # True when it is no longer on its delivery branch
+    lost: bool = False
+
+
+class WorkCommit(BaseModel):
+    # "repo:sha:ticket", unique within a Work
+    id: str = ""
+    repo: str = ""
+    sha: str = ""
+    at: str = ""
+    subject: str = ""
+    ticket: str = ""
+    branches: list[str] = Field(default_factory=list)
+    # Set on a copy onto a delivery branch
+    copied_from: str = ""
+    found: str = "here"  # here | gone | rewritten | other
+    raw_found: str = ""
+    way: str = "none"  # output | moment | timing | none | other
+    raw_way: str = ""
+    # The session id, "" when there is none, and that session's name when the record gives one
+    session: str = ""
+    who: str = ""
+
+
+class WorkSession(BaseModel):
+    id: str = ""
+    name: str = ""
+    how: str = "other"  # lead | agent | named | took_lead | commit | other
+    raw_how: str = ""
+    # An agent's repo
+    repo: str = ""
+    replaced_at: str = ""
+    reads_decisions: bool = False
+    leads: bool = False
+    # Copies left out
+    commits: int = 0
+    # How many of those are credited by timing
+    timing: int = 0
+    ref: Optional[SessionRef] = None
+
+
+class RepoCredit(BaseModel):
+    repo: str = ""
+    session: str = ""
+    who: str = ""
+    # Copies left out
+    commits: int = 0
+    timing: int = 0
+    last_at: str = ""
+
+
+class WorkKeptBranch(BaseModel):
+    """A branch the record remembers that is no longer a live branch of the ticket."""
+
+    name: str = ""
+    repo: str = ""
+    pr: str = ""
+    mark: str = "gone"  # gone | history | origin
+    gone_at: str = ""
+    stages: list[WorkStage] = Field(default_factory=list)
+
+
+class DroppedTicket(BaseModel):
+    key: str = ""
+    repo: str = ""
+    title: str = ""
+    reached: str = ""
+
+
+class TaskProof(BaseModel):
+    """A commit the record found delivered, for a hand-back that asked for it."""
+
+    # The id as the hand-back wrote it
+    names: str = ""
+    # The delivery branch it was found on
+    branch: str = ""
+    at: str = ""
+    who: str = ""
+    way: str = "none"
+    session: str = ""
+    raw_way: str = ""
+
+
 class WorkBranch(BaseModel):
     name: str = ""
     # The registry entry the branch lives in; a linked branch can be in another repo than its ticket
@@ -71,6 +161,7 @@ class WorkBranch(BaseModel):
     pr: str = ""
     # True when the branch was linked to the ticket by hand rather than found by its name
     linked: bool = False
+    stages: list[WorkStage] = Field(default_factory=list)
 
 
 class WorkLink(BaseModel):
@@ -88,6 +179,15 @@ class WorkTicket(BaseModel):
     branches: list[WorkBranch] = Field(default_factory=list)
     links: list[WorkLink] = Field(default_factory=list)
     karma_ticket: Optional[TicketRef] = None
+    # True when the Work was read but this ticket's stages are not known
+    unread: bool = False
+    # The furthest stage: "" | branch | pr | dev | main
+    reached: str = ""
+    stages: list[WorkStage] = Field(default_factory=list)
+    kept_branches: list[WorkKeptBranch] = Field(default_factory=list)
+    # Newest first, copies included, at most COMMITS_SHOWN; commit_count is all of them
+    commits: list[WorkCommit] = Field(default_factory=list)
+    commit_count: int = 0
 
 
 class RoutineStep(BaseModel):
@@ -182,6 +282,7 @@ class WorkTask(BaseModel):
     # True when local-agent cut the raw text it kept
     cut: bool = False
     has_text: bool = False
+    proofs: list[TaskProof] = Field(default_factory=list)
     # Kept on the cached object for task_text(), left out of the JSON
     request: str = Field("", exclude=True)
     reply: str = Field("", exclude=True)
@@ -267,6 +368,17 @@ class Work(BaseModel):
     # What in the record could not be read
     problems: list[str] = Field(default_factory=list)
     lead_session_ref: Optional[SessionRef] = None
+    # How much of the chain was read: kept (the record keeps it), older (today's record) or none
+    read: str = "none"
+    sessions: list[WorkSession] = Field(default_factory=list)
+    unknown_commits: int = 0
+    repo_credits: list[RepoCredit] = Field(default_factory=list)
+    dropped: list[DroppedTicket] = Field(default_factory=list)
+    # The newest commit of each repo, copies included
+    repo_last: list[WorkCommit] = Field(default_factory=list)
+    lead_busy: bool = False
+    # None when the record does not say
+    lead_reads_decisions: Optional[bool] = None
 
 
 class WorksResponse(BaseModel):
@@ -390,12 +502,16 @@ def lookup_sessions(uuids: set[str]) -> dict[str, SessionRef]:
     try:
         cur = conn.cursor()
         cur.row_factory = sqlite3.Row
-        marks = ",".join("?" * len(uuids))
-        rows = cur.execute(
-            "SELECT uuid, project_encoded_name, session_titles, session_name, initial_prompt "
-            f"FROM sessions WHERE uuid IN ({marks})",
-            sorted(uuids),
-        ).fetchall()
+        ids = sorted(uuids)
+        rows = []
+        for start in range(0, len(ids), SESSION_CHUNK):
+            chunk = ids[start : start + SESSION_CHUNK]
+            marks = ",".join("?" * len(chunk))
+            rows += cur.execute(
+                "SELECT uuid, project_encoded_name, session_titles, session_name, initial_prompt "
+                f"FROM sessions WHERE uuid IN ({marks})",
+                chunk,
+            ).fetchall()
     except sqlite3.Error as e:
         logger.debug("Works: session lookup failed: %s", e)
         return {}
@@ -434,10 +550,10 @@ def lookup_tickets(keys: set[str]) -> dict[str, TicketRef]:
     return {key.upper(): TicketRef(provider=provider, external_key=key) for provider, key in rows}
 
 
-def _read_work(item: dict[str, Any]) -> Work:
+def _read_work(item: dict[str, Any], joined: bool) -> Work:
     """One Work from its record; one that cannot be read still shows, with a problem line."""
     try:
-        record, problems = normalize(item)
+        record, problems = normalize(item, read_chain=joined)
         return Work.model_validate({**record, "problems": problems})
     except Exception as e:
         logger.warning("Works: could not read the record of %s: %s", item.get("key"), e)
@@ -460,12 +576,14 @@ def _read_work(item: dict[str, Any]) -> Work:
         )
 
 
-def build_works(raw: list[dict[str, Any]]) -> list[Work]:
-    works = [_read_work(item) for item in raw if isinstance(item, dict) and item.get("key")]
+def build_works(raw: list[dict[str, Any]], joined: bool = True) -> list[Work]:
+    # Without local-agent's joined view the chain is not read, so none of it is served
+    works = [_read_work(item, joined) for item in raw if isinstance(item, dict) and item.get("key")]
     uuids = (
         {w.lead_session for w in works if w.lead_session}
         | {p.session_id for w in works for p in w.peers if p.session_id}
         | {t.session for w in works for t in w.tasks if t.session}
+        | {s.id for w in works for s in w.sessions if s.id}
     )
     sessions = lookup_sessions(uuids)
     tickets = lookup_tickets({t.key.upper() for w in works for t in w.tickets if t.key})
@@ -473,6 +591,8 @@ def build_works(raw: list[dict[str, Any]]) -> list[Work]:
         w.lead_session_ref = sessions.get(w.lead_session)
         for p in w.peers:
             p.session = sessions.get(p.session_id)
+        for s in w.sessions:
+            s.ref = sessions.get(s.id)
         for task in w.tasks:
             task.session_ref = sessions.get(task.session)
         for t in w.tickets:
@@ -531,7 +651,10 @@ def load_works(
         asked_at = time.time()
         joined, why = fetch_joined(include_closed, run)
         response = WorksResponse(
-            works=build_works(joined if joined is not None else read_records(include_closed)),
+            works=build_works(
+                joined if joined is not None else read_records(include_closed),
+                joined=joined is not None,
+            ),
             source="local-agent" if joined is not None else "records",
             detail=why,
             fetched_at=datetime.now(timezone.utc).isoformat(),

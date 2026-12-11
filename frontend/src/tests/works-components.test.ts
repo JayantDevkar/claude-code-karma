@@ -10,8 +10,10 @@ import TaskDigest from '$lib/components/works/TaskDigest.svelte';
 import TicketPanel from '$lib/components/works/TicketPanel.svelte';
 import WorkBrief from '$lib/components/works/WorkBrief.svelte';
 import WorkMap from '$lib/components/works/WorkMap.svelte';
-import WorkRow from '$lib/components/works/WorkRow.svelte';
+import WorkRowHead from '$lib/components/works/WorkRowHead.svelte';
 import ZoomBar from '$lib/components/works/ZoomBar.svelte';
+import { boxPlan } from '$lib/utils/works-chain';
+import { boxHeight } from '$lib/utils/works-map-geometry';
 import { allNeeds, handoffs } from '$lib/utils/works-view';
 import { unrecorded, WORK } from './fixtures/works-command-center';
 import WorkGateHarness from './fixtures/WorkGateHarness.svelte';
@@ -373,40 +375,26 @@ describe('CopyLine', () => {
 	});
 });
 
-describe('WorkRow', () => {
-	it('sums the Work up in one row', () => {
-		const { getByText, container } = render(WorkRow, {
+describe('WorkRowHead', () => {
+	it('heads a Work with its link, chip, checks and what changed since the last look', () => {
+		const { getByText, container } = render(WorkRowHead, {
 			props: { work: WORK, joined: true, now: NOW, seen: '2026-12-01T11:00:00Z' }
 		});
 		expect(container.querySelector('a')?.getAttribute('href')).toBe('/works/ENG-100');
 		expect(getByText('2 need you')).toBeTruthy();
-		expect(getByText('3 PRs open, 1 merged · 1 ticket with no branch yet')).toBeTruthy();
 		expect(getByText('1 of 2 checks proven')).toBeTruthy();
 		expect(getByText('Since you last looked: 1 task, 1 decision, 4 steps')).toBeTruthy();
-		expect(
-			[...container.querySelectorAll('[data-repo-dot]')].map((d) =>
-				d.getAttribute('data-state')
-			)
-		).toEqual(['needs', 'idle', 'needs', 'working']);
 	});
-	it('says so when nothing is recorded', () => {
-		const { getByText, queryByText } = render(WorkRow, {
+	it('says nothing about a brief, checks or changes when nothing is recorded', () => {
+		const { queryByText } = render(WorkRowHead, {
 			props: { work: unrecorded(), joined: true, now: NOW, seen: '' }
 		});
-		expect(getByText('No brief recorded yet')).toBeTruthy();
+		expect(queryByText(/brief/i)).toBeNull();
 		expect(queryByText(/Since you last looked/)).toBeNull();
 		expect(queryByText(/checks proven/)).toBeNull();
 	});
-	it('names each repo for a screen reader, not by colour alone', () => {
-		const { getByText } = render(WorkRow, {
-			props: { work: WORK, joined: true, now: NOW, seen: '' }
-		});
-		expect(getByText('collector: needs you')).toBeTruthy();
-		expect(getByText('exporter: working')).toBeTruthy();
-		expect(getByText('scheduler: stopped')).toBeTruthy();
-	});
 	it('says when part of the record could not be read, in amber words', () => {
-		const { getByText } = render(WorkRow, {
+		const { getByText } = render(WorkRowHead, {
 			props: {
 				work: { ...WORK, problems: ['1 step in the record could not be read', 'x'] },
 				joined: true,
@@ -418,27 +406,13 @@ describe('WorkRow', () => {
 		expect(line.className).toContain('--warning');
 	});
 	it('says nothing about the record when all of it was read', () => {
-		const { queryByText } = render(WorkRow, {
+		const { queryByText } = render(WorkRowHead, {
 			props: { work: WORK, joined: true, now: NOW, seen: '' }
 		});
 		expect(queryByText(/Record partly unreadable/)).toBeNull();
 	});
-	it('counts tickets with no branch only when branches were read', () => {
-		const tickets = WORK.tickets.map((t) => ({ ...t, branches: [] }));
-		const { getByText } = render(WorkRow, {
-			props: { work: { ...WORK, tickets }, joined: true, now: NOW, seen: '' }
-		});
-		expect(getByText('0 PRs open, 0 merged · 5 tickets with no branch yet')).toBeTruthy();
-	});
-	it('does not claim PR counts when local-agent was not read', () => {
-		const { getByText, queryByText } = render(WorkRow, {
-			props: { work: WORK, joined: false, now: NOW, seen: '' }
-		});
-		expect(getByText('PRs not read')).toBeTruthy();
-		expect(queryByText(/PRs open/)).toBeNull();
-	});
 	it('reads a closed Work as closed, not idle', () => {
-		const { getByText, queryByText } = render(WorkRow, {
+		const { getByText, queryByText } = render(WorkRowHead, {
 			props: { work: { ...WORK, closed: '2026-12-01' }, joined: true, now: NOW, seen: '' }
 		});
 		expect(getByText('Closed')).toBeTruthy();
@@ -451,7 +425,7 @@ describe('WorkRow', () => {
 			steps: WORK.steps.map((s) => ({ ...s, ready: false })),
 			peers: WORK.peers.map((p) => ({ ...p, state: 'idle', needs: '' }))
 		};
-		const { getByText, queryByText, container } = render(WorkRow, {
+		const { getByText, queryByText, container } = render(WorkRowHead, {
 			props: { work: unknown, joined: true, now: NOW, seen: '' }
 		});
 		expect(getByText('Next steps unknown')).toBeTruthy();
@@ -466,14 +440,14 @@ describe('WorkRow', () => {
 			next_known: false,
 			steps: WORK.steps.map((s) => ({ ...s, ready: false }))
 		};
-		const { getByText, queryByText } = render(WorkRow, {
+		const { getByText, queryByText } = render(WorkRowHead, {
 			props: { work: unknown, joined: true, now: NOW, seen: '' }
 		});
 		expect(getByText('Working')).toBeTruthy();
 		expect(queryByText('Next steps unknown')).toBeNull();
 	});
 	it('stays Idle when nothing is recorded, since there are no steps to be unknown', () => {
-		const { getByText, queryByText } = render(WorkRow, {
+		const { getByText, queryByText } = render(WorkRowHead, {
 			props: {
 				work: {
 					...unrecorded(),
@@ -495,65 +469,15 @@ describe('WorkRow', () => {
 			tasks: WORK.tasks.map((t) => ({ ...t, open: [] })),
 			peers: WORK.peers.map((p) => ({ ...p, state: 'idle', needs: '' }))
 		};
-		const { getByText, queryByText } = render(WorkRow, {
+		const { getByText, queryByText } = render(WorkRowHead, {
 			props: { work: checksOnly, joined: true, now: NOW, seen: '' }
 		});
 		expect(getByText('Idle')).toBeTruthy();
 		expect(queryByText('Next steps unknown')).toBeNull();
 	});
-	const withRepos = (names: string[]) => ({
-		...WORK,
-		parts: [...WORK.parts, ...names.map((repo) => ({ repo, part: 'Does its part', feeds: [] }))]
-	});
-	const strip = (work: typeof WORK) =>
-		render(WorkRow, { props: { work, joined: true, now: NOW, seen: '' } });
-	it('shows the four repos of the fixture and no more mark', () => {
-		const { container, queryByText } = strip(WORK);
-		expect(container.querySelectorAll('[data-repo-dot]')).toHaveLength(4);
-		expect(container.querySelector('[data-repo-more]')).toBeNull();
-		expect(queryByText(/^\+\d/)).toBeNull();
-	});
-	it('shows five repos, all of them', () => {
-		const { container } = strip(withRepos(['billing']));
-		expect(container.querySelectorAll('[data-repo-dot]')).toHaveLength(5);
-		expect(container.querySelector('[data-repo-more]')).toBeNull();
-	});
-	it('shows the first four of seven repos and counts the rest, naming them for a screen reader', () => {
-		const { container, getByText } = strip(withRepos(['billing', 'search', 'mailer']));
-		expect(container.querySelectorAll('[data-repo-dot]')).toHaveLength(4);
-		expect(getByText('+3')).toBeTruthy();
-		expect(container.querySelector('[data-repo-more] .sr-only')?.textContent).toBe(
-			'3 more repos: billing, search, mailer'
-		);
-	});
-	it('counts the rest as +2 for six repos', () => {
-		const { container, getByText } = strip(withRepos(['billing', 'search']));
-		expect(container.querySelectorAll('[data-repo-dot]')).toHaveLength(4);
-		expect(getByText('+2')).toBeTruthy();
-	});
-	it('keeps the strip on one line; a name may take two lines, with the full name in its title', () => {
-		const { container } = strip(WORK);
-		const list = container.querySelector('[data-repo-strip]')!;
-		expect(list.classList).toContain('flex-nowrap');
-		expect(list.classList).not.toContain('flex-wrap');
-		const name = list.querySelector('[title="collector"]')!;
-		expect(name.classList).toContain('line-clamp-2');
-		expect(name.classList).not.toContain('truncate');
-		expect(name.textContent).toBe('collector');
-	});
-	it('draws a line only between two repo marks that are both shown', () => {
-		const { container } = strip(withRepos(['billing', 'search', 'mailer']));
-		const marks = [...container.querySelectorAll('[data-repo-strip] > li')].filter((li) =>
-			li.querySelector('[data-repo-dot]')
-		);
-		expect(marks.map((li) => li.querySelectorAll('[data-repo-line]').length)).toEqual([
-			1, 2, 2, 1
-		]);
-		expect(container.querySelector('[data-repo-more] [data-repo-line]')).toBeNull();
-	});
 	it('says which one of a single need and a single check it is', () => {
 		const one = { ...WORK, steps: WORK.steps.filter((s) => s.id !== 's4' && s.id !== 's7') };
-		const { getByText } = render(WorkRow, {
+		const { getByText } = render(WorkRowHead, {
 			props: { work: one, joined: true, now: NOW, seen: '' }
 		});
 		expect(getByText('1 needs you')).toBeTruthy();
@@ -597,7 +521,7 @@ describe('WorkBrief', () => {
 
 describe('WorkMap', () => {
 	it('draws a node per repo that links to its panel, and numbers the hand-offs', () => {
-		const { container } = render(WorkMap, { props: { work: WORK, joined: true } });
+		const { container } = render(WorkMap, { props: { work: WORK, joined: true, now: NOW } });
 		expect(
 			[...container.querySelectorAll('a[data-repo]')].map((a) => a.getAttribute('href'))
 		).toEqual([
@@ -610,13 +534,15 @@ describe('WorkMap', () => {
 		expect(container.querySelector('svg[data-map]')?.getAttribute('aria-hidden')).toBe('true');
 	});
 	it('is a list when there is no flow', () => {
-		const { container } = render(WorkMap, { props: { work: unrecorded(), joined: true } });
+		const { container } = render(WorkMap, {
+			props: { work: unrecorded(), joined: true, now: NOW }
+		});
 		expect(container.querySelector('svg[data-map]')).toBeNull();
 		expect(container.querySelectorAll('a[data-repo]')).toHaveLength(4);
 	});
 	it('shrinks its nodes when a panel is open', () => {
 		const { container } = render(WorkMap, {
-			props: { work: WORK, joined: true, compact: true }
+			props: { work: WORK, joined: true, now: NOW, compact: true }
 		});
 		expect(container.querySelector('[data-map-box]')?.getAttribute('data-compact')).toBe(
 			'true'
@@ -626,7 +552,7 @@ describe('WorkMap', () => {
 		);
 	});
 	it('draws a matched hand-off solid and one not confirmed dashed', () => {
-		const { container } = render(WorkMap, { props: { work: WORK, joined: true } });
+		const { container } = render(WorkMap, { props: { work: WORK, joined: true, now: NOW } });
 		expect(
 			container.querySelector('[data-route="1"]')?.getAttribute('stroke-dasharray')
 		).toBeNull();
@@ -641,28 +567,35 @@ describe('WorkMap', () => {
 			repo: 'exporter',
 			to_repo: 'collector'
 		};
-		const { container } = render(WorkMap, {
-			props: { work: { ...WORK, steps: [...WORK.steps, back] }, joined: true }
-		});
-		expect(container.querySelectorAll('[data-handoff-n]')).toHaveLength(3);
-		expect(container.querySelector('[data-route="3"]')?.getAttribute('d')).toMatch(/L 28 86$/);
+		const backRoute = (work: typeof WORK) => {
+			render(WorkMap, { props: { work, joined: true, now: NOW } });
+			return document.querySelector('[data-route="3"]')?.getAttribute('d');
+		};
+		const work = { ...WORK, steps: [...WORK.steps, back] };
+		// with its ticket, collector's box is taller and the route ends lower by half the extra height
+		expect(backRoute({ ...work, tickets: [] })).toMatch(/L 28 86$/);
+		cleanup();
+		const collector = boxHeight(boxPlan(work, 'collector'));
+		expect(collector).toBeGreaterThan(136);
+		expect(backRoute(work)?.endsWith(`L 28 ${86 + (collector - 136) / 2}`)).toBe(true);
+		expect(document.querySelectorAll('[data-handoff-n]')).toHaveLength(3);
 	});
 	const feeding = (feeds: { repo: string; label: string }[]) => ({
 		...WORK,
 		parts: WORK.parts.map((p) => (p.repo === 'collector' ? { ...p, feeds } : p))
 	});
 	const feedLines = (container: HTMLElement, repo: string) =>
-		[...container.querySelectorAll(`a[data-repo="${repo}"] [data-feed]`)].map((l) => ({
+		[...container.querySelectorAll(`[data-box="${repo}"] [data-feed]`)].map((l) => ({
 			text: l.textContent?.trim(),
 			title: l.getAttribute('title')
 		}));
 	it('says what a repo feeds inside its node, as text a screen reader reads', () => {
-		const { container } = render(WorkMap, { props: { work: WORK, joined: true } });
+		const { container } = render(WorkMap, { props: { work: WORK, joined: true, now: NOW } });
 		expect(feedLines(container, 'collector')).toEqual([
 			{ text: '→ exporter: row files', title: '→ exporter: row files' }
 		]);
 		expect(feedLines(container, 'exporter')).toEqual([]);
-		const line = container.querySelector('a[data-repo="collector"] [data-feed]')!;
+		const line = container.querySelector('[data-box="collector"] [data-feed]')!;
 		expect(line.closest('[aria-hidden="true"]')).toBeNull();
 		expect(line.className).toContain('truncate');
 	});
@@ -671,7 +604,7 @@ describe('WorkMap', () => {
 			{ repo: 'exporter', label: 'row files' },
 			{ repo: 'exporter', label: 'row counts' }
 		]);
-		const { container } = render(WorkMap, { props: { work, joined: true } });
+		const { container } = render(WorkMap, { props: { work, joined: true, now: NOW } });
 		expect(container.querySelectorAll('[data-flow]')).toHaveLength(3);
 		expect(feedLines(container, 'collector').map((l) => l.text)).toEqual([
 			'→ exporter: row files · row counts'
@@ -683,14 +616,14 @@ describe('WorkMap', () => {
 			{ repo: 'scheduler', label: 'run times' },
 			{ repo: 'infra', label: 'bucket names' }
 		]);
-		const { container } = render(WorkMap, { props: { work, joined: true } });
+		const { container } = render(WorkMap, { props: { work, joined: true, now: NOW } });
 		expect(feedLines(container, 'collector')).toEqual([
 			{ text: '→ exporter: row files', title: '→ exporter: row files' },
 			{ text: '→ and 2 more', title: '→ scheduler: run times\n→ infra: bucket names' }
 		]);
 	});
 	it('draws no labels on the lines and no feed lines when compact', () => {
-		const full = render(WorkMap, { props: { work: WORK, joined: true } });
+		const full = render(WorkMap, { props: { work: WORK, joined: true, now: NOW } });
 		expect(full.container.querySelectorAll('[data-flow-label]')).toHaveLength(0);
 		expect(full.container.querySelectorAll('svg[data-map] text')).toHaveLength(
 			full.container.querySelectorAll('[data-handoff-n] text').length
@@ -698,21 +631,21 @@ describe('WorkMap', () => {
 		expect(full.container.querySelectorAll('[data-map-box] > div > span')).toHaveLength(0);
 		cleanup();
 		const { container } = render(WorkMap, {
-			props: { work: WORK, joined: true, compact: true }
+			props: { work: WORK, joined: true, now: NOW, compact: true }
 		});
 		expect(container.querySelectorAll('[data-flow-label]')).toHaveLength(0);
 		expect(container.querySelectorAll('[data-feed]')).toHaveLength(0);
 		expect(container.querySelector('a[data-repo="collector"]')?.textContent).not.toMatch(/→/);
 	});
 	it('takes every colour from a token', () => {
-		const { container } = render(WorkMap, { props: { work: WORK, joined: true } });
+		const { container } = render(WorkMap, { props: { work: WORK, joined: true, now: NOW } });
 		expect(container.querySelector('svg[data-map]')?.outerHTML).not.toMatch(
 			/#[0-9a-f]{3,8}\b|rgba?\(/i
 		);
 	});
 	it('keeps the scroll when a node opens its panel, and marks the open repo', () => {
 		const { container } = render(WorkMap, {
-			props: { work: WORK, joined: true, compact: true, activeRepo: 'infra' }
+			props: { work: WORK, joined: true, now: NOW, compact: true, activeRepo: 'infra' }
 		});
 		for (const a of container.querySelectorAll('a[data-repo]')) {
 			expect(a.hasAttribute('data-sveltekit-noscroll')).toBe(true);
@@ -724,24 +657,20 @@ describe('WorkMap', () => {
 			/infra: needs you/
 		);
 	});
-	it('does not count PRs it did not read', () => {
-		const { container } = render(WorkMap, { props: { work: WORK, joined: false } });
-		expect(container.querySelector('a[data-repo="infra"]')?.textContent).toMatch(
-			/2 tickets · PRs not read/
-		);
-	});
 	it("reads a stopped agent's repo as Stopped, at both sizes", () => {
-		const full = render(WorkMap, { props: { work: WORK, joined: true } });
-		const node = full.container.querySelector('a[data-repo="scheduler"]')!;
+		const full = render(WorkMap, { props: { work: WORK, joined: true, now: NOW } });
+		const node = full.container.querySelector('[data-box="scheduler"]')!;
 		expect(node.querySelector('[data-tone]')?.textContent).toBe('Stopped');
 		cleanup();
-		const compact = render(WorkMap, { props: { work: WORK, joined: true, compact: true } });
+		const compact = render(WorkMap, {
+			props: { work: WORK, joined: true, now: NOW, compact: true }
+		});
 		expect(compact.container.querySelector('a[data-repo="scheduler"]')?.textContent).toMatch(
 			/scheduler: stopped/
 		);
 	});
 	it('draws flow arrows in a token that stands out from the page, thinner than hand-offs', () => {
-		const { container } = render(WorkMap, { props: { work: WORK, joined: true } });
+		const { container } = render(WorkMap, { props: { work: WORK, joined: true, now: NOW } });
 		const flows = [...container.querySelectorAll('path[data-flow]')];
 		const heads = [...container.querySelectorAll('path[data-flow-head]')];
 		expect([flows.length, heads.length]).toEqual([3, 3]);
@@ -757,20 +686,32 @@ describe('WorkMap', () => {
 		}
 	});
 	it('sizes full cards to their content in a list, and fixes their height only on the map', () => {
-		const list = render(WorkMap, { props: { work: unrecorded(), joined: true } });
+		const list = render(WorkMap, { props: { work: unrecorded(), joined: true, now: NOW } });
 		for (const li of list.container.querySelectorAll('ul[aria-label="Repos"] > li')) {
 			expect((li as HTMLElement).style.height).toBe('');
-			expect(li.querySelector('a[data-repo]')?.classList).not.toContain('h-full');
+			expect(li.querySelector('[data-box]')?.classList).not.toContain('h-full');
 		}
 		cleanup();
-		const map = render(WorkMap, { props: { work: WORK, joined: true } });
-		for (const li of map.container.querySelectorAll('ul[aria-label="Repos"] > li')) {
-			expect((li as HTMLElement).style.height).toBe('136px');
+		const heights = (work: typeof WORK) => {
+			const map = render(WorkMap, { props: { work, joined: true, now: NOW } });
+			const items = [
+				...map.container.querySelectorAll<HTMLElement>('ul[aria-label="Repos"] > li')
+			];
+			expect(items).toHaveLength(4);
+			return items.map((li) => [
+				li.querySelector('[data-box]')!.getAttribute('data-box'),
+				li.style.height
+			]);
+		};
+		expect(heights({ ...WORK, tickets: [] }).map(([, h]) => h)).toEqual(Array(4).fill('136px'));
+		cleanup();
+		for (const [repo, h] of heights(WORK)) {
+			expect(h).toBe(`${boxHeight(boxPlan(WORK, repo!))}px`);
 		}
 	});
 	it('lets a compact repo name take two lines before it is cut, with the whole name in its title', () => {
 		const { container } = render(WorkMap, {
-			props: { work: WORK, joined: true, compact: true }
+			props: { work: WORK, joined: true, now: NOW, compact: true }
 		});
 		const name = container.querySelector('a[data-repo="collector"] [title="collector"]')!;
 		expect(name.classList).toContain('line-clamp-2');
@@ -1115,7 +1056,7 @@ describe('RepoPanel, layout and rules', () => {
 			'Next steps',
 			'Tickets',
 			'Hand-offs that touch this repo',
-			'The agent'
+			'Who worked here'
 		]);
 	});
 	it('keeps every section in order when a repo has them all', () => {
@@ -1137,7 +1078,7 @@ describe('RepoPanel, layout and rules', () => {
 			'Tasks with no ticket',
 			'Hand-offs that touch this repo',
 			'Decisions',
-			'The agent'
+			'Who worked here'
 		]);
 	});
 	it('says when no part is recorded', () => {
@@ -1253,7 +1194,8 @@ describe('RepoPanel, layout and rules', () => {
 								repo: 'infra',
 								where: 'no such branch in worker',
 								pr: '',
-								linked: true
+								linked: true,
+								stages: []
 							}
 						]
 					}
@@ -1277,9 +1219,11 @@ describe('RepoPanel, layout and rules', () => {
 	});
 	it('says when the repo has no agent', () => {
 		const peers = WORK.peers.filter((p) => p.repo !== 'scheduler');
-		expect(panel('scheduler', { ...WORK, peers }).container.textContent).toMatch(
-			/No agent: the lead works here/
+		const { container } = panel('scheduler', { ...WORK, peers });
+		expect(flat(container.querySelector('[aria-labelledby="repo-agent-heading"] p'))).toBe(
+			'No agent'
 		);
+		expect(container.textContent).not.toMatch(/the lead works here/);
 	});
 	it('says agents were not read, not that the lead works here, without the joined view', () => {
 		const peers = WORK.peers.filter((p) => p.repo !== 'scheduler');
@@ -1312,8 +1256,8 @@ describe('RepoPanel, layout and rules', () => {
 		expect([chip.textContent, chip.getAttribute('data-tone')]).toEqual(['Idle', 'idle']);
 		expect(container.querySelector('[aria-label="Needs you"]')).not.toBeNull();
 		cleanup();
-		const map = render(WorkMap, { props: { work: WORK, joined: true } });
-		const node = map.container.querySelector('a[data-repo="infra"] [data-tone]')!;
+		const map = render(WorkMap, { props: { work: WORK, joined: true, now: NOW } });
+		const node = map.container.querySelector('[data-box="infra"] [data-tone]')!;
 		expect([node.textContent, node.getAttribute('data-tone')]).toEqual(['Needs you', 'needs']);
 	});
 	it('reads an agent that asks something as needing you in the agent section', () => {
@@ -1370,7 +1314,7 @@ describe('TaskDigest', () => {
 		vi.fn().mockResolvedValue({ ok: true, json: async () => ({ request, reply }) });
 	it('digests a recorded task and keeps the raw text closed', () => {
 		const { container } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		expect([...container.querySelectorAll('dt')].map((d) => d.textContent)).toEqual([
 			'Why',
@@ -1393,7 +1337,7 @@ describe('TaskDigest', () => {
 		const fetchMock = texts();
 		vi.stubGlobal('fetch', fetchMock);
 		const { container, findByText } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		expect(fetchMock).not.toHaveBeenCalled();
 		await fireEvent.click(container.querySelector('summary')!);
@@ -1403,7 +1347,7 @@ describe('TaskDigest', () => {
 	it('says when the raw text could not be loaded', async () => {
 		vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')));
 		const { container, findByText } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		await fireEvent.click(container.querySelector('summary')!);
 		expect(await findByText('Could not load the text')).toBeTruthy();
@@ -1412,7 +1356,7 @@ describe('TaskDigest', () => {
 		vi.stubGlobal('fetch', texts('r', 'p'));
 		const task = { ...t1, ready_for_you: 'Apply the change in dev.', cut: true };
 		const { container, findByText } = render(TaskDigest, {
-			props: { task, workKey: 'ENG-100', now: NOW }
+			props: { task, work: WORK, now: NOW }
 		});
 		expect([...container.querySelectorAll('dt')].map((d) => d.textContent)).toContain(
 			'Handed back to you'
@@ -1422,7 +1366,7 @@ describe('TaskDigest', () => {
 	});
 	it('shows only what a task has', () => {
 		const { container, getByText } = render(TaskDigest, {
-			props: { task: t2, workKey: 'ENG-100', now: NOW }
+			props: { task: t2, work: WORK, now: NOW }
 		});
 		expect(getByText('Add the export bucket')).toBeTruthy();
 		expect(container.textContent).toMatch(/No reply yet/);
@@ -1432,7 +1376,7 @@ describe('TaskDigest', () => {
 		const fetchMock = texts();
 		vi.stubGlobal('fetch', fetchMock);
 		const { container, findByText } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		const summary = container.querySelector('summary')!;
 		await fireEvent.click(summary);
@@ -1445,7 +1389,7 @@ describe('TaskDigest', () => {
 	it('shows the request and reply as plain text, with line breaks kept', async () => {
 		vi.stubGlobal('fetch', texts('Ask <b>now</b>\nthen wait', 'DONE'));
 		const { container, findByText } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		await fireEvent.click(container.querySelector('summary')!);
 		const request = await findByText(/Ask <b>now<\/b>/);
@@ -1455,7 +1399,7 @@ describe('TaskDigest', () => {
 	it('keeps the line breaks of its free-text fields and folds each by CSS to four lines', () => {
 		const task = { ...t1, ready_for_you: 'Apply in dev.\nThen tell Sam.' };
 		const { container } = render(TaskDigest, {
-			props: { task, workKey: 'ENG-100', now: NOW }
+			props: { task, work: WORK, now: NOW }
 		});
 		const dd = (label: string) =>
 			[...container.querySelectorAll('dt')].find((d) => d.textContent === label)!
@@ -1483,7 +1427,7 @@ describe('TaskDigest', () => {
 	it('offers the whole of a long field, and keeps it in the page while folded', async () => {
 		const goal = 'A large account runs out of memory. '.repeat(12).trim();
 		const { container, getByRole } = render(TaskDigest, {
-			props: { task: { ...t1, goal }, workKey: 'ENG-100', now: NOW }
+			props: { task: { ...t1, goal }, work: WORK, now: NOW }
 		});
 		const block = container.querySelector('dd [data-clamp-text]')!;
 		expect(block.textContent).toBe(goal);
@@ -1496,19 +1440,19 @@ describe('TaskDigest', () => {
 	});
 	it('links the session only when karma has indexed it', () => {
 		const { container } = render(TaskDigest, {
-			props: { task: t2, workKey: 'ENG-100', now: NOW }
+			props: { task: t2, work: WORK, now: NOW }
 		});
 		expect(container.querySelector('a[data-task-session]')).toBeNull();
 	});
 	it('does not carry one task raw text over to another', async () => {
 		vi.stubGlobal('fetch', texts());
 		const { container, findByText, queryByText, rerender } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		await fireEvent.click(container.querySelector('summary')!);
 		await findByText(/\[TASK\] Read row files/);
 		vi.stubGlobal('fetch', texts('[TASK] Add the bucket', 'DONE: added'));
-		await rerender({ task: t2, workKey: 'ENG-100', now: NOW });
+		await rerender({ task: t2, work: WORK, now: NOW });
 		expect(await findByText(/\[TASK\] Add the bucket/)).toBeTruthy();
 		expect(queryByText(/Read row files/)).toBeNull();
 	});
@@ -1516,7 +1460,7 @@ describe('TaskDigest', () => {
 		const first = texts('[TASK] Add the bucket', '');
 		vi.stubGlobal('fetch', first);
 		const { container, findByText, rerender } = render(TaskDigest, {
-			props: { task: t2, workKey: 'ENG-100', now: NOW }
+			props: { task: t2, work: WORK, now: NOW }
 		});
 		await fireEvent.click(container.querySelector('summary')!);
 		await findByText('Not recorded');
@@ -1525,7 +1469,7 @@ describe('TaskDigest', () => {
 		vi.stubGlobal('fetch', second);
 		await rerender({
 			task: { ...t2, answered_at: '2026-12-01T12:10:00Z' },
-			workKey: 'ENG-100',
+			work: WORK,
 			now: NOW
 		});
 		expect(await findByText('DONE: bucket added')).toBeTruthy();
@@ -1535,18 +1479,18 @@ describe('TaskDigest', () => {
 		const fetchMock = texts();
 		vi.stubGlobal('fetch', fetchMock);
 		const { container, findByText, rerender } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		await fireEvent.click(container.querySelector('summary')!);
 		await findByText(/\[TASK\] Read row files/);
-		await rerender({ task: { ...t1 }, workKey: 'ENG-100', now: NOW + 30_000 });
+		await rerender({ task: { ...t1 }, work: WORK, now: NOW + 30_000 });
 		expect(await findByText(/\[TASK\] Read row files/)).toBeTruthy();
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 	it('says the text could not be loaded when the answer is an error status', async () => {
 		vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404 }));
 		const { container, findByText } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		await fireEvent.click(container.querySelector('summary')!);
 		expect(await findByText('Could not load the text')).toBeTruthy();
@@ -1561,7 +1505,7 @@ describe('TaskDigest', () => {
 			});
 		vi.stubGlobal('fetch', fetchMock);
 		const { container, findByText, queryByText } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		const summary = container.querySelector('summary')!;
 		await fireEvent.click(summary);
@@ -1576,7 +1520,7 @@ describe('TaskDigest', () => {
 		const fetchMock = texts();
 		vi.stubGlobal('fetch', fetchMock);
 		const { container, findByText, queryByText } = render(TaskDigest, {
-			props: { task: t1, workKey: 'ENG-100', now: NOW }
+			props: { task: t1, work: WORK, now: NOW }
 		});
 		const summary = container.querySelector('summary')!;
 		await fireEvent.click(summary);

@@ -1,4 +1,5 @@
 import type { Work } from '$lib/api-types';
+import type { BoxPlan, TicketParts } from '$lib/utils/works-chain';
 import type { MapLayout } from '$lib/utils/works-map';
 import { stepStatus } from '$lib/utils/works-view';
 
@@ -17,6 +18,65 @@ export interface MapSize {
 
 export const FULL: MapSize = { w: 210, h: 136, colGap: 93, rowGap: 40, reach: 18, r: 10, run: 12 };
 export const COMPACT: MapSize = { w: 132, h: 56, colGap: 24, rowGap: 40, reach: 16, r: 8, run: 0 };
+/** FULL with room for a ticket's rail and credit */
+export const WIDE: MapSize = { ...FULL, w: 280 };
+
+/** Small with a panel open; wide when any box draws a ticket */
+export function mapSize(plans: BoxPlan[], compact: boolean): MapSize {
+	if (compact) return COMPACT;
+	return plans.some((plan) => plan.shown.length > 0) ? WIDE : FULL;
+}
+
+/** A full box's border 2, py-1.5 12, name row 20 and who-works-here row 22 */
+export const BOX_HEAD = 56;
+
+/** The part's two 16 px lines, a 16 px line per feed, and 4 px spare */
+export function boxText(feeds: number): number {
+	return (2 + feeds) * 16 + 4;
+}
+
+/** A ticket's 6 + 1 + 6 of rule, its 18 px key line, and 4 px spare */
+const TICKET_BASE = 35;
+/** The "branch gone" chip's borders make the key line 20 */
+const TICKET_GONE = 2;
+/** Gap 6, then the rail's dot 18, label 16 and date 12 */
+const TICKET_RAIL = 52;
+/** The rail's two 12 px note lines */
+const TICKET_NOTE = 24;
+/** Gap 6 and the 16 px "Stages not read", in place of the rail */
+const TICKET_UNREAD = 22;
+/** Gap 6, then the subject 18 and the credit's two lines 36 */
+const TICKET_LAST = 60;
+/** Gap 6 and the 18 px Next line */
+const TICKET_NEXT = 24;
+
+/** A ticket's height in a map box, from what it shows */
+export function ticketHeight(parts: TicketParts): number {
+	return (
+		TICKET_BASE +
+		(parts.gone ? TICKET_GONE : 0) +
+		(parts.rail ? TICKET_RAIL + (parts.note ? TICKET_NOTE : 0) : TICKET_UNREAD) +
+		(parts.last ? TICKET_LAST : 0) +
+		(parts.next ? TICKET_NEXT : 0)
+	);
+}
+
+/** "and N more": 13 of rule, one 18 px line, and 4 px spare */
+export const REPO_MORE = 35;
+/** The repo's Last done: 13 of rule, the subject 18, the credit's two lines 36, and 4 px spare */
+export const REPO_LAST = 71;
+/** The repo's Next: 13 of rule, one 18 px line, and 4 px spare */
+export const REPO_NEXT = 35;
+
+/** A full box's height in px: its head, its tickets and its repo lines; never less than FULL.h */
+export function boxHeight(plan: BoxPlan): number {
+	const tickets = plan.parts.reduce((sum, parts) => sum + ticketHeight(parts), 0);
+	const lines =
+		(plan.more > 0 ? REPO_MORE : 0) +
+		(plan.repoLast ? REPO_LAST : 0) +
+		(plan.repoNext ? REPO_NEXT : 0);
+	return Math.max(FULL.h, BOX_HEAD + boxText(plan.feeds.length) + tickets + lines);
+}
 
 const GUTTER = 28;
 const PAD = 4;
@@ -138,17 +198,26 @@ function markAlong(path: MapPath, stretch: Stretch, taken: Point[], gap: number)
 	return points[free ?? fits[0]];
 }
 
-/** Where every node, arrow and hand-off of the map goes, in px */
-export function mapGeometry(work: Work, layout: MapLayout, size: MapSize): MapGeometry {
-	const { w, h, colGap, rowGap, reach, run, r } = size;
+/** Where every node, arrow and hand-off of the map goes, in px; `heights` gives a repo's box its own height */
+export function mapGeometry(
+	work: Work,
+	layout: MapLayout,
+	size: MapSize,
+	heights?: Map<string, number>
+): MapGeometry {
+	const { w, colGap, rowGap, reach, run, r } = size;
 	const left = (col: number) => GUTTER + col * (w + colGap);
-	const top = (row: number) => PAD + row * (h + rowGap);
+	const height = (repo: string) => heights?.get(repo) ?? size.h;
+	const rowH: number[] = Array(layout.rows).fill(0);
+	for (const n of layout.nodes) rowH[n.row] = Math.max(rowH[n.row], height(n.repo));
+	const tops = [PAD];
+	for (let row = 1; row < layout.rows; row++) tops.push(tops[row - 1] + rowH[row - 1] + rowGap);
 	const colOf = new Map(layout.nodes.map((n) => [n.repo, n.col]));
 	const rowOf = new Map(layout.nodes.map((n) => [n.repo, n.row]));
 	const nodes = new Map<string, Box>(
-		layout.nodes.map((n) => [n.repo, { x: left(n.col), y: top(n.row), w, h }])
+		layout.nodes.map((n) => [n.repo, { x: left(n.col), y: tops[n.row], w, h: height(n.repo) }])
 	);
-	const gridBottom = top(layout.rows - 1) + h;
+	const gridBottom = tops[layout.rows - 1] + rowH[layout.rows - 1];
 
 	let lanes = 0;
 	const lane = () => {
@@ -160,8 +229,8 @@ export function mapGeometry(work: Work, layout: MapLayout, size: MapSize): MapGe
 	function across(from: string, to: string, dy: number, inset: number, endY?: number) {
 		const a = nodes.get(from)!;
 		const b = nodes.get(to)!;
-		const start: Point = [a.x + w, a.y + h / 2 + dy];
-		const end: Point = [b.x - inset, endY ?? b.y + h / 2 + dy];
+		const start: Point = [a.x + w, a.y + a.h / 2 + dy];
+		const end: Point = [b.x - inset, endY ?? b.y + b.h / 2 + dy];
 		if (colOf.get(to)! - colOf.get(from)! > 1) {
 			const { low, shift } = lane();
 			const down = start[0] + run + 6 + shift;
@@ -198,7 +267,7 @@ export function mapGeometry(work: Work, layout: MapLayout, size: MapSize): MapGe
 				rowOf.get(p.from)! - rowOf.get(q.from)! || colOf.get(p.from)! - colOf.get(q.from)!
 		);
 		list.forEach((pair, i) => {
-			const at = list.length === 1 ? h / 2 : h * (0.2 + (0.6 * (i + 0.5)) / list.length);
+			const at = list.length === 1 ? b.h / 2 : b.h * (0.2 + (0.6 * (i + 0.5)) / list.length);
 			endY.set(JSON.stringify([pair.from, to]), b.y + at);
 		});
 	}
@@ -222,7 +291,7 @@ export function mapGeometry(work: Work, layout: MapLayout, size: MapSize): MapGe
 	);
 	/** Where a back route leaves a node: its bottom, or through its gutter when a node sits below */
 	const leg = (repo: string): Point[] => {
-		const { x, y } = nodes.get(repo)!;
+		const { x, y, h } = nodes.get(repo)!;
 		if (lowestRepos.has(repo)) return [[x + w / 2, y + h]];
 		return [
 			[x, y + h / 2 + DROP],
@@ -233,15 +302,11 @@ export function mapGeometry(work: Work, layout: MapLayout, size: MapSize): MapGe
 	const steps = new Map(work.steps.map((s) => [s.id, s]));
 	const repeats = new Map<string, number>();
 	const gap = 2 * r + 4;
-	// A repeated forward hand-off between one pair runs beside the first, one number and a gap away
-	const lanesBeside = [
-		DROP,
-		-DROP,
-		DROP + gap,
-		-DROP - gap,
-		DROP + 2 * gap,
-		-DROP - 2 * gap
-	].filter((dy) => Math.abs(dy) <= h / 2 - 2);
+	// A repeated forward hand-off between one pair runs beside the first, one number and a gap away, within the shorter box
+	const lanesBeside = (h: number) =>
+		[DROP, -DROP, DROP + gap, -DROP - gap, DROP + 2 * gap, -DROP - 2 * gap].filter(
+			(dy) => Math.abs(dy) <= h / 2 - 2
+		);
 	const marks: Point[] = [];
 	const routes: DrawnRoute[] = layout.routes.map((route) => {
 		const step = steps.get(route.id);
@@ -253,14 +318,15 @@ export function mapGeometry(work: Work, layout: MapLayout, size: MapSize): MapGe
 		let path: MapPath;
 		let mark: Point;
 		if (route.shape === 'forward') {
-			const dy = lanesBeside[k % lanesBeside.length];
+			const beside = lanesBeside(Math.min(nodes.get(route.from)!.h, nodes.get(route.to)!.h));
+			const dy = beside[k % beside.length];
 			const drawn = across(route.from, route.to, dy, 0);
 			path = drawn.path;
 			mark = markAlong(path, drawn.stretch, marks, gap);
 		} else if (route.shape === 'side') {
-			const { x, y } = nodes.get(route.from)!;
+			const { x, y, h } = nodes.get(route.from)!;
 			const target = nodes.get(route.to)!;
-			const [y1, y2] = [y + h / 2 + DROP, target.y + h / 2 + DROP];
+			const [y1, y2] = [y + h / 2 + DROP, target.y + target.h / 2 + DROP];
 			const out = x - (reach * 4) / 3;
 			const start: Point = [x, y1];
 			const segment = {

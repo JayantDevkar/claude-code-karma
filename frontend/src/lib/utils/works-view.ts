@@ -20,6 +20,8 @@ export interface NeedItem {
 	/** A recorded step, an agent's question, or a line lifted from a task's reply */
 	from: 'step' | 'agent' | 'reply';
 	step?: WorkStepRec;
+	/** The task a hand-back or a left-to-you line was lifted from */
+	task?: WorkTask;
 }
 
 const PR_WORDS = /^PR #(\d+)\s+(\w+)/;
@@ -127,6 +129,12 @@ export function needsYou(work: Work, scope?: Scope): WorkStepRec[] {
 	return work.steps.filter((s) => asksTheUser(s) && inScope(s.repo, s.ticket, scope)).sort(byAt);
 }
 
+/** The recorded lead, else the leading session's name, else the lead session's first 8 characters; empty when none */
+export function leadName(work: Work): string {
+	const leading = work.sessions.find((s) => s.leads)?.name ?? '';
+	return work.lead || leading || work.lead_session.slice(0, 8);
+}
+
 export function workHref(work: Work): string {
 	return `/works/${encodeURIComponent(work.key)}`;
 }
@@ -208,7 +216,8 @@ export function needItems(work: Work, scope?: Scope): NeedItem[] {
 		href: repoHref(work, task.repo, task.ticket || undefined),
 		repo: task.repo,
 		ticket: task.ticket,
-		from: 'reply'
+		from: 'reply',
+		task
 	});
 	const latest = new Map<string, WorkTask>();
 	for (const task of work.tasks) {
@@ -268,6 +277,18 @@ export function repoState(work: Work, repo: string): { tone: ViewTone; label: st
 
 export function repoTone(work: Work, repo: string): ViewTone {
 	return repoState(work, repo).tone;
+}
+
+/** A Work's state: closed, then what needs you, a busy agent, a busy lead, unknown next steps, else idle */
+export function workChip(work: Work): { tone: ViewTone; label: string } {
+	if (work.closed) return { tone: 'idle', label: 'Closed' };
+	const needs = needItems(work).length;
+	if (needs) return { tone: 'needs', label: needs === 1 ? '1 needs you' : `${needs} need you` };
+	if (workRepos(work).some((repo) => repoTone(work, repo) === 'working'))
+		return { tone: 'working', label: 'Working' };
+	if (work.lead_busy) return { tone: 'working', label: 'Lead busy' };
+	if (nextUnknown(work)) return { tone: 'open', label: 'Next steps unknown' };
+	return { tone: 'idle', label: 'Idle' };
 }
 
 export function handoffs(work: Work): WorkStepRec[] {

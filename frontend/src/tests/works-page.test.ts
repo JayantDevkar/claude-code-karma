@@ -4,7 +4,8 @@ import { tick } from 'svelte';
 import type { Writable } from 'svelte/store';
 import type { WorksResponse } from '$lib/api-types';
 import { installMemoryStorage } from './fixtures/memory-storage';
-import { WORK } from './fixtures/works-command-center';
+import { WORK, unrecorded } from './fixtures/works-command-center';
+import { IDS, KEPT, ONE_REPO, UNNAMED_LEAD, manyTickets } from './fixtures/works-chain';
 import Harness from './fixtures/WorksPageHarness.svelte';
 
 const env = vi.hoisted(() => ({ browser: false }));
@@ -160,7 +161,12 @@ describe('works page: closed Works', () => {
 		});
 		await tick();
 		expect(shown(container)).toEqual(['ENG-100', 'ENG-300']);
-		expect(container.querySelector('[data-work="ENG-300"]')?.classList).toContain('opacity-70');
+		expect(container.querySelector('tr[data-row="ENG-300"]')?.classList).toContain(
+			'opacity-70'
+		);
+		expect(container.querySelector('tr[data-row="ENG-100"]')?.classList).not.toContain(
+			'opacity-70'
+		);
 		expect(getByRole('link', { name: 'Hide closed' }).getAttribute('href')).toBe('/works');
 		expect(loadClosed).not.toHaveBeenCalled();
 	});
@@ -226,5 +232,130 @@ describe('works page: since you last looked', () => {
 			props: { res: answer(), status: 'ready', now: NOW }
 		});
 		expect(queryByText(/Since you last looked/)).toBeNull();
+	});
+});
+
+describe('works page: the board', () => {
+	const BOARD_NOW = Date.parse('2026-12-06T14:00:00Z');
+	const props = (works: WorksResponse['works'], now = BOARD_NOW) => ({
+		props: { res: answer(works), status: 'ready' as const, now }
+	});
+	const text = (el: Element | null | undefined) =>
+		el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+
+	it('one board, a row per open Work, chips with repo and age', () => {
+		const { container, getByRole } = render(Harness, props([KEPT, ONE_REPO]));
+		expect(container.querySelectorAll('table')).toHaveLength(1);
+		expect(
+			[...container.querySelectorAll('tr[data-row]')].map((r) => r.getAttribute('data-row'))
+		).toEqual(['ENG-100', 'ENG-140']);
+		expect(
+			getByRole('link', { name: 'ENG-100 Hourly counts export' }).getAttribute('href')
+		).toBe('/works/ENG-100');
+		const chip = getByRole('link', {
+			name: 'ENG-101, Emit hourly rollups, collector, 2 d ago, on main'
+		});
+		expect(chip.getAttribute('href')).toBe('/works/ENG-100/collector/ENG-101');
+		expect(chip.closest('tr')?.getAttribute('data-row')).toBe('ENG-100');
+		expect(text(chip)).toBe('ENG-101 collector · 2 d ago');
+		const scheduler = container.querySelector('tr[data-row="ENG-140"]')!;
+		expect(
+			[...scheduler.querySelectorAll('[data-chip]')].map((c) => c.getAttribute('data-chip'))
+		).toEqual(['ENG-144', 'ENG-143', 'ENG-141', 'ENG-142']);
+		expect(container.querySelectorAll('a a')).toHaveLength(0);
+	});
+
+	it('"+N" in a crowded cell still goes to the Work', () => {
+		const work = manyTickets(KEPT, 'exporter', 8);
+		const { getByRole } = render(Harness, props([work]));
+		const more = getByRole('link', { name: '2 more tickets, PR' });
+		expect(more.getAttribute('href')).toBe('/works/ENG-100');
+	});
+
+	it("names a lead the record leaves unnamed by its leading session's id, with its state", () => {
+		const { container, getByText } = render(Harness, props([UNNAMED_LEAD]));
+		const row = container.querySelector('tr[data-row="ENG-140"]')!;
+		expect(row.contains(getByText(`${IDS.schedNight.slice(0, 8)} · busy`))).toBe(true);
+	});
+
+	it('names each row for assistive technology by its key and title', () => {
+		const { container } = render(Harness, props([KEPT]));
+		expect(text(container.querySelector('tr[data-row="ENG-100"] [role="rowheader"]'))).toBe(
+			'ENG-100 Hourly counts export'
+		);
+	});
+
+	it('shows the lead as recorded beside the state chip, which says Lead busy with no agent', () => {
+		const { container, getByText } = render(Harness, props([KEPT, ONE_REPO]));
+		const row = container.querySelector('tr[data-row="ENG-140"]')!;
+		expect(ONE_REPO.peers).toEqual([]);
+		expect(text(row.querySelector('[data-tone]'))).toBe('Lead busy');
+		expect(getByText('sched-night · busy')).toBeTruthy();
+		expect(getByText('export-lead · idle')).toBeTruthy();
+	});
+
+	it('a closed Work is a dimmed row that reads "Closed" and shows no lead state', async () => {
+		at('http://localhost/works?closed=1');
+		const closed = { ...ONE_REPO, key: 'ENG-150', title: 'Old clean-up', closed: '2026-12-04' };
+		const { container, getByText } = render(Harness, {
+			props: { ...props([closed, KEPT]).props, hasClosed: true }
+		});
+		await tick();
+		const row = container.querySelector('tr[data-row="ENG-150"]')!;
+		expect(row.classList).toContain('opacity-70');
+		expect(container.querySelector('tr[data-row="ENG-100"]')?.classList).not.toContain(
+			'opacity-70'
+		);
+		expect(text(row.querySelector('[data-tone]'))).toBe('Closed');
+		expect(text(row)).not.toMatch(/busy/);
+		expect(getByText('export-lead · idle')).toBeTruthy();
+		expect(shown(container)).toEqual(['ENG-100', 'ENG-150']);
+	});
+
+	it('the head keeps since-you-last-looked, the checks line and the unreadable warning', () => {
+		localStorage.setItem(
+			'karma:works:seen',
+			JSON.stringify({ 'ENG-100': '2026-12-06T09:00:00Z' })
+		);
+		env.browser = true;
+		const work = {
+			...KEPT,
+			brief: {
+				before: 'Counts are hourly.',
+				after: 'Counts export on the hour.',
+				at: '2026-12-02T10:00:00Z'
+			},
+			problems: ['1 step in the record could not be read']
+		};
+		const { getByText, container } = render(Harness, props([work]));
+		const head = container.querySelector('tr[data-row="ENG-100"] [data-work]')!.closest('td')!;
+		expect(head.contains(getByText('Since you last looked: 1 task, 3 steps'))).toBe(true);
+		expect(head.contains(getByText('0 of 1 check proven'))).toBe(true);
+		expect(head.contains(getByText('Record partly unreadable (1)'))).toBe(true);
+		expect(head.contains(getByText('Counts export on the hour.'))).toBe(true);
+	});
+
+	it('there is no repo strip and no PR count line', () => {
+		const other = { ...unrecorded(), key: 'ENG-200', title: 'Second export' };
+		const { container, queryByText } = render(Harness, props([WORK, other]));
+		expect(container.querySelector('[data-repo-strip]')).toBeNull();
+		expect(container.querySelector('[data-repo-more]')).toBeNull();
+		expect(container.querySelector('[data-repo-dot]')).toBeNull();
+		expect(queryByText(/PRs? open/)).toBeNull();
+		expect(queryByText(/PRs not read/)).toBeNull();
+		expect(queryByText(/with no branch yet/)).toBeNull();
+		expect(queryByText(/Brief recorded/)).toBeNull();
+		expect(queryByText('No brief recorded yet')).toBeNull();
+	});
+
+	it('the loading state is a board-shaped placeholder', () => {
+		const { getByRole } = render(Harness, {
+			props: { res: null, status: 'loading', now: NOW }
+		});
+		const loading = getByRole('status', { name: 'Loading Works' });
+		expect(loading.getAttribute('aria-busy')).toBe('true');
+		expect(loading.querySelectorAll('[data-skeleton-head]')).toHaveLength(1);
+		expect(loading.querySelectorAll('[data-skeleton-row]').length).toBeGreaterThanOrEqual(3);
+		expect(loading.querySelector('.h-32')).toBeNull();
 	});
 });

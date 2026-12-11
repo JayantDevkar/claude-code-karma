@@ -1,0 +1,915 @@
+{
+ "works": [
+  {
+   "key": "ENG-100",
+   "title": "",
+   "url": "",
+   "lead": "export-night",
+   "lead_session": "66666666-6666-6666-6666-666666666666",
+   "lead_state": "idle",
+   "opened": "",
+   "closed": "",
+   "tickets": [
+    {
+     "key": "ENG-101",
+     "repo": "collector",
+     "title": "Emit hourly rollups",
+     "status": "",
+     "branches": [],
+     "links": [],
+     "karma_ticket": null,
+     "unread": false,
+     "reached": "main",
+     "stages": [
+      {
+       "stage": "branch",
+       "at": "2026-12-02T10:00:00.000Z",
+       "at_kind": "reached",
+       "lost": false
+      },
+      {
+       "stage": "pr",
+       "at": "2026-12-03T10:00:00.000Z",
+       "at_kind": "reached",
+       "lost": false
+      },
+      {
+       "stage": "dev",
+       "at": "2026-12-04T10:00:00.000Z",
+       "at_kind": "reached",
+       "lost": false
+      },
+      {
+       "stage": "main",
+       "at": "2026-12-05T10:00:00.000Z",
+       "at_kind": "reached",
+       "lost": false
+      }
+     ],
+     "kept_branches": [
+      {
+       "name": "sam/eng-101-rollups",
+       "repo": "collector",
+       "pr": "PR #41 merged",
+       "mark": "gone",
+       "gone_at": "2026-12-06T10:00:00.000Z",
+       "stages": [
+        {
+         "stage": "branch",
+         "at": "2026-12-02T10:00:00.000Z",
+         "at_kind": "reached",
+         "lost": false
+        },
+        {
+         "stage": "pr",
+         "at": "2026-12-03T10:00:00.000Z",
+         "at_kind": "reached",
+         "lost": false
+        },
+        {
+         "stage": "dev",
+         "at": "2026-12-04T10:00:00.000Z",
+         "at_kind": "reached",
+         "lost": false
+        },
+        {
+         "stage": "main",
+         "at": "2026-12-05T10:00:00.000Z",
+         "at_kind": "reached",
+         "lost": false
+        }
+       ]
+      }
+     ],
+     "commits": [
+      {
+       "id": "collector:ffffffffffffffffffffffffffffffffffffffff:ENG-101",
+       "repo": "collector",
+       "sha": "ffffffffffffffffffffffffffffffffffffffff",
+       "at": "2026-12-05T10:00:00.000Z",
+       "subject": "Emit hourly rollups (#41)",
+       "ticket": "ENG-101",
+       "branches": [
+        "main"
+       ],
+       "copied_from": "",
+       "found": "here",
+       "raw_found": "",
+       "way": "output",
+       "raw_way": "",
+       "session": "22222222-2222-2222-2222-222222222222",
+       "who": "eng-100-collector"
+      },
+      {
+       "id": "collector:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:ENG-101",
+       "repo": "collector",
+       "sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+       "at": "2026-12-02T10:00:00.000Z",
+       "subject": "Start the rollup topic",
+       "ticket": "ENG-101",
+       "branches": [
+        "sam/eng-101-rollups"
+       ],
+       "copied_from": "",
+       "found": "gone",
+       "raw_found": "",
+       "way": "output",
+       "raw_way": "",
+       "session": "22222222-2222-2222-2222-222222222222",
+       "who": "eng-100-collector"
+      }
+     ],
+     "commit_count": 2
+    },
+    {
+     "key": "ENG-102",
+     "repo": "exporter",
+     "title": "Read rollups, write export file",
+     "status": "",
+     "branches": [
+      {
+       "name": "sam/eng-102-write",
+       "repo": "exporter",
+       "where": "no worktree",
+       "pr": "PR #19 open",
+       "linked": false,
+       "stages": [
+        {
+         "stage": "branch",
+         "at": "2026-12-02T09:00:00.000Z",
+         "at_kind": "reached",
+         "lost": false
+        },
+        {
+         "stage": "pr",
+         "at": "2026-12-03T09:00:00.000Z",
+         "at_kind": "reached",
+         "lost": false
+        },
+        {
+         "stage": "dev",
+         "at": "2026-12-05T15:00:00.000Z",
+         "at_kind": "reached",
+         "lost": true
+        }
+       ]
+      }
+     ],
+     "links": [],
+     "karma_ticket": null,
+     "unread": false,
+     "reached": "pr",
+     "stages": [
+      {
+       "stage": "branch",
+       "at": "2026-12-02T09:00:00.000Z",
+       "at_kind": "reached",
+       "lost": false
+      },
+      {
+       "stage": "pr",
+       "at": "2026-12-03T09:00:00.000Z",
+       "at_kind": "reached",
+       "lost": false
+      },
+      {
+       "stage": "dev",
+       "at": "2026-12-05T15:00:00.000Z",
+       "at_kind": "reached",
+       "lost": true
+      }
+     ],
+     "kept_branches": [
+      {
+       "name": "sam/eng-102-try",
+       "repo": "exporter",
+       "pr": "",
+       "mark": "history",
+       "gone_at": "2026-12-04T10:00:00.000Z",
+       "stages": [
+        {
+         "stage": "branch",
+         "at": "2026-12-03T11:00:00.000Z",
+         "at_kind": "reached",
+         "lost": false
+        }
+       ]
+      }
+     ],
+     "commits": [
+      {
+       "id": "exporter:dddddddddddddddddddddddddddddddddddddddd:ENG-102",
+       "repo": "exporter",
+       "sha": "dddddddddddddddddddddddddddddddddddddddd",
+       "at": "2026-12-06T09:00:00.000Z",
+       "subject": "Write the export in one pass",
+       "ticket": "ENG-102",
+       "branches": [
+        "sam/eng-102-write"
+       ],
+       "copied_from": "",
+       "found": "here",
+       "raw_found": "",
+       "way": "output",
+       "raw_way": "",
+       "session": "11111111-1111-1111-1111-111111111111",
+       "who": "eng-100-exporter"
+      },
+      {
+       "id": "exporter:cccccccccccccccccccccccccccccccccccccccc:ENG-102",
+       "repo": "exporter",
+       "sha": "cccccccccccccccccccccccccccccccccccccccc",
+       "at": "2026-12-05T15:00:00.000Z",
+       "subject": "Name the file by its hour",
+       "ticket": "ENG-102",
+       "branches": [
+        "dev"
+       ],
+       "copied_from": "7777777777777777777777777777777777777777",
+       "found": "here",
+       "raw_found": "",
+       "way": "output",
+       "raw_way": "",
+       "session": "66666666-6666-6666-6666-666666666666",
+       "who": "export-night"
+      },
+      {
+       "id": "exporter:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:ENG-102",
+       "repo": "exporter",
+       "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "at": "2026-12-05T11:00:00.000Z",
+       "subject": "Log the export size",
+       "ticket": "ENG-102",
+       "branches": [
+        "sam/eng-102-write"
+       ],
+       "copied_from": "",
+       "found": "here",
+       "raw_found": "",
+       "way": "timing",
+       "raw_way": "",
+       "session": "66666666-6666-6666-6666-666666666666",
+       "who": "export-night"
+      },
+      {
+       "id": "exporter:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:ENG-102",
+       "repo": "exporter",
+       "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "at": "2026-12-05T09:00:00.000Z",
+       "subject": "Close the file on error",
+       "ticket": "ENG-102",
+       "branches": [
+        "sam/eng-102-write"
+       ],
+       "copied_from": "",
+       "found": "here",
+       "raw_found": "",
+       "way": "output",
+       "raw_way": "",
+       "session": "33333333-3333-3333-3333-333333333333",
+       "who": ""
+      },
+      {
+       "id": "exporter:9999999999999999999999999999999999999999:ENG-102",
+       "repo": "exporter",
+       "sha": "9999999999999999999999999999999999999999",
+       "at": "2026-12-04T14:00:00.000Z",
+       "subject": "Test the export writer",
+       "ticket": "ENG-102",
+       "branches": [
+        "sam/eng-102-write"
+       ],
+       "copied_from": "",
+       "found": "here",
+       "raw_found": "",
+       "way": "other",
+       "raw_way": "pairing",
+       "session": "77777777-7777-7777-7777-777777777777",
+       "who": "sam-spare"
+      },
+      {
+       "id": "exporter:8888888888888888888888888888888888888888:ENG-102",
+       "repo": "exporter",
+       "sha": "8888888888888888888888888888888888888888",
+       "at": "2026-12-04T11:00:00.000Z",
+       "subject": "Handle an empty hour",
+       "ticket": "ENG-102",
+       "branches": [
+        "sam/eng-102-write"
+       ],
+       "copied_from": "",
+       "found": "here",
+       "raw_found": "",
+       "way": "none",
+       "raw_way": "",
+       "session": "",
+       "who": ""
+      },
+      {
+       "id": "exporter:7777777777777777777777777777777777777777:ENG-102",
+       "repo": "exporter",
+       "sha": "7777777777777777777777777777777777777777",
+       "at": "2026-12-04T09:00:00.000Z",
+       "subject": "Name the file by its hour",
+       "ticket": "ENG-102",
+       "branches": [
+        "sam/eng-102-write"
+       ],
+       "copied_from": "",
+       "found": "here",
+       "raw_found": "",
+       "way": "output",
+       "raw_way": "",
+       "session": "11111111-1111-1111-1111-111111111111",
+       "who": "eng-100-exporter"
+      },
+      {
+       "id": "exporter:6666666666666666666666666666666666666666:ENG-102",
+       "repo": "exporter",
+       "sha": "6666666666666666666666666666666666666666",
+       "at": "2026-12-03T16:00:00.000Z",
+       "subject": "Write rows in one pass",
+       "ticket": "ENG-102",
+       "branches": [
+        "sam/eng-102-write"
+       ],
+       "copied_from": "",
+       "found": "here",
+       "raw_found": "",
+       "way": "moment",
+       "raw_way": "",
+       "session": "11111111-1111-1111-1111-111111111111",
+       "who": "eng-100-exporter"
+      },
+      {
+       "id": "exporter:5555555555555555555555555555555555555555:ENG-102",
+       "repo": "exporter",
+       "sha": "5555555555555555555555555555555555555555",
+       "at": "2026-12-03T14:00:00.000Z",
+       "subject": "Write the export header",
+       "ticket": "ENG-102",
+       "branches": [
+        "sam/eng-102-write"
+       ],
+       "copied_from": "",
+       "found": "rewritten",
+       "raw_found": "",
+       "way": "output",
+       "raw_way": "",
+       "session": "11111111-1111-1111-1111-111111111111",
+       "who": "eng-100-exporter"
+      },
+      {
+       "id": "exporter:4444444444444444444444444444444444444444:ENG-102",
+       "repo": "exporter",
+       "sha": "4444444444444444444444444444444444444444",
+       "at": "2026-12-03T11:00:00.000Z",
+       "subject": "Batch size from config",
+       "ticket": "ENG-102",
+       "branches": [
+        "sam/eng-102-try"
+       ],
+       "copied_from": "",
+       "found": "gone",
+       "raw_found": "",
+       "way": "output",
+       "raw_way": "",
+       "session": "11111111-1111-1111-1111-111111111111",
+       "who": "eng-100-exporter"
+      }
+     ],
+     "commit_count": 14
+    },
+    {
+     "key": "ENG-103",
+     "repo": "exporter",
+     "title": "Hourly schedule for the export",
+     "status": "",
+     "branches": [
+      {
+       "name": "sam/eng-103-schedule",
+       "repo": "exporter",
+       "where": "no worktree",
+       "pr": "",
+       "linked": false,
+       "stages": [
+        {
+         "stage": "branch",
+         "at": "2026-12-05T08:00:00.000Z",
+         "at_kind": "reached",
+         "lost": false
+        },
+        {
+         "stage": "dev",
+         "at": "2026-12-06T09:00:00.000Z",
+         "at_kind": "reached",
+         "lost": false
+        }
+       ]
+      }
+     ],
+     "links": [],
+     "karma_ticket": null,
+     "unread": false,
+     "reached": "dev",
+     "stages": [
+      {
+       "stage": "branch",
+       "at": "2026-12-05T08:00:00.000Z",
+       "at_kind": "reached",
+       "lost": false
+      },
+      {
+       "stage": "dev",
+       "at": "2026-12-06T09:00:00.000Z",
+       "at_kind": "reached",
+       "lost": false
+      }
+     ],
+     "kept_branches": [],
+     "commits": [
+      {
+       "id": "exporter:efefefefefefefefefefefefefefefefefefefef:ENG-103",
+       "repo": "exporter",
+       "sha": "efefefefefefefefefefefefefefefefefefefef",
+       "at": "2026-12-06T08:00:00.000Z",
+       "subject": "Run the export every hour",
+       "ticket": "ENG-103",
+       "branches": [
+        "sam/eng-103-schedule"
+       ],
+       "copied_from": "",
+       "found": "here",
+       "raw_found": "",
+       "way": "output",
+       "raw_way": "",
+       "session": "66666666-6666-6666-6666-666666666666",
+       "who": "export-night"
+      },
+      {
+       "id": "exporter:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd:ENG-103",
+       "repo": "exporter",
+       "sha": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "at": "2026-12-05T12:00:00.000Z",
+       "subject": "Wire the timer",
+       "ticket": "ENG-103",
+       "branches": [
+        "sam/eng-103-schedule"
+       ],
+       "copied_from": "",
+       "found": "here",
+       "raw_found": "",
+       "way": "none",
+       "raw_way": "",
+       "session": "",
+       "who": ""
+      },
+      {
+       "id": "exporter:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd:ENG-103#2",
+       "repo": "exporter",
+       "sha": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+       "at": "2026-12-05T12:00:00.000Z",
+       "subject": "Wire the timer",
+       "ticket": "ENG-103",
+       "branches": [
+        "sam/eng-103-schedule"
+       ],
+       "copied_from": "",
+       "found": "here",
+       "raw_found": "",
+       "way": "none",
+       "raw_way": "",
+       "session": "",
+       "who": ""
+      },
+      {
+       "id": "exporter:abababababababababababababababababababab:ENG-103",
+       "repo": "exporter",
+       "sha": "abababababababababababababababababababab",
+       "at": "2026-12-05T08:00:00.000Z",
+       "subject": "Add the schedule table",
+       "ticket": "ENG-103",
+       "branches": [
+        "sam/eng-103-schedule"
+       ],
+       "copied_from": "",
+       "found": "here",
+       "raw_found": "",
+       "way": "timing",
+       "raw_way": "",
+       "session": "66666666-6666-6666-6666-666666666666",
+       "who": "export-night"
+      }
+     ],
+     "commit_count": 3
+    },
+    {
+     "key": "ENG-104",
+     "repo": "exporter",
+     "title": "Retry on a partial file",
+     "status": "",
+     "branches": [
+      {
+       "name": "sam/eng-104-retry",
+       "repo": "exporter",
+       "where": "no worktree",
+       "pr": "",
+       "linked": false,
+       "stages": [
+        {
+         "stage": "branch",
+         "at": "2026-12-06T14:00:00.000Z",
+         "at_kind": "first_seen",
+         "lost": false
+        }
+       ]
+      }
+     ],
+     "links": [],
+     "karma_ticket": null,
+     "unread": false,
+     "reached": "branch",
+     "stages": [
+      {
+       "stage": "branch",
+       "at": "2026-12-06T14:00:00.000Z",
+       "at_kind": "first_seen",
+       "lost": false
+      }
+     ],
+     "kept_branches": [
+      {
+       "name": "sam/eng-104-limits",
+       "repo": "exporter",
+       "pr": "PR #20 open",
+       "mark": "origin",
+       "gone_at": "",
+       "stages": [
+        {
+         "stage": "branch",
+         "at": "2026-12-06T15:00:00.000Z",
+         "at_kind": "first_seen",
+         "lost": false
+        }
+       ]
+      }
+     ],
+     "commits": [
+      {
+       "id": "exporter:1212121212121212121212121212121212121212:ENG-104",
+       "repo": "exporter",
+       "sha": "1212121212121212121212121212121212121212",
+       "at": "2026-12-06T14:00:00.000Z",
+       "subject": "Retry when the file is short",
+       "ticket": "ENG-104",
+       "branches": [
+        "sam/eng-104-retry"
+       ],
+       "copied_from": "",
+       "found": "here",
+       "raw_found": "",
+       "way": "output",
+       "raw_way": "",
+       "session": "99999999-9999-9999-9999-999999999999",
+       "who": ""
+      },
+      {
+       "id": "exporter:efefefefefefefefefefefefefefefefefefefef:ENG-104",
+       "repo": "exporter",
+       "sha": "efefefefefefefefefefefefefefefefefefefef",
+       "at": "2026-12-06T08:00:00.000Z",
+       "subject": "Run the export every hour",
+       "ticket": "ENG-104",
+       "branches": [
+        "sam/eng-103-schedule"
+       ],
+       "copied_from": "",
+       "found": "here",
+       "raw_found": "",
+       "way": "output",
+       "raw_way": "",
+       "session": "66666666-6666-6666-6666-666666666666",
+       "who": "export-night"
+      }
+     ],
+     "commit_count": 2
+    }
+   ],
+   "peers": [],
+   "brief": null,
+   "parts": [],
+   "tasks": [
+    {
+     "id": "t1",
+     "repo": "exporter",
+     "ticket": "ENG-102",
+     "asked_by": "",
+     "asked_at": "",
+     "answered_at": "",
+     "title": "",
+     "goal": "",
+     "need": "",
+     "outcome": "",
+     "changed": "",
+     "tests": "",
+     "committed": "",
+     "not_verified": "",
+     "ready_for_you": "",
+     "tag": "",
+     "grounding": "",
+     "session": "11111111-1111-1111-1111-111111111111",
+     "session_ref": null,
+     "extra": [],
+     "open": [],
+     "cut": false,
+     "has_text": false,
+     "proofs": [
+      {
+       "names": "7777777",
+       "branch": "dev",
+       "at": "2026-12-05T15:00:00.000Z",
+       "who": "export-night",
+       "way": "output",
+       "session": "66666666-6666-6666-6666-666666666666",
+       "raw_way": ""
+      }
+     ]
+    },
+    {
+     "id": "t2",
+     "repo": "collector",
+     "ticket": "ENG-101",
+     "asked_by": "",
+     "asked_at": "",
+     "answered_at": "",
+     "title": "",
+     "goal": "",
+     "need": "",
+     "outcome": "",
+     "changed": "",
+     "tests": "",
+     "committed": "",
+     "not_verified": "",
+     "ready_for_you": "",
+     "tag": "",
+     "grounding": "",
+     "session": "22222222-2222-2222-2222-222222222222",
+     "session_ref": null,
+     "extra": [],
+     "open": [],
+     "cut": false,
+     "has_text": false,
+     "proofs": []
+    }
+   ],
+   "decisions": [],
+   "steps": [],
+   "dev_log": [],
+   "next_known": false,
+   "problems": [],
+   "lead_session_ref": null,
+   "read": "kept",
+   "sessions": [
+    {
+     "id": "55555555-5555-5555-5555-555555555555",
+     "name": "export-lead",
+     "how": "lead",
+     "raw_how": "",
+     "repo": "",
+     "replaced_at": "",
+     "reads_decisions": true,
+     "leads": false,
+     "commits": 0,
+     "timing": 0,
+     "ref": null
+    },
+    {
+     "id": "22222222-2222-2222-2222-222222222222",
+     "name": "eng-100-collector",
+     "how": "agent",
+     "raw_how": "",
+     "repo": "collector",
+     "replaced_at": "",
+     "reads_decisions": true,
+     "leads": false,
+     "commits": 3,
+     "timing": 0,
+     "ref": null
+    },
+    {
+     "id": "88888888-8888-8888-8888-888888888888",
+     "name": "eng-100-exporter-first",
+     "how": "agent",
+     "raw_how": "",
+     "repo": "exporter",
+     "replaced_at": "2026-12-03T08:00:00.000Z",
+     "reads_decisions": false,
+     "leads": false,
+     "commits": 3,
+     "timing": 1,
+     "ref": null
+    },
+    {
+     "id": "11111111-1111-1111-1111-111111111111",
+     "name": "eng-100-exporter",
+     "how": "agent",
+     "raw_how": "",
+     "repo": "exporter",
+     "replaced_at": "",
+     "reads_decisions": true,
+     "leads": false,
+     "commits": 6,
+     "timing": 0,
+     "ref": null
+    },
+    {
+     "id": "77777777-7777-7777-7777-777777777777",
+     "name": "sam-spare",
+     "how": "named",
+     "raw_how": "",
+     "repo": "exporter",
+     "replaced_at": "",
+     "reads_decisions": false,
+     "leads": false,
+     "commits": 1,
+     "timing": 0,
+     "ref": null
+    },
+    {
+     "id": "33333333-3333-3333-3333-333333333333",
+     "name": "",
+     "how": "commit",
+     "raw_how": "",
+     "repo": "exporter",
+     "replaced_at": "",
+     "reads_decisions": false,
+     "leads": false,
+     "commits": 1,
+     "timing": 0,
+     "ref": null
+    },
+    {
+     "id": "66666666-6666-6666-6666-666666666666",
+     "name": "export-night",
+     "how": "took_lead",
+     "raw_how": "",
+     "repo": "",
+     "replaced_at": "",
+     "reads_decisions": false,
+     "leads": true,
+     "commits": 3,
+     "timing": 2,
+     "ref": null
+    },
+    {
+     "id": "44444444-4444-4444-4444-444444444444",
+     "name": "sam-infra",
+     "how": "other",
+     "raw_how": "borrowed",
+     "repo": "infra",
+     "replaced_at": "",
+     "reads_decisions": false,
+     "leads": false,
+     "commits": 1,
+     "timing": 0,
+     "ref": null
+    }
+   ],
+   "unknown_commits": 2,
+   "repo_credits": [
+    {
+     "repo": "collector",
+     "session": "22222222-2222-2222-2222-222222222222",
+     "who": "eng-100-collector",
+     "commits": 3,
+     "timing": 0,
+     "last_at": "2026-12-07T10:00:00.000Z"
+    },
+    {
+     "repo": "exporter",
+     "session": "99999999-9999-9999-9999-999999999999",
+     "who": "",
+     "commits": 1,
+     "timing": 0,
+     "last_at": "2026-12-06T14:00:00.000Z"
+    },
+    {
+     "repo": "exporter",
+     "session": "11111111-1111-1111-1111-111111111111",
+     "who": "eng-100-exporter",
+     "commits": 6,
+     "timing": 0,
+     "last_at": "2026-12-06T09:00:00.000Z"
+    },
+    {
+     "repo": "exporter",
+     "session": "66666666-6666-6666-6666-666666666666",
+     "who": "export-night",
+     "commits": 3,
+     "timing": 2,
+     "last_at": "2026-12-06T08:00:00.000Z"
+    },
+    {
+     "repo": "exporter",
+     "session": "33333333-3333-3333-3333-333333333333",
+     "who": "",
+     "commits": 1,
+     "timing": 0,
+     "last_at": "2026-12-05T09:00:00.000Z"
+    },
+    {
+     "repo": "exporter",
+     "session": "77777777-7777-7777-7777-777777777777",
+     "who": "sam-spare",
+     "commits": 1,
+     "timing": 0,
+     "last_at": "2026-12-04T14:00:00.000Z"
+    },
+    {
+     "repo": "infra",
+     "session": "44444444-4444-4444-4444-444444444444",
+     "who": "sam-infra",
+     "commits": 1,
+     "timing": 0,
+     "last_at": "2026-12-03T13:00:00.000Z"
+    },
+    {
+     "repo": "exporter",
+     "session": "88888888-8888-8888-8888-888888888888",
+     "who": "eng-100-exporter-first",
+     "commits": 3,
+     "timing": 1,
+     "last_at": "2026-12-02T15:00:00.000Z"
+    }
+   ],
+   "dropped": [
+    {
+     "key": "ENG-105",
+     "repo": "infra",
+     "title": "Raise job memory",
+     "reached": ""
+    }
+   ],
+   "repo_last": [
+    {
+     "id": "collector:3434343434343434343434343434343434343434:",
+     "repo": "collector",
+     "sha": "3434343434343434343434343434343434343434",
+     "at": "2026-12-07T10:00:00.000Z",
+     "subject": "Tidy the rollup config",
+     "ticket": "",
+     "branches": [
+      "main"
+     ],
+     "copied_from": "",
+     "found": "here",
+     "raw_found": "",
+     "way": "output",
+     "raw_way": "",
+     "session": "22222222-2222-2222-2222-222222222222",
+     "who": "eng-100-collector"
+    },
+    {
+     "id": "exporter:1212121212121212121212121212121212121212:ENG-104",
+     "repo": "exporter",
+     "sha": "1212121212121212121212121212121212121212",
+     "at": "2026-12-06T14:00:00.000Z",
+     "subject": "Retry when the file is short",
+     "ticket": "ENG-104",
+     "branches": [
+      "sam/eng-104-retry"
+     ],
+     "copied_from": "",
+     "found": "here",
+     "raw_found": "",
+     "way": "output",
+     "raw_way": "",
+     "session": "99999999-9999-9999-9999-999999999999",
+     "who": ""
+    },
+    {
+     "id": "infra:5656565656565656565656565656565656565656:",
+     "repo": "infra",
+     "sha": "5656565656565656565656565656565656565656",
+     "at": "2026-12-03T13:00:00.000Z",
+     "subject": "Add the export queue and bucket",
+     "ticket": "",
+     "branches": [
+      "main"
+     ],
+     "copied_from": "",
+     "found": "here",
+     "raw_found": "",
+     "way": "output",
+     "raw_way": "",
+     "session": "44444444-4444-4444-4444-444444444444",
+     "who": "sam-infra"
+    }
+   ],
+   "lead_busy": false,
+   "lead_reads_decisions": false
+  }
+ ],
+ "source": "local-agent",
+ "detail": null
+}

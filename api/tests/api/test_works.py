@@ -13,6 +13,9 @@ from config import settings
 from routers import works
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "works_command_center.json"
+OLDER = Path(__file__).parent.parent / "fixtures" / "works_older.json"
+KEPT = Path(__file__).parent.parent / "fixtures" / "works_kept.json"
+SERVED = Path(__file__).parent.parent / "fixtures" / "works_kept_served.json"
 LEAD = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 PEER = "11111111-2222-3333-4444-555555555555"
 
@@ -571,3 +574,155 @@ def test_a_newer_record_refreshes_the_cache():
     os.utime(works.works_dir() / "ENG-101.json", (time.time() + 5, time.time() + 5))
     works.load_works(include_closed=False, run=runner("[]", calls=calls))
     assert len(calls) == 2
+
+
+def test_records_only_sets_read_none():
+    # An empty activity would read as "older" in normalize, so only `joined` can keep this "none"
+    stray = "11111111-1111-1111-1111-111111111111"
+    write_record({**RECORD, "sessions": [stray], "activity": []})
+    old = runner(returncode=2, stderr="local-agent: error: unrecognized arguments: --json")
+    res = works.load_works(include_closed=False, run=old)
+    assert res.source == "records"
+    assert (res.works[0].read, res.works[0].sessions) == ("none", [])
+    assert works.build_works([{**RECORD, "activity": []}])[0].read == "older"
+
+
+def test_records_only_serves_no_chain():
+    raw = json.loads(KEPT.read_text())[0]
+    raw["brief"] = {"before": "One slow export", "after": "An hourly export", "at": ""}
+    raw["steps"] = [{"id": "s1", "kind": "action", "repo": "exporter", "text": "Add the flag"}]
+    joined = works.build_works([raw])[0]
+    w = works.build_works([raw], joined=False)[0]
+    assert (joined.read, w.read) == ("kept", "none")
+    assert joined.sessions and joined.repo_credits and joined.repo_last and joined.dropped
+    assert (w.sessions, w.repo_credits, w.repo_last, w.dropped) == ([], [], [], [])
+    assert (w.unknown_commits, w.lead_reads_decisions) == (0, None)
+    for t in w.tickets:
+        assert (t.stages, t.reached, t.commits, t.commit_count, t.kept_branches) == (
+            [],
+            "",
+            [],
+            0,
+            [],
+        )
+        assert [b.stages for b in t.branches] == [[] for _ in t.branches]
+    assert [t.proofs for t in w.tasks] == [[], []]
+    # what the record says outside the chain is still there
+    assert [t.key for t in w.tickets] == [t.key for t in joined.tickets]
+    assert [[b.name for b in t.branches] for t in w.tickets] == [
+        [b.name for b in t.branches] for t in joined.tickets
+    ]
+    assert [t.id for t in w.tasks] == [t.id for t in joined.tasks] == ["t1", "t2"]
+    assert [s.id for s in w.steps] == ["s1"]
+    assert w.brief == joined.brief and w.brief.after == "An hourly export"
+
+
+def test_older_chain_values_are_served(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from main import app
+
+    monkeypatch.setattr(works, "_run", runner(OLDER.read_text()))
+    work = TestClient(app).get("/works").json()["works"][0]
+    assert (work["read"], work["sessions"], work["lead_busy"]) == ("older", [], True)
+    assert work["lead_reads_decisions"] is None
+    assert work["tickets"][0]["stages"][0]["at_kind"] == "latest_commit"
+    newest = work["tickets"][1]["commits"][0]
+    assert (newest["who"], newest["way"], newest["copied_from"]) == (
+        "export-lead",
+        "timing",
+        "3333333cccc",
+    )
+    assert work["tickets"][1]["commit_count"] == 3
+    assert work["tasks"][0]["proofs"][0]["names"] == "3333333"
+    assert work["repo_credits"][0]["repo"] == "exporter"
+    assert work["repo_credits"][0]["who"] == "eng-100-exporter"
+
+
+def test_many_session_ids_are_looked_up_in_chunks(monkeypatch):
+    conn = sqlite3.connect(":memory:", check_same_thread=False)
+    conn.execute(
+        "CREATE TABLE sessions (uuid TEXT, project_encoded_name TEXT, session_titles TEXT, "
+        "session_name TEXT, initial_prompt TEXT)"
+    )
+    ids = [f"{n:08d}-0000-0000-0000-000000000000" for n in range(1200)]
+    conn.executemany(
+        "INSERT INTO sessions VALUES (?, '-Users-me-api', NULL, ?, '')",
+        [(i, f"name-{i[:8]}") for i in ids],
+    )
+    selects: list[str] = []
+    conn.set_trace_callback(
+        lambda sql: selects.append(sql[:6]) if sql.startswith("SELECT") else None
+    )
+
+    class Shared:
+        """Hands out the one in-memory connection; closing it is a no-op."""
+
+        def __getattr__(self, name):
+            return getattr(conn, name)
+
+        def close(self):
+            pass
+
+    import db.connection
+
+    monkeypatch.setattr(db.connection, "create_read_connection", lambda: Shared())
+    found = works.lookup_sessions(set(ids))
+    assert len(selects) == 3
+    assert len(found) == 1200
+    assert (found[ids[0]].title, found[ids[-1]].title) == ("name-00000000", "name-00001199")
+
+
+def test_a_work_that_cannot_be_read_still_builds():
+    work = works.build_works([{"key": "ENG-200", "title": "Broken", "lead_state": 5}])[0]
+    assert work.problems == ["this Work's record could not be read"]
+    assert work.read == "none"
+    assert (work.sessions, work.repo_credits, work.dropped, work.repo_last) == ([], [], [], [])
+    assert (work.unknown_commits, work.lead_busy, work.lead_reads_decisions) == (0, False, None)
+
+
+def test_kept_sessions_are_linked_when_karma_knows_them(monkeypatch):
+    conn = sqlite3.connect(":memory:", check_same_thread=False)
+    conn.executescript(
+        """
+        CREATE TABLE sessions (uuid TEXT, project_encoded_name TEXT, session_titles TEXT,
+                               session_name TEXT, initial_prompt TEXT);
+        CREATE TABLE tickets (provider TEXT, external_key TEXT);
+        """
+    )
+    # One agent session karma has indexed; it is neither the lead nor a peer
+    known = "11111111-1111-1111-1111-111111111111"
+    conn.execute(
+        "INSERT INTO sessions VALUES (?, ?, ?, ?, ?)",
+        (known, "-Users-sam-exporter", None, "eng-100-exporter", None),
+    )
+
+    class Shared:
+        """Hands out the one in-memory connection; closing it is a no-op."""
+
+        def __getattr__(self, name):
+            return getattr(conn, name)
+
+        def close(self):
+            pass
+
+    import db.connection
+
+    monkeypatch.setattr(db.connection, "create_read_connection", lambda: Shared())
+    w = works.build_works(json.loads(KEPT.read_text()))[0]
+    assert w.peers == []
+    linked = [(s.id, s.ref.project_encoded_name) for s in w.sessions if s.ref]
+    assert linked == [(known, "-Users-sam-exporter")]
+    assert len(w.sessions) == 8
+
+
+def test_served_shape_is_the_snapshot(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from main import app
+
+    monkeypatch.setattr(works, "_run", runner(KEPT.read_text()))
+    served = TestClient(app).get("/works").json()
+    # The one value that changes run to run
+    served.pop("fetched_at")
+    assert served == json.loads(SERVED.read_text())

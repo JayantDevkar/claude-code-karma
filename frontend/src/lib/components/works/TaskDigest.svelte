@@ -1,18 +1,22 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import type { WorkTask } from '$lib/api-types';
+	import type { Work, WorkTask } from '$lib/api-types';
 	import { API_BASE } from '$lib/config';
 	import { exchangeTime } from '$lib/utils/works';
+	import { proofLines } from '$lib/utils/works-chain';
 	import { age, ago } from '$lib/utils/works-view';
 	import ClampText from './ClampText.svelte';
 
 	interface Props {
 		task: WorkTask;
-		workKey: string;
+		/** The Work the task belongs to, which credits its proofs */
+		work: Work;
 		now: number;
 	}
 
-	let { task, workKey, now }: Props = $props();
+	let { task, work, now }: Props = $props();
+
+	const workKey = $derived(work.key);
 
 	interface RawText {
 		/** The Work, task and reply time the text was asked for, so it is never shown for another */
@@ -70,6 +74,7 @@
 		return taken === 'just now' ? 'under a minute' : taken;
 	});
 
+	const proofs = $derived(proofLines(work, task.proofs));
 	const answered = $derived(!!task.answered_at || !!task.outcome);
 	const askedAgo = $derived(ago(task.asked_at, now) || 'age unknown');
 
@@ -91,6 +96,7 @@
 			evidence.length ||
 			task.not_verified ||
 			task.ready_for_you ||
+			proofs.length ||
 			extra.length ||
 			task.open.length ||
 			task.grounding
@@ -174,8 +180,23 @@
 			{#if task.not_verified}
 				{@render field('Not verified', task.not_verified)}
 			{/if}
-			{#if task.ready_for_you}
-				{@render field('Handed back to you', task.ready_for_you)}
+			{#if task.ready_for_you || proofs.length}
+				<div>
+					<dt class={LABEL}>Handed back to you</dt>
+					<dd class="space-y-1">
+						{#if task.ready_for_you}
+							<ClampText text={task.ready_for_you} class={TEXT} />
+						{/if}
+						{#each proofs as line, i (i)}
+							<p
+								data-proof
+								class="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+							>
+								{line}
+							</p>
+						{/each}
+					</dd>
+				</div>
 			{/if}
 			{#each extra as part, i (i)}
 				{@render field(part.label || 'Other', part.text)}

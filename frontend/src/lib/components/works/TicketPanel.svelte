@@ -2,9 +2,12 @@
 	import { ExternalLink, GitPullRequest } from 'lucide-svelte';
 	import type { Work } from '$lib/api-types';
 	import { linearUrl, ticketBranches } from '$lib/utils/works';
+	import { nextStep, ticketColumn } from '$lib/utils/works-chain';
 	import { latestFirst, needItems, nextUnknown, repoHref } from '$lib/utils/works-view';
+	import CommitList from './CommitList.svelte';
 	import DecisionList from './DecisionList.svelte';
 	import NeedsYou from './NeedsYou.svelte';
+	import StageRail from './StageRail.svelte';
 	import StateChip from './StateChip.svelte';
 	import TaskDigest from './TaskDigest.svelte';
 	import TicketBranches from './TicketBranches.svelte';
@@ -30,6 +33,8 @@
 	const peers = $derived(work.peers.filter((p) => p.repo === repo));
 	const tracker = $derived(linearUrl(work, key));
 	const prs = $derived(ticket ? ticketBranches(ticket, joined).filter((b) => b.pr) : []);
+	const column = $derived(ticket ? ticketColumn(work, ticket) : null);
+	const next = $derived(nextStep(work, repo, key));
 </script>
 
 {#if !ticket}
@@ -77,7 +82,18 @@
 			{#if ticket.status}
 				<div><StateChip tone="idle" label={ticket.status} /></div>
 			{/if}
-			<TicketBranches {work} {ticket} {joined} />
+			<StageRail
+				stages={column === null || column === 'unread' ? null : ticket.stages}
+				size="full"
+				label={ticket.key}
+			/>
+			{#if next}
+				<p data-next class="text-sm [overflow-wrap:anywhere]">
+					<span class="text-xs text-[var(--text-muted)]">Next</span>
+					<span class="text-[var(--text-primary)]">{next.text}</span>
+				</p>
+			{/if}
+			<TicketBranches {work} {ticket} {joined} rails />
 		</header>
 
 		<div data-sveltekit-noscroll class="hidden has-[*]:block">
@@ -91,6 +107,24 @@
 			/>
 		</div>
 
+		{#if ticket.commits.length}
+			<section aria-labelledby="ticket-commits-heading" class="space-y-2">
+				<h2
+					id="ticket-commits-heading"
+					class="text-base font-semibold text-[var(--text-primary)]"
+				>
+					Commits, latest first
+				</h2>
+				<CommitList
+					{work}
+					commits={ticket.commits}
+					total={ticket.commit_count}
+					{now}
+					repo={ticket.repo}
+				/>
+			</section>
+		{/if}
+
 		<section aria-labelledby="ticket-tasks-heading" class="space-y-2">
 			<h2
 				id="ticket-tasks-heading"
@@ -101,7 +135,7 @@
 			{#if tasks.length}
 				<ul class="space-y-3">
 					{#each tasks as task (task.id)}
-						<li><TaskDigest {task} workKey={work.key} {now} /></li>
+						<li><TaskDigest {task} {work} {now} /></li>
 					{/each}
 				</ul>
 			{:else}

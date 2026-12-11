@@ -5,7 +5,8 @@
 	import { page } from '$app/stores';
 	import DevLog from '$lib/components/works/DevLog.svelte';
 	import NeedsYou from '$lib/components/works/NeedsYou.svelte';
-	import WorkRow from '$lib/components/works/WorkRow.svelte';
+	import StageBoard, { type BoardRow } from '$lib/components/works/StageBoard.svelte';
+	import WorkRowHead from '$lib/components/works/WorkRowHead.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import { getWorksCtx } from '$lib/utils/works-context';
 	import { readSeen } from '$lib/utils/works-seen';
@@ -42,7 +43,25 @@
 	const needs = $derived(allNeeds(open));
 	const unknownFor = $derived(open.filter((w) => nextUnknown(w)).map((w) => w.key));
 	const devLog = $derived(open.flatMap((w) => w.dev_log.map((e) => ({ ...e, work: w.key }))));
+	const rows = $derived<BoardRow[]>(
+		shown.map((work) => ({
+			id: work.key,
+			work,
+			tickets: work.tickets,
+			name: [work.key, work.title].filter(Boolean).join(' '),
+			dimmed: !!work.closed
+		}))
+	);
 </script>
+
+{#snippet head(row: BoardRow)}
+	<WorkRowHead
+		work={row.work}
+		joined={ctx.joined}
+		now={ctx.now}
+		seen={browser ? readSeen(row.work.key) : ''}
+	/>
+{/snippet}
 
 <div class="space-y-6">
 	<div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
@@ -79,10 +98,20 @@
 	</div>
 
 	{#if ctx.status === 'loading'}
-		<div class="space-y-4" role="status" aria-busy="true" aria-label="Loading Works">
-			{#each [0, 1] as i (i)}
+		<div
+			class="animate-pulse overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-base)]"
+			role="status"
+			aria-busy="true"
+			aria-label="Loading Works"
+		>
+			<div
+				data-skeleton-head
+				class="h-9 border-b border-[var(--border)] bg-[var(--bg-muted)]"
+			></div>
+			{#each [0, 1, 2] as i (i)}
 				<div
-					class="h-32 animate-pulse rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)]"
+					data-skeleton-row
+					class="h-24 border-b border-[var(--border)] bg-[var(--bg-subtle)] last:border-b-0"
 				></div>
 			{/each}
 		</div>
@@ -104,18 +133,13 @@
 				<h2 id="works-heading" class="text-base font-semibold text-[var(--text-primary)]">
 					Works
 				</h2>
-				<ul class="space-y-3">
-					{#each shown as work (work.key)}
-						<li>
-							<WorkRow
-								{work}
-								joined={ctx.joined}
-								now={ctx.now}
-								seen={browser ? readSeen(work.key) : ''}
-							/>
-						</li>
-					{/each}
-				</ul>
+				<StageBoard
+					{rows}
+					{head}
+					chip="repo"
+					now={ctx.now}
+					caption="How far every ticket has got"
+				/>
 			</section>
 		{/if}
 	{/if}
