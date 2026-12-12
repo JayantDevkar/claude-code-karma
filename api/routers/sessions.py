@@ -1144,6 +1144,8 @@ def get_session(uuid: str, request: Request, fresh: bool = False):
     response_data = SessionDetail(
         ended_by=api_errors.ended_by,
         ended_resets_at=api_errors.ended_resets_at,
+        ended_at=api_errors.ended_at,
+        ended_message=api_errors.ended_message,
         limit_hit_count=api_errors.limit_hit_count,
         uuid=session.uuid,
         slug=session.slug,
@@ -1430,6 +1432,13 @@ def _subagent_summary(info) -> SubagentSummary:
         ended_by=info.api_error_summary.ended_by,
         ended_resets_at=info.api_error_summary.ended_resets_at,
         limit_hit_count=info.api_error_summary.limit_hit_count,
+        result=info.result,
+        total_cost=info.total_cost,
+        input_tokens=info.input_tokens,
+        output_tokens=info.output_tokens,
+        start_time=info.start_time,
+        end_time=info.end_time,
+        duration_seconds=info.duration_seconds,
     )
 
 
@@ -1560,10 +1569,47 @@ async def get_subagents_parallel(uuid: str, request: Request):
                 ended_by=data["api_error_summary"].ended_by,
                 ended_resets_at=data["api_error_summary"].ended_resets_at,
                 limit_hit_count=data["api_error_summary"].limit_hit_count,
+                result=data.get("result"),
+                total_cost=data.get("total_cost", 0.0),
+                input_tokens=data.get("input_tokens", 0),
+                output_tokens=data.get("output_tokens", 0),
+                start_time=data.get("start_time"),
+                end_time=data.get("end_time"),
+                duration_seconds=data.get("duration_seconds"),
             )
         )
 
     return summaries
+
+
+# The most of one tool result the endpoint below returns
+TOOL_RESULT_LIMIT = 512 * 1024
+
+
+@router.get("/{uuid}/tool-results/{tool_use_id}")
+def get_tool_result(uuid: str, tool_use_id: str):
+    """The full text of one tool result; the timeline sends only its first 500 characters."""
+    from models import UserMessage
+
+    session = find_session(uuid)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    # A subagent's tool calls are answered in its own file
+    for source in (session, *session.list_subagents()):
+        for msg in source.iter_messages():
+            if (
+                isinstance(msg, UserMessage)
+                and msg.is_tool_result
+                and msg.tool_result_id == tool_use_id
+            ):
+                text = msg.content or ""
+                return {
+                    "tool_use_id": tool_use_id,
+                    "content": text[:TOOL_RESULT_LIMIT],
+                    "length": len(text),
+                    "truncated": len(text) > TOOL_RESULT_LIMIT,
+                }
+    raise HTTPException(status_code=404, detail="Tool result not found")
 
 
 @router.get("/{uuid}/tools")

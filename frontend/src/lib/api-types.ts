@@ -361,6 +361,9 @@ export interface CompactionSummary {
 }
 
 export interface SessionDetail extends SessionSummary {
+	/** When the turn that ended it came, and the first line of what it said (with ended_by) */
+	ended_at?: string | null;
+	ended_message?: string | null;
 	timeline?: TimelineEvent[];
 	files_accessed?: FileActivitySummary[];
 	file_activity?: FileActivity[];
@@ -436,6 +439,16 @@ export interface SubagentSummary {
 	model?: string | null;
 	/** Short task description from the spawn call */
 	description?: string | null;
+	/** The agent's last text reply: what it handed back (up to 2,000 characters) */
+	result?: string | null;
+	/** Estimated cost in USD */
+	total_cost?: number;
+	input_tokens?: number;
+	output_tokens?: number;
+	start_time?: string | null;
+	end_time?: string | null;
+	/** Active time, idle gaps capped like a session's */
+	duration_seconds?: number | null;
 }
 
 /**
@@ -864,6 +877,9 @@ export interface ConversationContext {
 export interface SubagentSessionDetail {
 	ended_by?: EndedBy | null;
 	ended_resets_at?: string | null;
+	/** When the turn that ended it came, and the first line of what it said (with ended_by) */
+	ended_at?: string | null;
+	ended_message?: string | null;
 	limit_hit_count?: number;
 	agent_id: string;
 	slug: string | null;

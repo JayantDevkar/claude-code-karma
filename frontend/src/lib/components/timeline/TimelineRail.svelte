@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { Brain, ExternalLink, Zap, ChevronLeft, ChevronRight } from 'lucide-svelte';
+	import { Brain, ChevronLeft, ChevronRight } from 'lucide-svelte';
 	import { tick } from 'svelte';
 	import { keyboardOverrides } from '$lib/stores/keyboardOverrides';
 	import type { TimelineEvent } from '$lib/api-types';
@@ -10,16 +10,9 @@
 	import TimelineEventCard from './TimelineEventCard.svelte';
 	import TimelineGap from './TimelineGap.svelte';
 	import Modal from '$lib/components/ui/Modal.svelte';
-	import ToolCallDetail from './ToolCallDetail.svelte';
-	import TodoUpdateDetail from './TodoUpdateDetail.svelte';
-	import EventContent from './EventContent.svelte';
-	import EventTitle from './EventTitle.svelte';
-	import {
-		buildAgentHref,
-		getDisplayTitle,
-		getEventTags,
-		isEventExpandable
-	} from './timeline-display';
+	import EventDetailTitle from './EventDetailTitle.svelte';
+	import EventDetailBody from './EventDetailBody.svelte';
+	import { buildAgentHref, getDisplayTitle, isEventExpandable } from './timeline-display';
 
 	interface Props {
 		events: TimelineEvent[];
@@ -464,66 +457,19 @@
 			</button>
 		{/snippet}
 		{#snippet titleSnippet()}
-			{#if popupEvent?.event_type === 'skill_invocation'}
-				{@const skillPath = popupEvent.title?.replace(/^Skill:\s*\/?/, '') ?? ''}
-				{#if skillPath}
-					<a
-						href="/skills/{encodeURIComponent(skillPath)}"
-						class="flex items-center gap-2 text-[var(--accent)] hover:text-[var(--accent)]/80 transition-colors no-underline group"
-					>
-						<Zap size={18} class="shrink-0" />
-						<span>{popupEvent.title}</span>
-						<ExternalLink
-							size={14}
-							class="opacity-50 group-hover:opacity-100 transition-opacity"
-						/>
-					</a>
-				{:else}
-					{popupEvent.title}
-				{/if}
-			{:else if popupEvent}
-				<!-- The same title, sender and tags as the card -->
-				<span class="flex flex-wrap items-center gap-2">
-					<EventTitle
-						event={popupEvent}
-						{currentAgentId}
-						{agentHref}
-						{mainSessionHref}
-						searchQuery={timeline.searchQuery}
-						titleClass=""
-					/>
-					{#each getEventTags(popupEvent) as tag, i (i)}
-						<span
-							class="max-w-full rounded bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] [overflow-wrap:anywhere]"
-						>
-							{tag}
-						</span>
-					{/each}
-				</span>
+			{#if popupEvent}
+				<EventDetailTitle
+					event={popupEvent}
+					{currentAgentId}
+					{agentHref}
+					{mainSessionHref}
+					searchQuery={timeline.searchQuery}
+				/>
 			{/if}
 		{/snippet}
 
 		<div class="max-h-[70vh] overflow-auto break-words">
-			{#if popupEvent.event_type === 'tool_call'}
-				<ToolCallDetail
-					event={popupEvent}
-					{projectPath}
-					searchQuery={timeline.searchQuery}
-				/>
-			{:else if popupEvent.event_type === 'todo_update'}
-				{@const todos = Array.isArray(popupEvent.metadata?.todos)
-					? popupEvent.metadata.todos
-					: []}
-				<TodoUpdateDetail
-					{todos}
-					action={popupEvent.metadata?.action as 'set' | 'merge' | undefined}
-					agentSlug={popupEvent.metadata?.agent_slug as string | undefined}
-					isExpanded={true}
-					searchQuery={timeline.searchQuery}
-				/>
-			{:else}
-				<EventContent event={popupEvent} searchQuery={timeline.searchQuery} />
-			{/if}
+			<EventDetailBody event={popupEvent} {projectPath} searchQuery={timeline.searchQuery} />
 		</div>
 	</Modal>
 {/if}

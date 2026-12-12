@@ -23,6 +23,7 @@
 		getSessionUrl,
 		canNavigate,
 		getDisplayName,
+		liveBreakdown,
 		visibleLiveSessions
 	} from '$lib/utils/live-session-display';
 
@@ -156,18 +157,13 @@
 		onSessionsChange?.(sessions);
 	});
 
-	// Count sessions by status category
-	const sessionCounts = $derived({
-		total: sessions.length,
-		active: sessions.filter(
-			(s) => s.status === 'active' || s.status === 'waiting' || s.status === 'starting'
-		).length,
-		idle: sessions.filter((s) => s.status === 'idle').length,
-		stopped: sessions.filter((s) => s.status === 'stopped' || s.status === 'stale').length,
-		interrupted: sessions.filter((s) => s.status === 'interrupted').length
-	});
-
 	const activeSessions = $derived(visibleLiveSessions(sessions));
+	// A project page counts its own sessions: others' live sessions are not "of" anything here
+	const scopedSessions = $derived(
+		projectFilter
+			? activeSessions.filter((s) => s.project_encoded_name === projectFilter)
+			: activeSessions
+	);
 
 	// Apply all filters to activeSessions
 	const filteredSessions = $derived.by(() => {
@@ -219,14 +215,13 @@
 			(branchFilter && branchFilter.size > 0)
 	);
 
-	// Count display helper
+	// "3 live: 2 active, 1 idle", or "1 of 3 live: 1 idle" when search or filters narrow the list
 	const countDisplay = $derived.by(() => {
 		const filtered = filteredSessions.length;
-		const total = activeSessions.length;
-		if (hasActiveFilters && filtered !== total) {
-			return `${filtered} of ${total}`;
-		}
-		return `${total}`;
+		const total = scopedSessions.length;
+		const count = filtered !== total ? `${filtered} of ${total} live` : `${total} live`;
+		const breakdown = liveBreakdown(filteredSessions);
+		return breakdown ? `${count}: ${breakdown}` : count;
 	});
 
 	onMount(() => {
@@ -240,7 +235,8 @@
 	});
 </script>
 
-{#if activeSessions.length > 0 || loading || (statusFilter !== 'completed' && hasActiveFilters)}
+<!-- Nothing live here: no empty panel heading the page -->
+{#if scopedSessions.length > 0 || loading}
 	<div class="live-section mb-6">
 		<!-- Header -->
 		<!-- svelte-ignore node_invalid_placement_ssr -->
@@ -269,20 +265,7 @@
 				</div>
 				{#if !loading}
 					<span class="count-badge">
-						{#if hasActiveFilters}
-							{countDisplay} sessions
-						{:else}
-							{sessionCounts.active > 0 ? `${sessionCounts.active} active` : ''}
-							{sessionCounts.idle > 0
-								? `${sessionCounts.active > 0 ? ', ' : ''}${sessionCounts.idle} idle`
-								: ''}
-							{sessionCounts.stopped > 0
-								? `${sessionCounts.active + sessionCounts.idle > 0 ? ', ' : ''}${sessionCounts.stopped} stopped`
-								: ''}
-							{sessionCounts.interrupted > 0
-								? `${sessionCounts.active + sessionCounts.idle + sessionCounts.stopped > 0 ? ', ' : ''}${sessionCounts.interrupted} interrupted`
-								: ''}
-						{/if}
+						{countDisplay}
 					</span>
 				{/if}
 			</div>

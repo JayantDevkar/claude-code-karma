@@ -131,6 +131,8 @@ body {
 	background-color: var(--bg-muted);
 	color: var(--text-primary);
 	border: 1px solid var(--border-subtle);
+	/* A long path or id in a sentence breaks instead of widening the page on a phone */
+	overflow-wrap: anywhere;
 }
 
 .markdown-preview pre {
@@ -533,12 +535,3 @@ body {
 	padding: 0 1px;
 }
 
-/* Room under the footer for the live-sessions dock pill (44px tall) while LiveSessionsDock sets data-live-dock. */
-:root[data-live-dock] .command-footer {
-	padding-bottom: calc(44px + var(--spacing-5) + var(--spacing-3));
-}
-@media (max-width: 480px) {
-	:root[data-live-dock] .command-footer {
-		padding-bottom: calc(44px + var(--spacing-4) + var(--spacing-3));
-	}
-}

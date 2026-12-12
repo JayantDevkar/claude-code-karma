@@ -157,6 +157,7 @@ Project (entry point)
 | GET | `/sessions/resolve/{short_id}` | Resolve a UUID or UUID prefix to its project (powers `/s/` short links) |
 | POST | `/sessions/{uuid}/resume-in-terminal` | Focus the session's terminal if live, else open a terminal running `claude --resume` (localhost-only) |
 | GET | `/sessions/{uuid}/timeline` | Event timeline |
+| GET | `/sessions/{uuid}/tool-results/{tool_use_id}` | One tool result in full (the timeline sends its first 500 characters) |
 | GET | `/sessions/{uuid}/tools` | Tool usage |
 | GET | `/sessions/{uuid}/file-activity` | File operations |
 | GET | `/sessions/{uuid}/subagents` | Subagent activity |

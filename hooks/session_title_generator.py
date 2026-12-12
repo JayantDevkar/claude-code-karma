@@ -37,6 +37,14 @@ def _strip_system_tags(text: str) -> str:
     return cleaned.strip()
 
 
+def clean_title(text: str) -> str:
+    """Haiku sometimes answers `Session title: **Fix the export**`; keep only the words."""
+    title = " ".join(text.split())
+    title = re.sub(r"^(?:session\s+)?title\s*:\s*", "", title, flags=re.IGNORECASE)
+    title = re.sub(r"^#+\s+", "", title).replace("**", "").replace("__", "")
+    return title.strip().strip("\"'`").strip()
+
+
 def truncate_title(text: str, limit: int = FALLBACK_TITLE_MAX_CHARS) -> str:
     """Collapse whitespace and cut at a word boundary to at most `limit` chars, ending in one "…"."""
     text = " ".join(text.split())
@@ -243,9 +251,8 @@ Title:"""
             env=env,
         )
 
-        if result.returncode == 0 and result.stdout.strip():
-            title = result.stdout.strip()
-            title = title.strip('"\'')
+        title = clean_title(result.stdout) if result.returncode == 0 else ""
+        if title:
             words = title.split()
             if len(words) > TITLE_MAX_WORDS:
                 title = " ".join(words[:TITLE_MAX_WORDS])

@@ -12,6 +12,7 @@ import type {
 	SessionWithContext
 } from './api-types';
 import { marked } from 'marked';
+import { displaySlug } from '$lib/utils/sessionIdentifier';
 import DOMPurify from 'isomorphic-dompurify';
 
 // ============================================
@@ -59,6 +60,12 @@ export function activeTimeWasCapped(
 	if (!startTime || !endTime || activeSeconds == null) return false;
 	const wallSeconds = (Date.parse(endTime) - Date.parse(startTime)) / 1000;
 	return wallSeconds - activeSeconds > thresholdSeconds;
+}
+
+/** First-to-last message span, in days once it passes 24h. */
+export function formatWallClock(startTime: string, endTime: string): string {
+	const seconds = (Date.parse(endTime) - Date.parse(startTime)) / 1000;
+	return seconds >= 86400 ? `${(seconds / 86400).toFixed(1)} days` : formatDuration(seconds);
 }
 
 export function formatDurationCompact(seconds?: number | null): string {
@@ -154,6 +161,23 @@ export function formatDateFull(timestamp: string): string {
 		second: '2-digit',
 		hour12: true
 	});
+}
+
+/** "Nov 23, 11:08 AM → 11:29 AM", or both dates when the span crosses a day; the year only when it isn't this year. */
+export function formatTimeRange(start: string, end?: string | null): string {
+	const s = new Date(start);
+	const day = (d: Date, withYear: boolean) =>
+		d.toLocaleDateString('en-US', {
+			month: 'short',
+			day: 'numeric',
+			...(withYear ? { year: 'numeric' } : {})
+		});
+	const time = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+	const from = `${day(s, s.getFullYear() !== new Date().getFullYear())}, ${time(s)}`;
+	if (!end) return from;
+	const e = new Date(end);
+	if (s.toDateString() === e.toDateString()) return `${from} → ${time(e)}`;
+	return `${from} → ${day(e, e.getFullYear() !== s.getFullYear())}, ${time(e)}`;
 }
 
 /**
@@ -421,23 +445,61 @@ export function decodeProjectPath(encodedName: string): string {
 // Session Display Helpers (shared across all session card components)
 // ============================================================================
 
+const QUOTE_PAIRS: Record<string, string> = { '"': '"', "'": "'", '`': '`', '“': '”', '‘': '’' };
+
 /**
- * Get session display name with consistent hierarchy: title → slug → uuid prefix.
+ * A title as people read it. Generated titles sometimes arrive as `Session title: **Fix the export**`:
+ * the label, heading marks, bold markers and wrapping quotes go.
+ */
+export function cleanSessionTitle(title?: string | null): string {
+	let t = (title ?? '').replace(/\s+/g, ' ').trim();
+	t = t.replace(/^(?:session\s+)?title\s*:\s*/i, '').replace(/^#+\s+/, '');
+	t = t.replace(/\*\*|__/g, '').trim();
+	const close = QUOTE_PAIRS[t[0]];
+	if (close && t.length > 2 && t.endsWith(close)) t = t.slice(1, -1).trim();
+	return t;
+}
+
+/** The first line of a prompt, cut at a word near 80 characters: a title for a session that has none */
+export function promptTitle(prompt?: string | null, max = 80): string {
+	const line =
+		(prompt ?? '')
+			.split('\n')
+			.map((l) => l.trim())
+			.find(Boolean) ?? '';
+	if (!line || line === 'No prompt') return '';
+	if (line.length <= max) return line;
+	const cut = line.slice(0, max - 1);
+	const atWord = cut.replace(/\s+\S*$/, '');
+	return `${atWord.length > max / 2 ? atWord : cut}…`;
+}
+
+/**
+ * Get session display name: title → chain title → the prompt's first line (when given) → slug → uuid prefix.
+ * Card lists leave the prompt out because they already show it beneath the name.
  */
 export function getSessionDisplayName(
 	sessionTitles?: string[],
 	slug?: string,
 	uuid?: string,
-	chainTitle?: string
+	chainTitle?: string,
+	initialPrompt?: string
 ): string {
-	return sessionTitles?.[0] || chainTitle || slug || uuid?.slice(0, 8) || 'Session';
+	return (
+		cleanSessionTitle(sessionTitles?.[0]) ||
+		cleanSessionTitle(chainTitle) ||
+		promptTitle(initialPrompt) ||
+		(slug ? displaySlug(slug) : '') ||
+		uuid?.slice(0, 8) ||
+		'Session'
+	);
 }
 
 /**
  * Check if a session has a real title (not slug/uuid fallback).
  */
 export function sessionHasTitle(sessionTitles?: string[], chainTitle?: string): boolean {
-	return !!sessionTitles?.[0] || !!chainTitle;
+	return !!cleanSessionTitle(sessionTitles?.[0]) || !!cleanSessionTitle(chainTitle);
 }
 
 /**
@@ -508,17 +570,17 @@ export function getModelDisplayNameCompact(modelName: string): string {
 }
 
 /**
- * Get single-letter model badge label for compact card badges
+ * Model name for card badges: the family and, where known, its version ("Opus 4.6", "Fable")
  */
 export function getModelBadgeLabel(modelName: string): string {
-	if (modelName.includes('opus-4-6') || modelName.includes('opus-4.6')) return 'O 4.6';
-	if (modelName.includes('opus-4-5') || modelName.includes('opus-4.5')) return 'O 4.5';
-	if (modelName.includes('opus')) return 'O';
-	if (modelName.includes('sonnet-4-6') || modelName.includes('sonnet-4.6')) return 'S 4.6';
-	if (modelName.includes('sonnet-4-5') || modelName.includes('sonnet-4.5')) return 'S 4.5';
-	if (modelName.includes('sonnet')) return 'S';
+	if (modelName.includes('opus-4-6') || modelName.includes('opus-4.6')) return 'Opus 4.6';
+	if (modelName.includes('opus-4-5') || modelName.includes('opus-4.5')) return 'Opus 4.5';
+	if (modelName.includes('opus')) return 'Opus';
+	if (modelName.includes('sonnet-4-6') || modelName.includes('sonnet-4.6')) return 'Sonnet 4.6';
+	if (modelName.includes('sonnet-4-5') || modelName.includes('sonnet-4.5')) return 'Sonnet 4.5';
+	if (modelName.includes('sonnet')) return 'Sonnet';
 	if (modelName.includes('haiku')) return 'Haiku';
-	if (modelName.includes('fable')) return 'F';
+	if (modelName.includes('fable')) return 'Fable';
 	return 'non-claude';
 }
 

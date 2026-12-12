@@ -15,13 +15,19 @@
 		Monitor,
 		Copy,
 		Laptop,
-		Hash
+		Hash,
+		GitBranch,
+		Sparkles,
+		Hourglass,
+		Ban,
+		CloudOff
 	} from 'lucide-svelte';
 	import { fade } from 'svelte/transition';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import TerminalFocusButton from '$lib/components/TerminalFocusButton.svelte';
 	import ResumeSessionButton from '$lib/components/ResumeSessionButton.svelte';
-	import EndedByBadge from '$lib/components/EndedByBadge.svelte';
+	import { endingBanner } from '$lib/utils/endedBy';
+	import { getNow } from '$lib/stores/clock.svelte';
 	import RemoteControlToggle from '$lib/components/RemoteControlToggle.svelte';
 	import type {
 		ConversationEntity,
@@ -31,16 +37,19 @@
 	} from '$lib/api-types';
 	import { isSubagentSession, isMainSession } from '$lib/api-types';
 	import {
-		formatDateFull,
+		activeTimeWasCapped,
 		formatDuration,
+		formatTimeRange,
+		formatWallClock,
+		getModelDisplayName,
 		formatTokens,
 		getProjectName,
 		getSubagentTypeDisplayName,
 		getEffectiveSubagentType,
 		getSessionDisplayName,
-		sessionHasTitle,
 		copyToClipboard
 	} from '$lib/utils';
+	import { displaySlug } from '$lib/utils/sessionIdentifier';
 	import {
 		getAgentColorVars,
 		getAgentFullName,
@@ -57,6 +66,8 @@
 		parentSessionSlug?: string;
 		liveStatus?: LiveSessionSummary | null;
 		isRefreshing?: boolean;
+		/** Opens the conversation at this time: the banner's "Show where" */
+		onJumpTo?: (at: string) => void;
 	}
 
 	let {
@@ -66,8 +77,19 @@
 		projectPath,
 		parentSessionSlug,
 		liveStatus,
-		isRefreshing = false
+		isRefreshing = false,
+		onJumpTo
 	}: Props = $props();
+
+	let ending = $derived(
+		endingBanner(
+			entity.ended_by,
+			entity.ended_resets_at,
+			entity.ended_at,
+			entity.ended_message,
+			getNow()
+		)
+	);
 
 	// Debounced refresh indicator - ensures minimum visibility duration
 	const MIN_DISPLAY_MS = 600;
@@ -170,7 +192,7 @@
 	});
 
 	// Derive values based on entity type
-	// Title: prioritize session_titles[0] → slug → uuid
+	// Title: the session's title, else its prompt's first line, else its slug or id
 	// For subagents, clean the agent ID for display (removes system prefixes)
 	let title = $derived.by(() => {
 		if (isSubagentSession(entity)) {
@@ -178,20 +200,16 @@
 		}
 		return getSessionDisplayName(
 			entity.session_titles,
-			entity.slug,
+			entity.slug ?? undefined,
 			entity.uuid,
-			entity.chain_title
+			entity.chain_title,
+			entity.initial_prompt
 		);
 	});
 
 	// An unnamed agent is titled by its type, so the type badge and subtitle would only repeat it.
 	let titleIsType = $derived(
 		isSubagentSession(entity) && getAgentLabel(entity).secondary !== null
-	);
-
-	// Check if we have a session title (to show slug as badge)
-	let hasSessionTitle = $derived(
-		!isSubagentSession(entity) && sessionHasTitle(entity.session_titles, entity.chain_title)
 	);
 
 	// Effective subagent type - use API value or infer from agent_id for system agents
@@ -206,7 +224,8 @@
 			if (entity.description) return entity.description;
 			return titleIsType ? '' : getSubagentTypeDisplayName(effectiveSubagentType);
 		}
-		return `#${entity.uuid?.slice(0, 8)}`;
+		// The id is in the breadcrumb and the copy button already
+		return '';
 	});
 
 	// Team and model tags, worded like the subagent card and the timeline spawn card.
@@ -238,20 +257,49 @@
 			];
 		}
 
-		return [...base, { label: entity.slug || entity.uuid?.slice(0, 8) || 'Session' }];
+		return [
+			...base,
+			{
+				label:
+					(entity.slug && displaySlug(entity.slug)) ||
+					entity.uuid?.slice(0, 8) ||
+					'Session'
+			}
+		];
 	});
 
 	let metadata = $derived.by(() => {
 		const items: { icon: typeof Calendar; text: string; class: string }[] = [];
 
-		const startTime = isSubagentSession(entity) ? entity.start_time : entity.start_time;
+		const startTime = entity.start_time;
 		const duration = entity.duration_seconds;
+		// A running session has no end yet; its last message is not when it stopped
+		const isRunning = !!liveStatus && liveStatus.status !== 'ended';
+		const endTime = isRunning ? null : entity.end_time;
 
 		if (startTime) {
-			items.push({ icon: Calendar, text: formatDateFull(startTime), class: 'font-mono' });
+			items.push({ icon: Calendar, text: formatTimeRange(startTime, endTime), class: '' });
 		}
 		if (duration) {
-			items.push({ icon: Clock, text: formatDuration(duration), class: 'font-mono' });
+			// Duration is active time (idle gaps capped), so say so and give the wall-clock span when they differ
+			const capped =
+				!!startTime &&
+				!!entity.end_time &&
+				activeTimeWasCapped(startTime, entity.end_time, duration);
+			items.push({
+				icon: Clock,
+				text: capped
+					? `${formatDuration(duration)} active over ${formatWallClock(startTime!, entity.end_time!)}`
+					: `${formatDuration(duration)} active`,
+				class: ''
+			});
+		}
+		if (entity.git_branches?.length) {
+			items.push({ icon: GitBranch, text: entity.git_branches.join(', '), class: '' });
+		}
+		if (isMainSession(entity) && entity.models_used?.length) {
+			const models = [...new Set(entity.models_used.map(getModelDisplayName))];
+			items.push({ icon: Sparkles, text: models.join(' + '), class: '' });
 		}
 		// The title is the agent's name, so the full id is listed here for copying.
 		if (isSubagentSession(entity) && title !== entity.agent_id) {
@@ -316,13 +364,47 @@
 	);
 </script>
 
+<!-- A failed ending gets the banner below the title; a resumed limit stays a quiet note here -->
 {#snippet endedBy()}
-	{#if entity.ended_by}
-		<EndedByBadge endedBy={entity.ended_by} resetsAt={entity.ended_resets_at} size="md" />
-	{:else if (entity.limit_hit_count ?? 0) > 0}
+	{#if !entity.ended_by && (entity.limit_hit_count ?? 0) > 0}
 		<span class="text-xs text-[var(--text-muted)]">
 			hit limit {entity.limit_hit_count}×, resumed
 		</span>
+	{/if}
+{/snippet}
+
+{#snippet endingNotice()}
+	{#if ending}
+		<div
+			role="status"
+			class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-4 py-2.5 text-sm {ending.tone ===
+			'warning'
+				? 'border-[var(--warning)]/40 bg-[var(--warning-subtle)] text-[var(--warning)]'
+				: 'border-[var(--error)]/40 bg-[var(--error-subtle)] text-[var(--error)]'}"
+		>
+			{#if entity.ended_by === 'limit'}
+				<Hourglass size={16} strokeWidth={2} class="shrink-0" aria-hidden="true" />
+			{:else if entity.ended_by === 'refusal'}
+				<Ban size={16} strokeWidth={2} class="shrink-0" aria-hidden="true" />
+			{:else}
+				<CloudOff size={16} strokeWidth={2} class="shrink-0" aria-hidden="true" />
+			{/if}
+			<span class="font-semibold">{ending.headline}</span>
+			{#if ending.detail}
+				<span class="min-w-0 text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+					>{ending.detail}</span
+				>
+			{/if}
+			{#if entity.ended_at && onJumpTo}
+				<button
+					type="button"
+					class="ml-auto font-medium whitespace-nowrap hover:underline"
+					onclick={() => onJumpTo?.(entity.ended_at!)}
+				>
+					Show where →
+				</button>
+			{/if}
+		</div>
 	{/if}
 {/snippet}
 
@@ -417,6 +499,8 @@
 				{/snippet}
 			</PageHeader>
 
+			{@render endingNotice()}
+
 			<!-- Navigation Links -->
 			<div class="flex items-center gap-2">
 				<a
@@ -459,17 +543,6 @@
 						>
 							<RefreshCw size={14} strokeWidth={2.5} class="animate-spin" />
 						</span>
-					{/if}
-					<!-- Slug Badge (show slug when title is displayed as header) -->
-					{#if hasSessionTitle && entity.slug}
-						<div
-							class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg-muted)] border border-[var(--border)]"
-							title="Session slug: {entity.slug}"
-						>
-							<span class="text-xs font-mono text-[var(--text-muted)]">
-								{entity.slug}
-							</span>
-						</div>
 					{/if}
 					{@render endedBy()}
 					<!-- Compaction Badge (if session was compacted) -->
@@ -606,5 +679,6 @@
 				</div>
 			{/snippet}
 		</PageHeader>
+		{@render endingNotice()}
 	</div>
 {/if}

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/stores';
 	import { Menu, X, ChevronDown, Settings, Info } from 'lucide-svelte';
+	import LiveSessionsDock from '$lib/components/LiveSessionsDock.svelte';
 	import Icon from '$lib/components/icons/Icon.svelte';
 
 	let mobileMenuOpen = $state(false);
@@ -191,8 +192,10 @@
 				{/each}
 			</nav>
 
-			<!-- Right: settings + mobile toggle -->
-			<div class="flex items-center gap-1 justify-end">
+			<!-- Right: settings + mobile toggle; col-start-3 because the hidden nav leaves no middle item on phones -->
+			<div class="col-start-3 flex items-center gap-1 justify-end">
+				<!-- Live sessions sit in the bar, not floating over the page; hidden on /sessions, which lists them -->
+				<LiveSessionsDock />
 				<a
 					href="/about"
 					class="hidden md:flex p-2 rounded-lg hover:bg-[var(--bg-muted)] transition-colors text-[var(--text-muted)] hover:text-[var(--text-primary)]"
