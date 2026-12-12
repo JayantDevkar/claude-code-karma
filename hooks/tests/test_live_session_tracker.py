@@ -7,7 +7,9 @@ writes, and LIVE_SESSIONS_DIR is a module global we can point at tmp.
 
 from __future__ import annotations
 
+import io
 import json
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -935,3 +937,34 @@ def test_other_writes_reset_awaiting_background(live_dir, no_terminal, reset):
     assert _read_state(live_dir, "s-awb-6")["awaiting_background"] is True
     tracker._handle_event(reset)
     assert _read_state(live_dir, "s-awb-6")["awaiting_background"] is False
+
+
+# ---------------------------------------------------------------------------
+# UTF-8 input and git output (Windows locale is cp1252)
+# ---------------------------------------------------------------------------
+
+
+def _cp1252_stdin(payload: dict) -> io.TextIOWrapper:
+    """Hook JSON as Claude Code sends it (UTF-8), read through a cp1252 text stream."""
+    raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    return io.TextIOWrapper(io.BytesIO(raw), encoding="cp1252")
+
+
+def test_main_reads_non_ascii_hook_input_as_utf8(live_dir, monkeypatch):
+    cwd = "/Users/José/Ásia"
+    payload = {"hook_event_name": "UserPromptSubmit", "session_id": "s1", "cwd": cwd}
+    monkeypatch.setattr(sys, "stdin", _cp1252_stdin(payload))
+    tracker.main()
+    assert _read_state(live_dir, "s1")["cwd"] == cwd
+
+
+def test_resolve_git_root_keeps_non_ascii(monkeypatch):
+    def run(cmd, **kwargs):
+        raw = "/Users/José/Ásia\n/Users/José/Ásia/.git\n".encode("utf-8")
+        text = raw.decode(
+            kwargs.get("encoding") or "cp1252", errors=kwargs.get("errors") or "strict"
+        )
+        return subprocess.CompletedProcess(cmd, 0, stdout=text, stderr="")
+
+    monkeypatch.setattr(tracker.subprocess, "run", run)
+    assert tracker.resolve_git_root("/Users/José/Ásia") == "/Users/José/Ásia"

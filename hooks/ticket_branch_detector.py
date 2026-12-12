@@ -52,7 +52,7 @@ def _log(msg: str) -> None:
     try:
         LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
         ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        with LOG_PATH.open("a") as f:
+        with LOG_PATH.open("a", encoding="utf-8") as f:
             f.write(f"{ts} {msg}\n")
     except Exception:
         pass
@@ -63,7 +63,7 @@ def load_config() -> dict:
     if not CONFIG_PATH.exists():
         return DEFAULT_CONFIG
     try:
-        loaded = json.loads(CONFIG_PATH.read_text())
+        loaded = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
         if not isinstance(loaded, dict):
             return DEFAULT_CONFIG
         return {**DEFAULT_CONFIG, **loaded}
@@ -82,6 +82,8 @@ def git_current_branch(cwd: str) -> Optional[str]:
             cwd=cwd,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=2,
             check=False,
         )
@@ -184,7 +186,7 @@ def post_link(
 def main() -> None:
     """Hook entry point. Never raises, never blocks SessionStart."""
     try:
-        raw = sys.stdin.read()
+        raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
         if not raw:
             return
         payload = json.loads(raw)
