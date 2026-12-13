@@ -8,10 +8,12 @@ an entry it cannot read is left out, and a line in the problems list says so.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Callable
 
 STEP_KINDS = frozenset({"action", "decision", "approval", "merge", "message", "handoff", "check"})
-STEP_STATES = frozenset({"proposed", "approved", "done", "proven"})
+STEP_STATES = frozenset({"proposed", "approved", "claimed", "done", "proven"})
+ASSUMPTION_STATES = frozenset({"not checked", "checked", "corrected", "dropped"})
 OWNER_KINDS = frozenset({"peer", "lead", "user"})
 DECISION_KINDS = frozenset({"choice", "approval", "dev_action", "rule", "agreement", "design_call"})
 COMMITS_SHOWN = 10
@@ -19,6 +21,11 @@ STAGES = ("branch", "pr", "dev", "main")
 CREDIT_WAYS = frozenset({"output", "moment", "timing", "none"})
 FOUND_STATES = frozenset({"here", "gone", "rewritten"})
 JOIN_WORDS = frozenset({"lead", "agent", "named", "took_lead", "commit"})
+WORK_KEY_RE = re.compile(r"[A-Z][A-Z0-9]{0,9}-[0-9]{1,7}")
+# Record keys left out of the Work: read separately, or set by Karma and never taken from a record
+_NOT_COPIED = frozenset(
+    {"next", "problems", "decided", "reports", "lead_cwd", "can_continue", "continue_why"}
+)
 
 
 class _Unreadable(Exception):
@@ -154,6 +161,7 @@ _STEP = {
         "approve_command"
     ),
     "after": _texts,
+    "claim": _raw,
 }
 _DEV_LOG = _of_text("at repo text step tool")
 _ROUTINE = {**_of_text("name state at on since"), "count": _number}
@@ -183,6 +191,23 @@ _KEPT_COMMIT = {
 }
 _SESSION = {**_of_text("id name repo how replaced_at"), "decisions_read": _raw, "leads": _flag}
 _DROPPED = _of_text("key repo title")
+# The lead's questions, its handover, the assumptions, the flags and a check's claim
+_NEEDS_YOU = {**_of_text("at session"), "wrapped": _flag, "lines": _raw}
+_ASK_LINE = _of_text("sort text to draft pick pick_why first_at")
+_HANDOVER = {
+    **_of_text("at session who went_on"),
+    "present": _flag,
+    "wrapped": _flag,
+    "next": _texts,
+    "newer": _raw,
+    "rules": _raw,
+}
+_NEWER = {**_of_text("at who"), "next": _texts}
+_RULE = _of_text("id who at text")
+_ASSUMPTION = _of_text("key handle author text was state how at")
+_FLAGS = {"lines": _raw, "not_read": _texts}
+_FLAG_LINE = _of_text("kind text")
+_CLAIM = _of_text("how by at")
 # The record's words where karma's differ
 _HOW_WORDS = {"made_commit": "commit"}
 _FOUND_WORDS = {"in_repo": "here"}
@@ -222,11 +247,17 @@ def _decision(entry: dict[str, Any]) -> dict[str, Any]:
     return entry
 
 
-def _step(entry: dict[str, Any]) -> dict[str, Any]:
+def _step(entry: dict[str, Any], problems: list[str]) -> dict[str, Any]:
     entry["kind"], entry["raw_kind"] = _word(entry["kind"], STEP_KINDS)
     entry["state"], entry["raw_state"] = _word(entry["state"], STEP_STATES)
     entry["owner_kind"], entry["owner_name"], entry["raw_owner"] = _owner(entry.pop("owner"))
     entry["command"] = entry.pop("approve_command")
+    entry.update(_claim(entry.pop("claim"), problems, entry["id"]))
+    return entry
+
+
+def _assumption(entry: dict[str, Any]) -> dict[str, Any]:
+    entry["state"], entry["raw_state"] = _word(entry["state"], ASSUMPTION_STATES)
     return entry
 
 
@@ -283,6 +314,87 @@ def _brief(value: Any, problems: list[str]) -> dict[str, str] | None:
     except _Unreadable:
         problems.append("the brief in the record could not be read")
         return None
+
+
+def _part(
+    value: Any, schema: dict[str, Callable[[Any], Any]], what: str, problems: list[str]
+) -> dict[str, Any] | None:
+    """An object read field by field: a wrong field gets its default and a line; None when absent or no object."""
+    if value is None:
+        return None
+    try:
+        entry, bad = _fields(value, schema)
+    except _Unreadable:
+        problems.append(f"{what} in the record could not be read")
+        return None
+    if bad:
+        problems.append(
+            f"{_plural(bad, ('field', 'fields'))} of {what} in the record could not be read"
+        )
+    return entry
+
+
+def _asks(reports: Any, problems: list[str]) -> dict[str, Any] | None:
+    """The lead's questions; None when the record has no block, and every line keeps its number."""
+    found = reports.get("needs_you") if isinstance(reports, dict) else None
+    block = _part(found, _NEEDS_YOU, "the lead's questions", problems)
+    if block is None or not block["at"]:
+        return None
+    raw_lines = block["lines"]
+    if raw_lines is not None and not isinstance(raw_lines, list):
+        problems.append("the lines of the lead's questions in the record could not be read")
+        raw_lines = None
+    lines: list[dict[str, Any]] = []
+    unreadable = 0
+    for n, item in enumerate(raw_lines or [], 1):
+        try:
+            lines.append({"n": n, **_entry(item, _ASK_LINE), "read": True})
+        except _Unreadable:
+            lines.append({"n": n, **dict.fromkeys(_ASK_LINE, ""), "read": False})
+            unreadable += 1
+    if unreadable:
+        noun = _plural(unreadable, ("line", "lines"))
+        problems.append(f"{noun} of the lead's questions in the record could not be read")
+    return {
+        "at": block["at"],
+        "session": block["session"],
+        "wrapped": block["wrapped"],
+        "lines": lines,
+    }
+
+
+def _handover(value: Any, problems: list[str]) -> dict[str, Any] | None:
+    """What the last session left: its next steps, a newer plan and the rules; None when absent."""
+    block = _part(value, _HANDOVER, "the handover", problems)
+    if block is None:
+        return None
+    block["newer"] = _part(block["newer"], _NEWER, "the newer plan of the handover", problems)
+    noun = ("rule of the handover", "rules of the handover")
+    block["rules"] = _chain_entries(block["rules"], noun, _RULE, problems)
+    return block
+
+
+def _assumptions(reports: Any, problems: list[str]) -> list[dict[str, Any]]:
+    found = reports.get("assumptions") if isinstance(reports, dict) else None
+    return _read_list(
+        found, "assumptions", ("assumption", "assumptions"), _ASSUMPTION, problems, _assumption
+    )
+
+
+def _flags(value: Any, problems: list[str]) -> dict[str, Any] | None:
+    """The flags a Work carries: readable lines and the names of what was not read; None when absent."""
+    block = _part(value, _FLAGS, "the flags", problems)
+    if block is None:
+        return None
+    lines = _read_list(block["lines"], "the flag lines", ("flag", "flags"), _FLAG_LINE, problems)
+    return {"lines": lines, "not_read": block["not_read"]}
+
+
+def _claim(value: Any, problems: list[str], step: str = "") -> dict[str, str]:
+    """A step's claim as claim_how, claim_by and claim_at; one that cannot be read gives empty fields."""
+    whose = f"the claim of step {step}" if step else "a step's claim"
+    claim = _part(value, _CLAIM, whose, problems) or {}
+    return {f"claim_{name}": claim.get(name, "") for name in _CLAIM}
 
 
 def _ticket(entry: dict[str, Any], problems: list[str]) -> dict[str, Any]:
@@ -737,7 +849,7 @@ def normalize(raw: dict[str, Any], read_chain: bool = True) -> tuple[dict[str, A
         problems = _texts(raw.get("problems"))
     except _Unreadable:
         problems = []
-    work = {key: value for key, value in raw.items() if key not in ("next", "problems", "decided")}
+    work = {key: value for key, value in raw.items() if key not in _NOT_COPIED}
     # The record's own `sessions` is a list of ids; the model's is a list of entries
     work["sessions"] = []
     work["read"] = "none"
@@ -782,7 +894,13 @@ def normalize(raw: dict[str, Any], read_chain: bool = True) -> tuple[dict[str, A
         id_field="id",
     )
     steps = _read_list(
-        raw.get("steps"), "steps", ("step", "steps"), _STEP, problems, _step, id_field="id"
+        raw.get("steps"),
+        "steps",
+        ("step", "steps"),
+        _STEP,
+        problems,
+        lambda entry: _step(entry, problems),
+        id_field="id",
     )
     work["dev_log"] = _read_list(
         raw.get("dev_log"), "the dev log", ("dev log entry", "dev log entries"), _DEV_LOG, problems
@@ -797,9 +915,17 @@ def normalize(raw: dict[str, Any], read_chain: bool = True) -> tuple[dict[str, A
         problems.append("local-agent did not say which steps are next")
     work["steps"] = steps
     work["next_known"] = known
+    work["asks"], work["handover"], work["assumptions"], work["flags"] = None, None, [], None
     # Without it no stage, commit, session or proof is read, so read stays "none"
     if not read_chain:
         return work, problems
+    reports = raw.get("reports")
+    if reports is not None and not isinstance(reports, dict):
+        problems.append("the reports in the record could not be read")
+    work["asks"] = _asks(reports, problems)
+    work["handover"] = _handover(raw.get("handover"), problems)
+    work["assumptions"] = _assumptions(reports, problems)
+    work["flags"] = _flags(raw.get("flags"), problems)
     chain = raw.get("kept")
     if isinstance(chain, dict) and chain.get("present") is True:
         _kept(raw, work, problems)

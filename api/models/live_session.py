@@ -25,9 +25,9 @@ from datetime import datetime, timezone
 from enum import Enum
 from functools import cached_property
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 try:
     import aiofiles
@@ -234,6 +234,13 @@ class LiveSessionState(BaseModel):
             "cleared when work resumes."
         ),
     )
+    pending_call: Optional[Dict[str, Any]] = Field(
+        None,
+        description=(
+            "The call a PermissionRequest stopped the session on: {name, input}, with a small "
+            "safe input (program name, file name, description, first question). Never served."
+        ),
+    )
 
     # Terminal identity (resolved at SessionStart) — powers "open terminal"
     terminal: Optional[TerminalInfo] = Field(
@@ -249,6 +256,12 @@ class LiveSessionState(BaseModel):
     subagents: Dict[str, SubagentState] = Field(
         default_factory=dict, description="Active and completed subagents keyed by agent_id"
     )
+
+    @field_validator("pending_call", mode="before")
+    @classmethod
+    def _pending_call_is_a_dict_or_nothing(cls, value: Any) -> Optional[dict]:
+        # Anything else is dropped here: raising would lose the whole record.
+        return value if isinstance(value, dict) else None
 
     @classmethod
     def from_file(cls, path: Path) -> "LiveSessionState":

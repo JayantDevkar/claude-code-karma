@@ -1098,6 +1098,24 @@ class TerminalResumeResult(BaseModel):
     detail: str = Field(..., description="Human-readable detail about the attempt")
 
 
+class WorkContinueResult(BaseModel):
+    """What Continue did for a Work: raised its running lead, started a new one, waited, or failed."""
+
+    model_config = ConfigDict(frozen=True)
+
+    ok: bool = Field(..., description="Whether the action did what it set out to do")
+    action: Literal["focused", "launched", "waiting", "failed"] = Field(
+        ...,
+        description=(
+            "'focused' when a lead was already running (its terminal raised when it has one); "
+            "'launched' when a new terminal was opened; 'waiting' when one was opened a moment "
+            "ago and nothing new was started; 'failed' when nothing could be started"
+        ),
+    )
+    method: str = Field(..., description="Mechanism attempted (iterm-tab, terminal-window, ...)")
+    detail: str = Field(..., description="Human-readable detail about the attempt")
+
+
 class SessionResolveResult(BaseModel):
     """Resolution of a session UUID (or UUID prefix) to its dashboard location."""
 
@@ -1151,6 +1169,9 @@ class LiveSessionSummary(BaseModel):
     status: Literal[
         "starting", "active", "idle", "waiting", "stopped", "stale", "interrupted", "ended"
     ] = Field(..., description="Computed session status based on state and activity")
+    waiting_for: Optional[Literal["question", "plan", "permission"]] = Field(
+        None, description="What a waiting session has open; None unless its status is waiting"
+    )
     stop_error: Optional[Dict[str, Any]] = Field(
         None,
         description=(

@@ -15,10 +15,11 @@ macOS only for now, mirroring the focus service's platform support:
   and needs extra Accessibility trust — deliberately not done.
 
 SECURITY: the shell command is built entirely server-side. ``project_path``
-must come from Karma's own project resolution and ``session_uuid`` must be a
-validated UUID (the router enforces both); everything is still shell-quoted
+must come from Karma's own project resolution, ``session_uuid`` must be a
+validated UUID and ``work_key`` must fully match ``WORK_KEY_RE`` (the router
+enforces the first two, the builder the key); everything is still shell-quoted
 and AppleScript-escaped here as defense in depth. No caller-provided text
-may ever reach ``_build_command`` unvalidated.
+may ever reach ``_build_command`` or ``_build_continue_command`` unvalidated.
 
 Everything is best-effort and honest: ``launched=False`` plus a
 human-readable reason, never an exception.
@@ -26,12 +27,14 @@ human-readable reason, never an exception.
 
 from __future__ import annotations
 
+import re
 import shlex
 import subprocess
 import sys
 from typing import Any, Dict, Optional
 
 from services.terminal_focus import _app_is_running, _applescript_str, _run
+from services.works_record import WORK_KEY_RE
 
 # Launching runs a command in a brand-new shell; the safe default is the
 # terminal every macOS install has. iTerm2 is used only when the session's
@@ -48,6 +51,9 @@ _ITERM_LAUNCH_SCRIPT = (
     "end tell"
 )
 
+# Typed as keyboard input, one of these (Ctrl-C, Ctrl-U, CR) can cut the line short mid-quote.
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+
 _TERMINAL_LAUNCH_SCRIPT = (
     'tell application "Terminal"\n    do script "{command}"\n    activate\nend tell'
 )
@@ -56,6 +62,14 @@ _TERMINAL_LAUNCH_SCRIPT = (
 def _build_command(project_path: str, session_uuid: str) -> str:
     """The shell line typed into the new terminal, fully quoted."""
     return f"cd {shlex.quote(project_path)} && claude --resume {shlex.quote(session_uuid)}"
+
+
+def _build_continue_command(project_path: str, work_key: str) -> str:
+    """The shell line that starts a session on a Work; the key must fully match WORK_KEY_RE."""
+    if not WORK_KEY_RE.fullmatch(work_key):
+        raise ValueError(f"not a Work key: {work_key!r}")
+    prompt = f"continue work for {work_key}"
+    return f"cd {shlex.quote(project_path)} && claude {shlex.quote(prompt)}"
 
 
 def _osascript(script: str) -> Optional[str]:
@@ -69,25 +83,15 @@ def _osascript(script: str) -> Optional[str]:
     return None
 
 
-def launch_resume_in_terminal(
-    project_path: str,
-    session_uuid: str,
-    term_program: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Open a terminal at ``project_path`` and run ``claude --resume``.
-
-    ``term_program`` is the TERM_PROGRAM recorded when the session last ran,
-    used as a hint to resume in the same terminal app. Returns
-    ``{launched: bool, method: str, detail: str}``.
-    """
-    if sys.platform != "darwin":
+def _launch(command: str, term_program: Optional[str]) -> Dict[str, Any]:
+    """Type ``command`` into a new iTerm2 tab (when hinted and running) or a new Terminal window."""
+    if _CONTROL_CHARS.search(command):
         return {
             "launched": False,
             "method": "none",
-            "detail": "Resuming in a terminal is currently supported on macOS only.",
+            "detail": "The folder's name holds a control character, so nothing was typed.",
         }
 
-    command = _build_command(project_path, session_uuid)
     escaped = _applescript_str(command)
 
     if term_program == "iTerm.app" and _app_is_running('application "iTerm2"'):
@@ -108,3 +112,46 @@ def launch_resume_in_terminal(
             "detail": f"opened a Terminal window and ran: {command}",
         }
     return {"launched": False, "method": "terminal-window", "detail": err}
+
+
+def launch_resume_in_terminal(
+    project_path: str,
+    session_uuid: str,
+    term_program: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Open a terminal at ``project_path`` and run ``claude --resume``.
+
+    ``term_program`` is the TERM_PROGRAM recorded when the session last ran,
+    used as a hint to resume in the same terminal app. Returns
+    ``{launched: bool, method: str, detail: str}``.
+    """
+    if sys.platform != "darwin":
+        return {
+            "launched": False,
+            "method": "none",
+            "detail": "Resuming in a terminal is currently supported on macOS only.",
+        }
+
+    return _launch(_build_command(project_path, session_uuid), term_program)
+
+
+def launch_continue_in_terminal(
+    project_path: str,
+    work_key: str,
+    term_program: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Open a terminal at ``project_path`` and run ``claude 'continue work for KEY'``.
+
+    Raises ``ValueError`` when ``work_key`` does not fully match ``WORK_KEY_RE``;
+    only the quoted path and the validated key reach the shell. Returns what
+    :func:`launch_resume_in_terminal` returns.
+    """
+    command = _build_continue_command(project_path, work_key)
+    if sys.platform != "darwin":
+        return {
+            "launched": False,
+            "method": "none",
+            "detail": "Continuing a Work in a terminal is currently supported on macOS only.",
+        }
+
+    return _launch(command, term_program)

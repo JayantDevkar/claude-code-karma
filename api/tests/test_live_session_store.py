@@ -419,3 +419,35 @@ def test_reap_ignores_unparseable_captured_at(tmp_live_dir: Path, monkeypatch):
     path.write_text(json.dumps(data))
 
     assert live_session_store.reap_dead_sessions() == 0
+
+
+# ---------------------------------------------------------------------------
+# an ended record holds no pending call
+# ---------------------------------------------------------------------------
+
+_STORED_CALL = {"name": "Bash", "input": {"command": "curl", "description": "Fetch the page"}}
+
+
+def test_marking_a_record_ended_clears_the_pending_call(tmp_live_dir: Path, monkeypatch):
+    live_session_store.write_state("sess-call", state="WAITING", pending_call=_STORED_CALL)
+    live_session_store.mark_ended("sess-call", end_reason="session_handoff", last_hook="Reconciler")
+    ended = json.loads((tmp_live_dir / "sess-call.json").read_text())
+    assert ended["state"] == "ENDED"
+    assert ended["pending_call"] is None
+    assert "curl" not in json.dumps(ended)
+
+    _mock_liveness(monkeypatch, alive=False)
+    _write_raw(
+        tmp_live_dir,
+        "reaped",
+        session_id="reaped",
+        state="WAITING",
+        updated_at=_iso_ago(300),
+        terminal={"pid": 4242},
+        pending_call=_STORED_CALL,
+    )
+    assert live_session_store.reap_dead_sessions() == 1
+    reaped = json.loads((tmp_live_dir / "reaped.json").read_text())
+    assert reaped["state"] == "ENDED"
+    assert reaped["pending_call"] is None
+    assert "curl" not in json.dumps(reaped)
