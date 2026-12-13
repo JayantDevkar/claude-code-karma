@@ -41,6 +41,26 @@ def test_a_leading_assignment_is_never_the_program():
 
 
 @pytest.mark.parametrize(
+    "command",
+    [
+        "PASS=$(echo hunter2 | base64) curl https://x",
+        "X=`echo hunter2 x` cmd",
+        "TOKEN=$(gh auth token) curl -H x https://x",
+        "X=$(cat /Users/sam/billing/notes.txt | head -1) run",
+        "env FOO=$(echo a b) hunter2",
+        "X=$((1 + 2)) prog",
+    ],
+)
+def test_an_assignment_left_open_by_a_substitution_is_a_command(command):
+    assert phrase_for("Bash", _bash(command)) == "Running a command"
+    assert phrase_for("Bash", _bash(command, "Run it")) == "Run it · a command"
+
+
+def test_a_quoted_substitution_in_an_assignment_still_reads_the_program():
+    assert phrase_for("Bash", _bash('X="$(echo a b)" prog')) == "Running prog"
+
+
+@pytest.mark.parametrize(
     "command", ["$(cat secret) --x", "'quoted thing'", "/usr/bin/", "env", "/usr/bin/env FOO=1"]
 )
 def test_a_program_that_is_not_a_plain_name_is_a_command(command):

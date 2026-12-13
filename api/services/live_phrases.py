@@ -66,12 +66,23 @@ def _file_name(value: Any) -> str:
     return _PATH_SEP.split(value)[-1].strip() if isinstance(value, str) else ""
 
 
+def _left_open(word: str) -> bool:
+    """A word that a substitution left open, so the rest of the command line is still its value."""
+    return (
+        word.count("(") != word.count(")")
+        or word.count("{") != word.count("}")
+        or word.count("`") % 2 == 1
+    )
+
+
 def _program(command: str) -> str:
     try:
         words = shlex.split(command, posix=True)
     except ValueError:
         return "a command"
     while words and (words[0].rsplit("/", 1)[-1] == "env" or _ASSIGNMENT.match(words[0])):
+        if _ASSIGNMENT.match(words[0]) and _left_open(words[0]):
+            return "a command"
         words.pop(0)
     if not words:
         return "a command"

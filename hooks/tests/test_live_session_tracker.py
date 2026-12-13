@@ -1068,12 +1068,19 @@ _COMMANDS = [
     "a" * 40,
     "a" * 41,
     "$(whoami) x",
+    "PASS=$(echo hunter2 | base64) curl https://x",
+    "X=`echo hunter2 x` cmd",
+    "TOKEN=$(gh auth token) curl -H x https://x",
+    "X=$(cat /Users/sam/billing/notes.txt | head -1) run",
+    "env FOO=$(echo a b) hunter2",
+    "X=$((1 + 2)) prog",
+    'X="$(echo a b)" prog',
 ]
 
 _PIECES = [
     "env", "/usr/bin/env", "FOO=1", "BAR=", "ls", "-x", "--y", "'a b'", '"q r"', "/bin/ls", "a/b/c", "x;y",
     "$HOME", "\\", "'", '"', "\u00e9", "a" * 41, "a.b+c-d_e", "<<EOF", "|", "&&", "#c", "A=b=c",
-    "env=", "1=2", "_=x",
+    "env=", "1=2", "_=x", "X=$(echo a b)", "Y=`echo c d`", "Z=${A:-a b}", 'Q="$(echo e f)"',
 ]  # fmt: skip
 
 

@@ -501,6 +501,15 @@ def _one_line(text: str) -> str:
     return " ".join(text.split())
 
 
+def _left_open(word: str) -> bool:
+    """A word that a substitution left open, so the rest of the command line is still its value."""
+    return (
+        word.count("(") != word.count(")")
+        or word.count("{") != word.count("}")
+        or word.count("`") % 2 == 1
+    )
+
+
 def _program_name(command: str) -> str:
     """A shell command's program name, or ""; the API's ``_program`` rule (a test compares them)."""
     try:
@@ -508,6 +517,8 @@ def _program_name(command: str) -> str:
     except ValueError:
         return ""
     while words and (words[0].rsplit("/", 1)[-1] == "env" or _ASSIGNMENT.match(words[0])):
+        if _ASSIGNMENT.match(words[0]) and _left_open(words[0]):
+            return ""
         words.pop(0)
     if not words:
         return ""
