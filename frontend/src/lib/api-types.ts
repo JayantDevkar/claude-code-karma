@@ -798,7 +798,7 @@ export interface LiveSessionSummary {
 	// Remote Control toggle (session-page only; null on list endpoints)
 	remote_control?: RemoteControlState | null;
 	can_remote_control?: boolean;
-	/** What the session waits on the user for, read from its transcript; null or absent when nothing */
+	/** What the session waits on the user for, from the call the hook stored, else its transcript; null or absent when nothing */
 	waiting_for?: 'question' | 'plan' | 'permission' | null;
 }
 
