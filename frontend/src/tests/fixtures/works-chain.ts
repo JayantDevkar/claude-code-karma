@@ -1,8 +1,12 @@
 import type {
+	AskLine,
 	RepoCredit,
 	Work,
+	WorkAsks,
+	WorkAssumption,
 	WorkBranch,
 	WorkCommit,
+	WorkHandover,
 	WorkPeer,
 	WorkSession,
 	WorkStage,
@@ -152,7 +156,63 @@ const step = (
 	draft: '',
 	command: '',
 	ready: false,
+	claim_how: '',
+	claim_by: '',
+	claim_at: '',
 	...over
+});
+
+/** A question line the lead asks the user */
+export const askLine = (n: number, text: string, more: Partial<AskLine> = {}): AskLine => ({
+	n,
+	sort: 'decide',
+	text,
+	to: '',
+	draft: '',
+	pick: '',
+	pick_why: '',
+	first_at: '',
+	read: true,
+	...more
+});
+
+export const asks = (lines: AskLine[], more: Partial<WorkAsks> = {}): WorkAsks => ({
+	at: '',
+	session: '',
+	wrapped: false,
+	lines,
+	...more
+});
+
+/** A handover that is there, with nothing in it yet */
+export const handover = (more: Partial<WorkHandover> = {}): WorkHandover => ({
+	present: true,
+	wrapped: false,
+	at: '',
+	session: '',
+	who: '',
+	went_on: '',
+	next: [],
+	newer: null,
+	rules: [],
+	...more
+});
+
+export const assumption = (
+	handle: string,
+	state: string,
+	more: Partial<WorkAssumption> = {}
+): WorkAssumption => ({
+	key: handle.toLowerCase(),
+	handle,
+	author: '',
+	text: `The ${handle} assumption`,
+	was: '',
+	state,
+	raw_state: '',
+	how: '',
+	at: '',
+	...more
 });
 
 const task = (over: Partial<WorkTask> & Pick<WorkTask, 'id' | 'repo' | 'ticket'>): WorkTask => ({
@@ -206,6 +266,13 @@ const work = (
 	repo_last: [],
 	lead_busy: false,
 	lead_reads_decisions: null,
+	asks: null,
+	handover: null,
+	assumptions: [],
+	flags: null,
+	lead_cwd: '',
+	can_continue: false,
+	continue_why: '',
 	...over
 });
 
@@ -611,7 +678,84 @@ export const KEPT: Work = work({
 			at: at(2, 12)
 		})
 	],
-	next_known: true
+	next_known: true,
+	asks: asks(
+		[
+			askLine(1, 'Should the export split its files at 500 rows or at 5,000?', {
+				pick: '500',
+				pick_why: 'Smaller files finish inside the retry window.',
+				first_at: '2026-12-10T16:05:00.000Z'
+			}),
+			askLine(2, "Run the hourly schedule on UTC or on each customer's time zone?", {
+				first_at: '2026-12-11T09:20:00.000Z'
+			}),
+			askLine(3, 'Tell Sam the sample export is ready to try', {
+				sort: 'send',
+				to: 'Sam',
+				draft: 'The sample export is ready. Could you try it on your side?',
+				first_at: '2026-12-11T14:00:00.000Z'
+			}),
+			askLine(4, "The partner's upload limit is not written anywhere yet", {
+				sort: '',
+				first_at: '2026-12-11T17:30:00.000Z'
+			})
+		],
+		{
+			at: '2026-12-11T17:40:00.000Z',
+			session: '66666666-6666-6666-6666-666666666666',
+			wrapped: true
+		}
+	),
+	handover: handover({
+		wrapped: true,
+		at: '2026-12-11T18:00:00.000Z',
+		session: '66666666-6666-6666-6666-666666666666',
+		who: 'export-lead',
+		went_on: '2026-12-11T18:20:00.000Z',
+		next: [
+			'Open the pull request for the hourly schedule',
+			'Ask Sam which file size the partner prefers'
+		],
+		newer: {
+			at: '2026-12-12T08:10:00.000Z',
+			who: 'export-night',
+			next: ['Run the export on the sample file again']
+		},
+		rules: [
+			{
+				id: 'r1',
+				who: 'Sam',
+				at: '2026-12-08T12:00:00.000Z',
+				text: "Never run the export against the partner's live endpoint"
+			},
+			{
+				id: 'r2',
+				who: 'Sam',
+				at: '2026-12-09T15:30:00.000Z',
+				text: 'Ask before changing the file name format'
+			}
+		]
+	}),
+	assumptions: [
+		assumption('A1', 'not checked', {
+			author: 'export-lead',
+			text: 'The collector writes one rollup on the hour, every hour',
+			at: '2026-12-09T10:00:00.000Z'
+		}),
+		assumption('A2', 'checked', {
+			author: 'export-lead',
+			text: 'The partner accepts files up to 50 MB',
+			how: "Read the limit in the partner's upload guide",
+			at: '2026-12-10T11:30:00.000Z'
+		}),
+		assumption('A3', 'corrected', {
+			author: 'export-night',
+			text: 'The partner reads times in UTC',
+			was: "The partner reads times in each customer's time zone",
+			how: "Sam confirmed it in the partner's support chat",
+			at: '2026-12-11T08:45:00.000Z'
+		})
+	]
 });
 
 /** The same Work with n tickets in a repo: its own first, then copies of its first ticket's stages under new keys */

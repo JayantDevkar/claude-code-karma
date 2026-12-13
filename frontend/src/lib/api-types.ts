@@ -798,6 +798,8 @@ export interface LiveSessionSummary {
 	// Remote Control toggle (session-page only; null on list endpoints)
 	remote_control?: RemoteControlState | null;
 	can_remote_control?: boolean;
+	/** What the session waits on the user for, read from its transcript; null or absent when nothing */
+	waiting_for?: 'question' | 'plan' | 'permission' | null;
 }
 
 /** Current Remote Control state for a session, read from its transcript. */
@@ -2427,7 +2429,7 @@ export interface WorkStepRec {
 	owner_kind: string;
 	owner_name: string;
 	raw_owner: string;
-	/** proposed | approved | done | proven | other */
+	/** proposed | approved | claimed | done | proven | other */
 	state: string;
 	raw_state: string;
 	after: string[];
@@ -2442,6 +2444,10 @@ export interface WorkStepRec {
 	command: string;
 	/** local-agent listed the step as one that can start now */
 	ready: boolean;
+	/** How the lead says it met a check, by whom and when; empty when nobody claimed it */
+	claim_how: string;
+	claim_by: string;
+	claim_at: string;
 }
 
 export interface DevLogEntry {
@@ -2450,6 +2456,78 @@ export interface DevLogEntry {
 	text: string;
 	step: string;
 	tool: string;
+}
+
+/** One line of what the lead asks the user; a line that could not be read keeps its number */
+export interface AskLine {
+	n: number;
+	sort: string;
+	text: string;
+	to: string;
+	draft: string;
+	/** The lead's own pick, and why */
+	pick: string;
+	pick_why: string;
+	first_at: string;
+	read: boolean;
+}
+
+export interface WorkAsks {
+	at: string;
+	session: string;
+	wrapped: boolean;
+	lines: AskLine[];
+}
+
+export interface WorkRule {
+	id: string;
+	who: string;
+	at: string;
+	text: string;
+}
+
+/** A plan written after the last wrap-up */
+export interface NewerPlan {
+	at: string;
+	who: string;
+	next: string[];
+}
+
+/** Where the last session left the Work */
+export interface WorkHandover {
+	present: boolean;
+	wrapped: boolean;
+	at: string;
+	session: string;
+	who: string;
+	went_on: string;
+	next: string[];
+	newer: NewerPlan | null;
+	rules: WorkRule[];
+}
+
+export interface WorkAssumption {
+	key: string;
+	handle: string;
+	author: string;
+	text: string;
+	/** What the assumption said before it was corrected */
+	was: string;
+	/** not checked | checked | corrected | dropped | other */
+	state: string;
+	raw_state: string;
+	how: string;
+	at: string;
+}
+
+export interface FlagLine {
+	kind: string;
+	text: string;
+}
+
+export interface WorkFlags {
+	lines: FlagLine[];
+	not_read: string[];
 }
 
 export interface Work {
@@ -2489,6 +2567,15 @@ export interface Work {
 	lead_busy: boolean;
 	/** null when the record does not say */
 	lead_reads_decisions: boolean | null;
+	/** null when the record holds no block of questions, handover or flags */
+	asks: WorkAsks | null;
+	handover: WorkHandover | null;
+	assumptions: WorkAssumption[];
+	flags: WorkFlags | null;
+	/** Where Continue opens a terminal, and whether it may */
+	lead_cwd: string;
+	can_continue: boolean;
+	continue_why: string;
 }
 
 export interface WorksResponse {
@@ -2497,4 +2584,65 @@ export interface WorksResponse {
 	source: 'local-agent' | 'records';
 	detail: string | null;
 	fetched_at: string;
+}
+
+export interface AgentActivity {
+	agent_id: string;
+	name: string;
+	type: string;
+	description: string;
+	status: string;
+	started_at: string;
+	completed_at: string;
+	doing: string;
+}
+
+export interface WaitingFor {
+	kind: 'question' | 'plan' | 'permission';
+	text: string;
+}
+
+export interface SessionActivity {
+	session_id: string;
+	status: string;
+	updated_at: string;
+	waiting: WaitingFor | null;
+	doing: string;
+	agents: AgentActivity[];
+}
+
+export interface WorkActivity {
+	key: string;
+	at: string;
+	sessions: SessionActivity[];
+}
+
+export interface DiaryLeft {
+	kind: string;
+	what: string;
+	remedy: string;
+}
+
+export interface DiaryFact {
+	kind: string;
+	at: string;
+	text: string;
+	ok: boolean | null;
+	url: string;
+}
+
+export interface WorkDiary {
+	read: boolean;
+	reason: string;
+	flags: string[];
+	left: DiaryLeft[];
+	done: DiaryFact[];
+	last: DiaryFact | null;
+}
+
+export interface WorkContinueResult {
+	ok: boolean;
+	action: 'focused' | 'launched' | 'waiting' | 'failed';
+	method: string;
+	detail: string;
 }

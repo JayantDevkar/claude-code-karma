@@ -16,6 +16,13 @@ const list = (parent: Level, key: string): unknown[] => {
 	return value;
 };
 
+const part = (parent: Level, key: string): Level => {
+	const value = parent[key];
+	if (!value || typeof value !== 'object' || Array.isArray(value))
+		throw new Error(`${key} is not an object`);
+	return value as Level;
+};
+
 /** One entry of each level the page reads: the first of its kind anywhere in the Work */
 function levels(work: Level): [string, Level][] {
 	const tickets = list(work, 'tickets') as Level[];
@@ -26,6 +33,8 @@ function levels(work: Level): [string, Level][] {
 		tasks.flatMap((t) => list(t, 'proofs')),
 		'proof'
 	);
+	const asks = part(work, 'asks');
+	const handover = part(work, 'handover');
 	return [
 		['Work', work],
 		['ticket', firstOf(tickets, 'ticket')],
@@ -37,7 +46,14 @@ function levels(work: Level): [string, Level][] {
 		['credit', firstOf(list(work, 'repo_credits'), 'credit')],
 		['dropped ticket', firstOf(list(work, 'dropped'), 'dropped ticket')],
 		['task', firstOf(tasks, 'task')],
-		['proof', proof]
+		['proof', proof],
+		['asks', asks],
+		['ask line', firstOf(list(asks, 'lines'), 'ask line')],
+		['handover', handover],
+		['newer plan', part(handover, 'newer')],
+		['rule', firstOf(list(handover, 'rules'), 'rule')],
+		['assumption', firstOf(list(work, 'assumptions'), 'assumption')],
+		['step', firstOf(list(work, 'steps'), 'step')]
 	];
 }
 
