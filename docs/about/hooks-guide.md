@@ -39,9 +39,9 @@ Claude Code Karma ships three hook scripts in the `hooks/` directory.
 
 ### 1. live_session_tracker.py
 
-**Purpose:** Tracks session state in real time across 10 hook events.
+**Purpose:** Tracks session state in real time across 11 hook events.
 
-**Events handled:** SessionStart, SessionEnd, Stop, StopFailure, Interrupt (user interrupts a turn; Claude Code 2.1.335+), SubagentStart, SubagentStop, PostToolUse, UserPromptSubmit, Notification
+**Events handled:** SessionStart, SessionEnd, Stop, StopFailure, Interrupt (user interrupts a turn; Claude Code 2.1.335+), SubagentStart, SubagentStop, PostToolUse, UserPromptSubmit, Notification, PermissionRequest
 
 **State machine:**
 
@@ -59,6 +59,8 @@ STARTING ──> LIVE ──> WAITING ──> STOPPED ──> ENDED
 - **STOPPED** — Main agent has stopped
 - **STALE** — No heartbeat received within timeout
 - **ENDED** — Session has formally ended
+
+PermissionRequest does not change the state. It records the call the session is stopped on (the tool's name and a few safe parts of its input: a program name, a file's name, a description, the first question; never a command line or a folder), so the dashboard can say what the session waits on.
 
 State is written to `~/.claude_karma/live-sessions/{slug}.json`. The API reads these files to serve the `/live-sessions` endpoint.
 
@@ -230,6 +232,15 @@ Add hook registrations to your Claude Code settings file (`~/.claude/settings.js
       }
     ],
     "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/live_session_tracker.py",
+            "timeout": 5
+          }
+        ]
+      },
       {
         "hooks": [
           {
