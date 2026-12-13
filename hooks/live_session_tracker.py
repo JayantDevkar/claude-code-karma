@@ -20,13 +20,22 @@ Hook → state mapping:
 - PostToolUse → LIVE
 - Notification(permission_prompt | elicitation_dialog | elicitation_url_dialog) → WAITING
 - Notification(idle_prompt) → STALE (unless already WAITING)
+- PermissionRequest → the state stays as it is (WAITING comes from the Notification that follows);
+  ``pending_call`` records the call the session is stopped on (see below)
 - Stop (stop_hook_active=false) → STOPPED; running subagents absent from the payload's
   ``background_tasks`` (when it is a list) → interrupted; ``awaiting_background`` says
-  whether any were still running (only a compact SessionStart keeps it, other writes reset it)
+  whether any were still running (compact SessionStart and PermissionRequest keep it; others reset)
 - Interrupt → STOPPED (unless INTERRUPTED or ENDED; ignored with agent_id)
 - StopFailure → INTERRUPTED (with agent_id: that subagent → error instead)
 - SubagentStop → subagent completed (no record and no agent_type, e.g. compaction → ignored)
 - SessionEnd → ENDED (with end_reason; end_reason is None in every other state)
+
+``pending_call`` is ``{"name": TOOL, "input": SMALL_DICT}``: a PermissionRequest's tool name
+and a few safe parts of its input (a shell call's program name, never the command line; a
+file's name, never its folder; a description; the first question's text). It is replaced by
+every PermissionRequest and cleared by a PostToolUse of that tool, UserPromptSubmit, a Stop
+that writes, Interrupt, a main-session StopFailure, SessionEnd, a SessionStart that is not a
+compaction and an elicitation Notification. Everything else keeps it.
 
 Files are always keyed by ``session_id``. The legacy slug-based filename
 scheme was removed — Claude Code never emits a top-level ``slug`` field
@@ -39,6 +48,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
 import traceback
@@ -72,6 +83,19 @@ ERROR_LOG = LIVE_SESSIONS_DIR / ".errors.log"
 _WAITING_NOTIFICATIONS = frozenset(
     {"permission_prompt", "elicitation_dialog", "elicitation_url_dialog"}
 )
+# The ones that mean the session now waits on something other than a tool call.
+_ELICITATION_NOTIFICATIONS = frozenset({"elicitation_dialog", "elicitation_url_dialog"})
+
+# "Leave the stored call as it is": None is a real value, so it cannot be the default.
+_KEEP: Any = object()
+
+_MAX_CALL_NAME = 80
+_MAX_CALL_TEXT = 120
+_MAX_CALL_FILE = 200
+_MAX_PROGRAM = 40
+_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+_PROGRAM = re.compile(r"[A-Za-z0-9._+-]+")
+_PATH_SEP = re.compile(r"[\\/]")
 
 
 def _log_error(detail: str) -> None:
@@ -473,6 +497,72 @@ def _stop_error(hook: Any) -> Dict[str, Any]:
     }
 
 
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _program_name(command: str) -> str:
+    """A shell command's program name, or ""; the API's ``_program`` rule (a test compares them)."""
+    try:
+        words = shlex.split(command, posix=True)
+    except ValueError:
+        return ""
+    while words and (words[0].rsplit("/", 1)[-1] == "env" or _ASSIGNMENT.match(words[0])):
+        words.pop(0)
+    if not words:
+        return ""
+    program = words[0].rsplit("/", 1)[-1]
+    if words[0].startswith("-") or program.startswith("-") or len(program) > _MAX_PROGRAM:
+        return ""
+    return program if _PROGRAM.fullmatch(program) else ""
+
+
+def _file_name(path: str) -> str:
+    """The last part of a path, never a folder; cut to a short length."""
+    return _PATH_SEP.split(path)[-1].strip()[:_MAX_CALL_FILE]
+
+
+def _call_input(tool_input: Any) -> Dict[str, Any]:
+    """The few safe parts of a tool's input; any other key or value type is left out."""
+    if not isinstance(tool_input, dict):
+        return {}
+    kept: Dict[str, Any] = {}
+    command = tool_input.get("command")
+    if isinstance(command, str):
+        kept["command"] = _program_name(command)
+    description = tool_input.get("description")
+    if isinstance(description, str):
+        kept["description"] = _one_line(description)[:_MAX_CALL_TEXT]
+    for key in ("file_path", "notebook_path"):
+        path = tool_input.get(key)
+        if isinstance(path, str):
+            kept[key] = _file_name(path)
+    background = tool_input.get("run_in_background")
+    if isinstance(background, bool):
+        kept["run_in_background"] = background
+    questions = tool_input.get("questions")
+    first = questions[0] if isinstance(questions, list) and questions else None
+    if isinstance(first, dict) and isinstance(first.get("question"), str):
+        kept["questions"] = [{"question": _one_line(first["question"])[:_MAX_CALL_TEXT]}]
+    return kept
+
+
+def _call_name(value: Any) -> Optional[str]:
+    """A tool name as stored (cut to 80 characters); None unless it is a non-empty string."""
+    return value[:_MAX_CALL_NAME] if isinstance(value, str) and value else None
+
+
+def _pending_call(data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The call a PermissionRequest is about, cut down to what is safe to keep; None if odd."""
+    try:
+        name = _call_name(data.get("tool_name"))
+        if name is None:
+            return None
+        return {"name": name, "input": _call_input(data.get("tool_input"))}
+    except Exception:  # noqa: BLE001 — an odd payload must not stop the record being written
+        return None
+
+
 def write_state(
     session_id: str,
     state: str,
@@ -489,6 +579,8 @@ def write_state(
     stop_error: Optional[Dict[str, Any]] = None,
     keep_current_state: bool = False,
     running_subagent_ids: Optional[Collection[str]] = None,
+    pending_call: Any = _KEEP,
+    clear_call_named: Optional[str] = None,
 ) -> None:
     """Write session state to disk under an exclusive lock.
 
@@ -500,6 +592,8 @@ def write_state(
     ``keep_current_state`` keeps the on-disk state unless it is missing or
     ENDED, where ``state`` is the fallback. ``running_subagent_ids`` marks
     every other running subagent ``interrupted`` and sets ``awaiting_background``.
+    ``pending_call`` replaces the stored call (None clears it); left at its default the
+    stored call stays, unless ``clear_call_named`` is that call's name.
     """
     now = datetime.now(timezone.utc).isoformat()
     target_path = get_state_path(session_id)
@@ -556,6 +650,16 @@ def write_state(
         else:
             new_data["last_notification_message"] = existing.get("last_notification_message")
 
+        if pending_call is not _KEEP:
+            new_data["pending_call"] = pending_call
+        else:
+            stored = existing.get("pending_call")
+            if not isinstance(stored, dict) or (
+                clear_call_named is not None and stored.get("name") == clear_call_named
+            ):
+                stored = None
+            new_data["pending_call"] = stored
+
         # Why the last turn failed: kept through ENDED, cleared once work resumes.
         if stop_error is not None:
             new_data["stop_error"] = stop_error
@@ -584,7 +688,7 @@ def write_state(
                     _stamp_finished(record, "interrupted", now_dt)
         new_data["subagents"] = subagents
 
-        # Only a Stop with a background_tasks list (or a compact keeping its state) can set this.
+        # Only a Stop with a background_tasks list sets this; a write that keeps the state keeps it.
         if running_subagent_ids is not None:
             new_data["awaiting_background"] = bool(running_subagent_ids)
         elif kept:
@@ -654,14 +758,21 @@ def _handle_event(data: Dict[str, Any]) -> None:
             agent_type=agent_type,
             terminal=resolve_terminal(),
             keep_current_state=compact,
+            pending_call=_KEEP if compact else None,
         )
 
     elif hook_name == "UserPromptSubmit":
-        write_state(session_id, "LIVE", data)
+        write_state(session_id, "LIVE", data, pending_call=None)
 
     elif hook_name == "PostToolUse":
         # A straggling tool hook (e.g. a background subagent's) must not undo INTERRUPTED.
-        write_state(session_id, "LIVE", data, skip_if_current_state=("INTERRUPTED",))
+        write_state(
+            session_id,
+            "LIVE",
+            data,
+            skip_if_current_state=("INTERRUPTED",),
+            clear_call_named=_call_name(data.get("tool_name")),
+        )
 
     elif hook_name == "Notification":
         notification_type = _get(hook, "notification_type", "") or ""
@@ -673,6 +784,8 @@ def _handle_event(data: Dict[str, Any]) -> None:
                 data,
                 pending_permission_message=message,
                 last_notification_message=message,
+                # An elicitation waits on something other than the stored call.
+                pending_call=None if notification_type in _ELICITATION_NOTIFICATIONS else _KEEP,
             )
         elif notification_type == "idle_prompt":
             # WAITING and INTERRUPTED outrank STALE; the check runs inside the write lock.
@@ -685,14 +798,17 @@ def _handle_event(data: Dict[str, Any]) -> None:
             )
 
     elif hook_name == "PermissionRequest":
-        # Permission requests are essentially a richer WAITING signal.
+        # Records the call only; WAITING comes from the Notification that follows.
         message = _get(hook, "message")
         write_state(
             session_id,
-            "WAITING",
+            "LIVE",
             data,
             pending_permission_message=message,
             last_notification_message=message,
+            skip_if_current_state=("ENDED",),
+            keep_current_state=True,
+            pending_call=_pending_call(data),
         )
 
     elif hook_name == "Stop":
@@ -705,13 +821,18 @@ def _handle_event(data: Dict[str, Any]) -> None:
                 "STOPPED",
                 data,
                 running_subagent_ids=_running_subagent_ids(data.get("background_tasks")),
+                pending_call=None,
             )
 
     elif hook_name == "Interrupt":
         # The payload's `source` is who interrupted, not the session source — don't store it.
         if not _get(hook, "agent_id"):
             write_state(
-                session_id, "STOPPED", data, skip_if_current_state=("INTERRUPTED", "ENDED")
+                session_id,
+                "STOPPED",
+                data,
+                skip_if_current_state=("INTERRUPTED", "ENDED"),
+                pending_call=None,
             )
 
     elif hook_name == "StopFailure":
@@ -723,7 +844,7 @@ def _handle_event(data: Dict[str, Any]) -> None:
                 session_id, agent_id, stop_error, _text_field(hook, "agent_type")
             )
         else:
-            write_state(session_id, "INTERRUPTED", data, stop_error=stop_error)
+            write_state(session_id, "INTERRUPTED", data, stop_error=stop_error, pending_call=None)
 
     elif hook_name == "SubagentStart":
         agent_id = _get(hook, "agent_id")
@@ -741,7 +862,7 @@ def _handle_event(data: Dict[str, Any]) -> None:
 
     elif hook_name == "SessionEnd":
         reason = _get(hook, "reason")
-        write_state(session_id, "ENDED", data, end_reason=reason)
+        write_state(session_id, "ENDED", data, end_reason=reason, pending_call=None)
 
 
 def main() -> None:
