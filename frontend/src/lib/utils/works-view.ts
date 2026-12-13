@@ -63,6 +63,7 @@ const asksTheUser = (step: WorkStepRec) =>
 	step.owner_kind === 'user' && step.ready && step.state === 'proposed';
 
 export function stepStatus(step: WorkStepRec): { label: string; tone: ViewTone } {
+	if (step.state === 'claimed') return { label: 'Claimed', tone: 'idle' };
 	if (step.kind === 'check') {
 		return isProven(step)
 			? { label: 'Proven', tone: 'idle' }

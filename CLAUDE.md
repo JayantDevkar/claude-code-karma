@@ -155,19 +155,22 @@ Project (entry point)
 | GET | `/projects/{encoded_name}` | Project details with sessions |
 | GET | `/sessions/{uuid}` | Session details |
 | GET | `/sessions/resolve/{short_id}` | Resolve a UUID or UUID prefix to its project (powers `/s/` short links) |
-| POST | `/sessions/{uuid}/resume-in-terminal` | Focus the session's terminal if live, else open a terminal running `claude --resume` (localhost-only) |
+| POST | `/sessions/{uuid}/resume-in-terminal` | Focus the session's terminal if live, else open a terminal running `claude --resume` (refuses other web origins; no loopback check) |
 | GET | `/sessions/{uuid}/timeline` | Event timeline |
 | GET | `/sessions/{uuid}/tools` | Tool usage |
 | GET | `/sessions/{uuid}/file-activity` | File operations |
 | GET | `/sessions/{uuid}/subagents` | Subagent activity |
 | GET | `/analytics/projects/{encoded_name}` | Project analytics |
 | GET | `/live-sessions` | Real-time session state |
-| POST | `/live-sessions/{id}/focus-terminal` | Raise the session's terminal window |
+| POST | `/live-sessions/{id}/focus-terminal` | Raise the session's terminal window (refuses other web origins; no loopback check) |
 | GET | `/agents` | Agent listing |
 | GET | `/skills` | Skill usage |
 | GET | `/history/archived` | Prompts kept in `~/.claude/history.jsonl` after their sessions were cleaned up (powers `/archived`) |
-| GET | `/works` | Works from local-agent with their record; read-only |
+| GET | `/works` | Works from local-agent with their record, questions and flags; read-only |
+| GET | `/works/{key}/activity` | What each live session of a Work is doing or waiting on; never runs local-agent |
+| GET | `/works/{key}/diary` | What a Work's sessions did and left behind (`?refresh=true` skips the 60 s cache) |
 | GET | `/works/{key}/tasks/{task_id}` | A task's raw request and reply |
+| POST | `/works/{key}/continue-in-terminal` | For a Work whose listed lead is not running: raise the lead if it turns out to be running, else open a terminal in the lead's folder and type `claude 'continue work for KEY'`; a listed lead that is busy or idle gets 409 and nothing is raised (macOS only; only from Karma's own dashboard on this machine: trusted Origin, `X-Karma-Works: 1` header, loopback caller) |
 | GET | `/settings` | User preferences |
 | GET/POST/PUT/DELETE | `/desktop-app/{status,install,autostart}` | Install/manage the native desktop launcher (localhost-only) |
 
@@ -210,7 +213,7 @@ Type-safe Pydantic models for Claude Code's 24 hook types (see `captain-hook/CLA
 | StopFailure | Turn ended by API error or limit | No |
 | Interrupt | User interrupted a turn | No |
 | PreCompact | Context compaction | No |
-| PermissionRequest | Permission dialog | Yes |
+| PermissionRequest | Permission dialog (the tracker records the call; the state stays) | Yes |
 | Notification | System notification | No |
 
 ```python

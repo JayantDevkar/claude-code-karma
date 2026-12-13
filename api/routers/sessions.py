@@ -5,7 +5,6 @@ Phase 3: HTTP caching with conditional request support.
 """
 
 import heapq
-import json
 import logging
 import re
 import sqlite3
@@ -108,6 +107,9 @@ from schemas import (
     TerminalResumeResult,
     TodoItemSchema,
 )
+from services.session_folder import UUID_RE as _UUID_RE
+from services.session_folder import find_session_files as _find_session_files
+from services.session_folder import session_cwd as _session_cwd
 from services.session_lookup import (
     _is_valid_session_filename,
     find_session,
@@ -1912,65 +1914,8 @@ def set_session_title(uuid: str, request: SetTitleRequest):
 # Short-link resolution + focus-or-resume
 # ---------------------------------------------------------------------------
 
-_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 # Short ids are UUID prefixes (statusline links use the first 8 hex chars).
 _SHORT_ID_RE = re.compile(r"^[0-9a-f][0-9a-f-]{5,35}$")
-
-
-def _find_session_files(uuid_prefix: str) -> list[tuple[Path, str]]:
-    """All session JSONLs whose uuid starts with ``uuid_prefix``.
-
-    Returns (jsonl_path, project_encoded_name) pairs. The prefix is validated
-    by the caller, so it is safe to embed in a glob pattern.
-    """
-    from services.session_roots import get_remote_dirs
-    from utils import is_encoded_project_dir
-
-    projects_dir = settings.projects_dir
-    matches: list[tuple[Path, str]] = []
-    for encoded_dir in projects_dir.iterdir() if projects_dir.exists() else ():
-        if not encoded_dir.is_dir() or not is_encoded_project_dir(encoded_dir.name):
-            continue
-        exact = encoded_dir / f"{uuid_prefix}.jsonl"
-        if exact.exists():
-            return [(exact, encoded_dir.name)]
-        for jsonl in encoded_dir.glob(f"{uuid_prefix}*.jsonl"):
-            if not jsonl.name.startswith("agent-"):
-                matches.append((jsonl, encoded_dir.name))
-    # Synced copies from other machines, attributed to their canonical project
-    seen = {(name, p.stem) for p, name in matches}
-    for rd in get_remote_dirs():
-        exact = rd.path / f"{uuid_prefix}.jsonl"
-        if exact.exists():
-            # Same rule as the local loop: an exact id is unambiguous, prefix hits are moot
-            return [(exact, rd.canonical)]
-        for jsonl in rd.path.glob(f"{uuid_prefix}*.jsonl"):
-            if not jsonl.name.startswith("agent-") and (rd.canonical, jsonl.stem) not in seen:
-                seen.add((rd.canonical, jsonl.stem))
-                matches.append((jsonl, rd.canonical))
-    return matches
-
-
-def _session_cwd(jsonl_path: Path) -> Optional[str]:
-    """The session's working directory, from the JSONL's own cwd field.
-
-    Per-session cwd beats the project-level decoded path: worktree sessions
-    live under the main project's encoded dir but ran elsewhere.
-    """
-    try:
-        with open(jsonl_path, "r", encoding="utf-8") as f:
-            for i, line in enumerate(f):
-                if i > 50:
-                    break
-                try:
-                    cwd = json.loads(line).get("cwd")
-                except (json.JSONDecodeError, AttributeError):
-                    continue
-                if isinstance(cwd, str) and Path(cwd).is_absolute():
-                    return cwd
-    except (OSError, UnicodeDecodeError):
-        pass
-    return None
 
 
 def _resolve_from_live_sessions(short_id: str) -> Optional[SessionResolveResult]:

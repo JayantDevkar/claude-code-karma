@@ -275,6 +275,24 @@ def test_unparseable_files_are_skipped_when_mapping_pids(live_dir, project_dir):
     assert _read(live_dir, "newer")["state"] == "LIVE"
 
 
+def test_a_live_file_that_is_not_an_object_is_skipped_by_every_loader(live_dir, project_dir):
+    import asyncio
+
+    import models.live_session as live_model
+
+    (live_dir / "nothing.json").write_text("null")
+    (live_dir / "listed.json").write_text("[1, 2]")
+    _write_state(live_dir, project_dir, "kept")
+
+    assert [s.session_id for s in live_model.load_all_live_sessions()] == ["kept"]
+    loaded = asyncio.run(live_model.load_all_live_sessions_async())
+    assert [s.session_id for s in loaded] == ["kept"]
+    assert live_model.load_live_session("nothing") is None
+    assert live_model.load_live_session_by_slug("listed") is None
+    assert live_model.load_live_session("kept").session_id == "kept"
+    assert live_model.load_live_session("not-a-file") is None
+
+
 def test_terminal_that_is_not_a_dict_is_treated_as_pidless(live_dir, project_dir):
     _write_state(live_dir, project_dir, "odd", idle=300, terminal="oops")
 

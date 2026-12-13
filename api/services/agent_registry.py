@@ -107,6 +107,11 @@ def _read_meta(meta_path: Path) -> Optional[AgentInfo]:
     )
 
 
+def read_agent_meta(path: Path) -> Optional[AgentInfo]:
+    """The identity in one ``agent-<id>.meta.json``; None when it is missing or unreadable."""
+    return _read_meta(path)
+
+
 def build_agent_registry(
     subagent_paths: Iterable[Path], extra_dirs: Iterable[Path] = ()
 ) -> AgentRegistry:

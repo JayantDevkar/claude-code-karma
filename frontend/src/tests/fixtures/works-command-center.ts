@@ -396,7 +396,10 @@ export const WORK: Work = {
 			recipient: '',
 			draft: '',
 			command: '',
-			ready: false
+			ready: false,
+			claim_how: '',
+			claim_by: '',
+			claim_at: ''
 		},
 		{
 			id: 's2',
@@ -418,7 +421,10 @@ export const WORK: Work = {
 			recipient: '',
 			draft: '',
 			command: '',
-			ready: false
+			ready: false,
+			claim_how: '',
+			claim_by: '',
+			claim_at: ''
 		},
 		{
 			id: 's3',
@@ -440,7 +446,10 @@ export const WORK: Work = {
 			recipient: '',
 			draft: '',
 			command: '',
-			ready: false
+			ready: false,
+			claim_how: '',
+			claim_by: '',
+			claim_at: ''
 		},
 		{
 			id: 's4',
@@ -462,7 +471,10 @@ export const WORK: Work = {
 			recipient: '',
 			draft: '',
 			command: 'local-agent work approve ENG-100 s4',
-			ready: true
+			ready: true,
+			claim_how: '',
+			claim_by: '',
+			claim_at: ''
 		},
 		{
 			id: 's5',
@@ -484,7 +496,10 @@ export const WORK: Work = {
 			recipient: 'Sam',
 			draft: 'Sam, could you apply the export bucket change in prod? The plan is 2 to add.',
 			command: '',
-			ready: false
+			ready: false,
+			claim_how: '',
+			claim_by: '',
+			claim_at: ''
 		},
 		{
 			id: 's6',
@@ -506,7 +521,10 @@ export const WORK: Work = {
 			recipient: '',
 			draft: '',
 			command: '',
-			ready: true
+			ready: true,
+			claim_how: '',
+			claim_by: '',
+			claim_at: ''
 		},
 		{
 			id: 's7',
@@ -528,7 +546,10 @@ export const WORK: Work = {
 			recipient: '',
 			draft: '',
 			command: '',
-			ready: true
+			ready: true,
+			claim_how: '',
+			claim_by: '',
+			claim_at: ''
 		},
 		{
 			id: 's8',
@@ -550,7 +571,10 @@ export const WORK: Work = {
 			recipient: '',
 			draft: '',
 			command: '',
-			ready: false
+			ready: false,
+			claim_how: '',
+			claim_by: '',
+			claim_at: ''
 		},
 		{
 			id: 's9',
@@ -572,7 +596,10 @@ export const WORK: Work = {
 			recipient: '',
 			draft: '',
 			command: '',
-			ready: false
+			ready: false,
+			claim_how: '',
+			claim_by: '',
+			claim_at: ''
 		},
 		{
 			id: 's10',
@@ -594,7 +621,10 @@ export const WORK: Work = {
 			recipient: '',
 			draft: '',
 			command: '',
-			ready: false
+			ready: false,
+			claim_how: '',
+			claim_by: '',
+			claim_at: ''
 		}
 	],
 	dev_log: [
@@ -623,7 +653,14 @@ export const WORK: Work = {
 	dropped: [],
 	repo_last: [],
 	lead_busy: false,
-	lead_reads_decisions: null
+	lead_reads_decisions: null,
+	asks: null,
+	handover: null,
+	assumptions: [],
+	flags: null,
+	lead_cwd: '',
+	can_continue: false,
+	continue_why: ''
 };
 
 /** The same Work as local-agent reports it before anything is recorded: no brief, parts, tasks, decisions or steps. */

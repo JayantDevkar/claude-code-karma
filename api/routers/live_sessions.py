@@ -67,7 +67,8 @@ from schemas import (
     RemoteControlToggleResult,
     TerminalFocusResult,
 )
-from services.live_transcript import pending_tool_names, subagent_transcript_path
+from services.live_phrases import PendingCall, stored_call_wait, waiting_kind
+from services.live_transcript import pending_calls, pending_tool_names, subagent_transcript_path
 from services.remote_control import (
     RC_COMMAND,
     can_send_remote_control,
@@ -135,15 +136,22 @@ def _process_alive(state: LiveSessionState) -> bool:
     return bool(pid) and pid_is_live_claude(pid)
 
 
+def _subagent_path(state: LiveSessionState, s: SubagentState) -> str | Path | None:
+    """Where a subagent's transcript is, or None when its session's path has no subagent folder."""
+    if s.transcript_path:
+        return s.transcript_path
+    try:
+        return subagent_transcript_path(state.transcript_path, s.agent_id)
+    except ValueError:  # a path with no file name, such as "/"
+        return None
+
+
 def _subagent_tool_pending(state: LiveSessionState) -> bool:
     """True when a running subagent has a tool call still pending in its transcript."""
     if not state.transcript_path:
         return False
     return any(
-        s.status == SubagentStatus.RUNNING
-        and pending_tool_names(
-            s.transcript_path or subagent_transcript_path(state.transcript_path, s.agent_id)
-        )
+        s.status == SubagentStatus.RUNNING and pending_tool_names(_subagent_path(state, s))
         for s in state.subagents.values()
     )
 
@@ -223,6 +231,29 @@ def determine_status(state: LiveSessionState) -> SessionStatus:
         return SessionStatus.ACTIVE
 
     return SessionStatus.IDLE
+
+
+def _calls_at(path: str | Path | None) -> list[PendingCall]:
+    """Pending calls in one transcript; nothing when it cannot be read."""
+    try:
+        return list(pending_calls(path) or [])
+    except Exception as e:  # waiting_for must never fail the feed
+        logger.debug("Could not read pending calls from %s: %s", path, e)
+        return []
+
+
+def _waiting_for(state: LiveSessionState, status: SessionStatus) -> str | None:
+    """question, plan or permission if waiting, else None; no dialog call: question in bypass mode."""
+    if status != SessionStatus.WAITING_INPUT:
+        return None
+    stored = stored_call_wait(state.state, state.pending_call)
+    if stored:
+        return stored[0]
+    calls = _calls_at(state.transcript_path)
+    for s in state.subagents.values():
+        if s.status == SubagentStatus.RUNNING:
+            calls += _calls_at(_subagent_path(state, s))
+    return waiting_kind(calls, state.permission_mode)
 
 
 def reported_subagent_status(s: SubagentState, session_status: SessionStatus) -> SubagentStatus:
@@ -325,6 +356,7 @@ def state_to_summary(
         session_id=state.session_id,
         state=state.state.value,
         status=status.value,
+        waiting_for=_waiting_for(state, status),
         cwd=state.cwd,
         project_encoded_name=state.resolved_project_encoded_name,
         started_at=state.started_at,
@@ -743,27 +775,14 @@ _rc_lock = asyncio.Lock()
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
 
 
-def _rc_trusted_origin(request: Request, config: Settings) -> None:
-    """Stricter CSRF gate for the keystroke-injecting toggle (review #4).
-
-    ``cors_origins`` also trusts :5173/:3000 — any local dev server. Enabling
-    Remote Control on the user's live sessions must be reachable only from
-    Karma's own dashboard, so this checks ``rc_trusted_origins`` and also
-    requires a custom header (which a cross-origin simple request cannot set,
-    and setting it forces a CORS preflight the middleware then screens).
-
-    Unlike :func:`_reject_cross_origin`, a **missing** ``Origin`` is rejected
-    too (review). For an endpoint that injects keystrokes, "no Origin" is not
-    worth the benefit of the doubt: it closes DNS-rebinding and the
-    no-Origin-on-same-origin-POST corner, and the dashboard always sends one.
-    Scripted callers can send ``Origin: http://localhost:5180`` explicitly.
-    """
+def trusted_dashboard(request: Request, config: Settings, action: str, header: str) -> None:
+    """403 unless Origin is a trusted dashboard one (a missing Origin is refused: DNS rebinding) and ``header`` is "1"."""
     origin = request.headers.get("origin")
     if origin is None:
         raise HTTPException(
             status_code=403,
             detail=(
-                "Remote Control toggling requires an Origin header from the Karma "
+                f"To {action}, the request needs an Origin header from the Karma "
                 "dashboard on this machine."
             ),
         )
@@ -771,12 +790,17 @@ def _rc_trusted_origin(request: Request, config: Settings) -> None:
         raise HTTPException(
             status_code=403,
             detail=(
-                f"Origin {origin} may not toggle Remote Control — only the Karma "
-                "dashboard on this machine can."
+                f"Origin {origin} may not {action} — only the Karma dashboard on this machine can."
             ),
         )
-    if request.headers.get("x-karma-rc") != "1":
-        raise HTTPException(status_code=403, detail="Missing X-Karma-RC header.")
+    if request.headers.get(header) != "1":
+        raise HTTPException(
+            status_code=403, detail=f"Missing the {header} header, needed to {action}."
+        )
+
+
+def _rc_trusted_origin(request: Request, config: Settings) -> None:
+    trusted_dashboard(request, config, "toggle Remote Control", "X-Karma-RC")
 
 
 def _rc_result(op: dict, final: dict, want: str) -> RemoteControlToggleResult:

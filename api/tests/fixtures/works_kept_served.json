@@ -663,9 +663,60 @@
     }
    ],
    "decisions": [],
-   "steps": [],
+   "steps": [
+    {
+     "id": "s1",
+     "kind": "check",
+     "raw_kind": "",
+     "repo": "exporter",
+     "ticket": "ENG-102",
+     "to_repo": "",
+     "owner_kind": "lead",
+     "owner_name": "",
+     "raw_owner": "",
+     "state": "claimed",
+     "raw_state": "",
+     "after": [],
+     "text": "The export file opens in the partner's viewer",
+     "evidence": "",
+     "at": "2026-12-11T12:00:00.000Z",
+     "added_at": "2026-12-09T09:00:00.000Z",
+     "recipient": "",
+     "draft": "",
+     "command": "",
+     "ready": false,
+     "claim_how": "Opened the sample file in the viewer",
+     "claim_by": "lead",
+     "claim_at": "2026-12-11T12:00:00.000Z"
+    },
+    {
+     "id": "s2",
+     "kind": "check",
+     "raw_kind": "",
+     "repo": "exporter",
+     "ticket": "ENG-103",
+     "to_repo": "",
+     "owner_kind": "lead",
+     "owner_name": "",
+     "raw_owner": "",
+     "state": "proposed",
+     "raw_state": "",
+     "after": [],
+     "text": "The hourly run finishes in under ten minutes",
+     "evidence": "",
+     "at": "",
+     "added_at": "2026-12-09T09:05:00.000Z",
+     "recipient": "",
+     "draft": "",
+     "command": "",
+     "ready": false,
+     "claim_how": "",
+     "claim_by": "",
+     "claim_at": ""
+    }
+   ],
    "dev_log": [],
-   "next_known": false,
+   "next_known": true,
    "problems": [],
    "lead_session_ref": null,
    "read": "kept",
@@ -907,7 +958,130 @@
     }
    ],
    "lead_busy": false,
-   "lead_reads_decisions": false
+   "lead_reads_decisions": false,
+   "asks": {
+    "at": "2026-12-11T17:40:00.000Z",
+    "session": "66666666-6666-6666-6666-666666666666",
+    "wrapped": true,
+    "lines": [
+     {
+      "n": 1,
+      "sort": "decide",
+      "text": "Should the export split its files at 500 rows or at 5,000?",
+      "to": "",
+      "draft": "",
+      "pick": "500",
+      "pick_why": "Smaller files finish inside the retry window.",
+      "first_at": "2026-12-10T16:05:00.000Z",
+      "read": true
+     },
+     {
+      "n": 2,
+      "sort": "decide",
+      "text": "Run the hourly schedule on UTC or on each customer's time zone?",
+      "to": "",
+      "draft": "",
+      "pick": "",
+      "pick_why": "",
+      "first_at": "2026-12-11T09:20:00.000Z",
+      "read": true
+     },
+     {
+      "n": 3,
+      "sort": "send",
+      "text": "Tell Sam the sample export is ready to try",
+      "to": "Sam",
+      "draft": "The sample export is ready. Could you try it on your side?",
+      "pick": "",
+      "pick_why": "",
+      "first_at": "2026-12-11T14:00:00.000Z",
+      "read": true
+     },
+     {
+      "n": 4,
+      "sort": "",
+      "text": "The partner's upload limit is not written anywhere yet",
+      "to": "",
+      "draft": "",
+      "pick": "",
+      "pick_why": "",
+      "first_at": "2026-12-11T17:30:00.000Z",
+      "read": true
+     }
+    ]
+   },
+   "handover": {
+    "present": true,
+    "wrapped": true,
+    "at": "2026-12-11T18:00:00.000Z",
+    "session": "66666666-6666-6666-6666-666666666666",
+    "who": "export-lead",
+    "went_on": "2026-12-11T18:20:00.000Z",
+    "next": [
+     "Open the pull request for the hourly schedule",
+     "Ask Sam which file size the partner prefers"
+    ],
+    "newer": {
+     "at": "2026-12-12T08:10:00.000Z",
+     "who": "export-night",
+     "next": [
+      "Run the export on the sample file again"
+     ]
+    },
+    "rules": [
+     {
+      "id": "r1",
+      "who": "Sam",
+      "at": "2026-12-08T12:00:00.000Z",
+      "text": "Never run the export against the partner's live endpoint"
+     },
+     {
+      "id": "r2",
+      "who": "Sam",
+      "at": "2026-12-09T15:30:00.000Z",
+      "text": "Ask before changing the file name format"
+     }
+    ]
+   },
+   "assumptions": [
+    {
+     "key": "a1",
+     "handle": "A1",
+     "author": "export-lead",
+     "text": "The collector writes one rollup on the hour, every hour",
+     "was": "",
+     "state": "not checked",
+     "raw_state": "",
+     "how": "",
+     "at": "2026-12-09T10:00:00.000Z"
+    },
+    {
+     "key": "a2",
+     "handle": "A2",
+     "author": "export-lead",
+     "text": "The partner accepts files up to 50 MB",
+     "was": "",
+     "state": "checked",
+     "raw_state": "",
+     "how": "Read the limit in the partner's upload guide",
+     "at": "2026-12-10T11:30:00.000Z"
+    },
+    {
+     "key": "a3",
+     "handle": "A3",
+     "author": "export-night",
+     "text": "The partner reads times in UTC",
+     "was": "The partner reads times in each customer's time zone",
+     "state": "corrected",
+     "raw_state": "",
+     "how": "Sam confirmed it in the partner's support chat",
+     "at": "2026-12-11T08:45:00.000Z"
+    }
+   ],
+   "flags": null,
+   "lead_cwd": "",
+   "can_continue": false,
+   "continue_why": "the lead is not stopped"
   }
  ],
  "source": "local-agent",
