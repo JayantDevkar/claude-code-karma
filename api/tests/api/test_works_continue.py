@@ -252,6 +252,15 @@ def test_a_live_lead_without_a_pid_is_focused(client, calls, live_dir):
     assert calls.launched == [] and calls.focused == []
 
 
+@pytest.mark.parametrize("state", ["STOPPED", "STALE"])
+def test_an_idle_lead_whose_process_is_alive_is_focused(client, calls, live_dir, state):
+    put_live(live_dir, LEAD, state=state, idle=600, terminal={"pid": 4242, "tmux_pane": "%3"})
+    body = post(client).json()
+    assert (body["ok"], body["action"]) == (True, "focused")
+    assert [t["tmux_pane"] for t in calls.focused] == ["%3"]
+    assert calls.launched == []
+
+
 @pytest.mark.parametrize("how", ["ended file", "dead pid"])
 def test_an_ended_file_for_the_lead_does_not_block(client, calls, live_dir, monkeypatch, how):
     if how == "ended file":

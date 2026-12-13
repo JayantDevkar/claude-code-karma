@@ -891,11 +891,14 @@ def _folder_key(path: str) -> str:
 
 
 def _is_running(state: LiveSessionState) -> bool:
-    """Neither ended nor stale, and its claude process is alive or was never recorded."""
-    if determine_status(state) in (SessionStatus.ENDED, SessionStatus.STALE):
+    """Not ended, and its claude process is alive; with no pid recorded, not stale either."""
+    status = determine_status(state)
+    if status == SessionStatus.ENDED:
         return False
     pid = state.terminal.pid if state.terminal else None
-    return not pid or pid_is_live_claude(pid)
+    if pid:
+        return pid_is_live_claude(pid)
+    return status != SessionStatus.STALE
 
 
 def _latest(states: list[LiveSessionState]) -> LiveSessionState:
