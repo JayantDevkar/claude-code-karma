@@ -243,7 +243,7 @@ def _calls_at(path: str | Path | None) -> list[PendingCall]:
 
 
 def _waiting_for(state: LiveSessionState, status: SessionStatus) -> str | None:
-    """question, plan or permission for a waiting session, else None; a permission when unsure."""
+    """question, plan or permission if waiting, else None; no dialog call: question in bypass mode."""
     if status != SessionStatus.WAITING_INPUT:
         return None
     stored = stored_call_wait(state.state, state.pending_call)

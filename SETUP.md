@@ -412,7 +412,7 @@ The tracker needs **11 of Claude Code's hook events** registered in `~/.claude/s
 }
 ```
 
-> **`PermissionRequest`:** the tracker records only the tool's name and a few safe parts of its input (a shell call's program name, never the command line; a file's name, never its folder; a description; the first question's text), and it does not change the session's state or print anything. If you already register `plan_approval.py` under `PermissionRequest`, keep that entry and add this one beside it. Without this entry Karma still shows that a session waits, but not what it waits on.
+> **`PermissionRequest`:** the tracker records only the tool's name and a few safe parts of its input (a shell call's program name, never the command line; a file's name, never its folder; a description; the first question's text), and it does not change the session's state or print anything. If you already register `plan_approval.py` under `PermissionRequest`, keep that entry and add this one beside it. Without this entry Karma reads the session's transcript instead, and Claude Code writes a call there only once it is answered, so Karma usually cannot say what the session waits on.
 
 > **Important:** Timeout values are in **seconds** for command hooks (`5` = 5 seconds, not milliseconds — `5000` would be 83 minutes). If you already have a `"hooks"` key in settings.json, merge these entries into it rather than overwriting.
 

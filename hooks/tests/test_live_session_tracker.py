@@ -988,7 +988,7 @@ def _stored_input(live_dir: Path, session_id: str, tool_name: str, tool_input) -
 @pytest.mark.parametrize(
     ("start", "after"), [("WAITING", "WAITING"), ("STOPPED", "STOPPED"), (None, "LIVE")]
 )
-def test_a_permission_request_does_not_change_the_state(live_dir, no_terminal, start, after):
+def test_a_permission_request_keeps_the_state_or_starts_a_missing_record_live(live_dir, no_terminal, start, after):
     sid = f"s-pr-{start}"
     if start:
         tracker._handle_event(_session_start(sid))
@@ -1242,6 +1242,18 @@ def test_a_permission_request_prints_nothing(live_dir, no_terminal, capsys, monk
 )
 def test_a_broken_event_returns_and_prints_nothing(live_dir, no_terminal, capsys, monkeypatch, raw):
     monkeypatch.setattr(sys, "stdin", io.StringIO(raw))
+    tracker.main()
+
+    out = capsys.readouterr()
+    assert (out.out, out.err) == ("", "")
+
+
+def test_a_write_that_fails_returns_and_prints_nothing(live_dir, no_terminal, capsys, monkeypatch):
+    def fail(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(tracker, "write_state", fail)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(_ask_request("s-pr-full"))))
     tracker.main()
 
     out = capsys.readouterr()

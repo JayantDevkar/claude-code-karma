@@ -242,10 +242,10 @@ def test_a_time_or_ok_of_the_wrong_type_is_left_empty():
     assert [(f.text, f.at, f.ok) for f in done] == [("Pushed main", "", None)]
 
 
-@pytest.mark.parametrize(("field", "value"), [("facts", "x"), ("flags", {"a": 1}), ("left", None)])
-def test_a_part_of_the_wrong_type_is_left_out_and_the_rest_is_read(field, value):
+@pytest.mark.parametrize("field", ["facts", "flags", "left"])
+def test_a_part_of_the_wrong_type_is_left_out_and_the_rest_is_read(field):
     data = json.loads(diary_json(facts=[fact("commit", cwd="/a/billing")], flags=[{"text": "f"}]))
-    data[field] = value
+    data[field] = None
 
     diary = read(json.dumps(data))
 

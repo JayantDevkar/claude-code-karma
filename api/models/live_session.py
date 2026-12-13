@@ -453,7 +453,7 @@ def load_live_session(identifier: str) -> Optional[LiveSessionState]:
     if state_file.exists():
         try:
             return LiveSessionState.from_file(state_file)
-        except (json.JSONDecodeError, ValueError, KeyError) as e:
+        except (json.JSONDecodeError, ValueError, KeyError, AttributeError, TypeError) as e:
             logger.warning(f"Failed to parse live session {identifier}: {e}")
             return None
 
@@ -464,7 +464,7 @@ def load_live_session(identifier: str) -> Optional[LiveSessionState]:
             session = LiveSessionState.from_file(state_file)
             if session.session_id == identifier or identifier in session.session_ids:
                 return session
-        except (json.JSONDecodeError, ValueError, KeyError):
+        except (json.JSONDecodeError, ValueError, KeyError, AttributeError, TypeError):
             continue
 
     return None
@@ -478,7 +478,7 @@ def load_live_session_by_slug(slug: str) -> Optional[LiveSessionState]:
         return None
     try:
         return LiveSessionState.from_file(state_file)
-    except (json.JSONDecodeError, ValueError, KeyError) as e:
+    except (json.JSONDecodeError, ValueError, KeyError, AttributeError, TypeError) as e:
         logger.warning(f"Failed to parse live session {slug}: {e}")
         return None
 
@@ -495,7 +495,15 @@ def load_all_live_sessions() -> List[LiveSessionState]:
     for state_file in list_live_session_files():
         try:
             sessions.append(LiveSessionState.from_file(state_file))
-        except (json.JSONDecodeError, ValueError, KeyError, OSError, UnicodeDecodeError) as e:
+        except (
+            json.JSONDecodeError,
+            ValueError,
+            KeyError,
+            AttributeError,
+            TypeError,
+            OSError,
+            UnicodeDecodeError,
+        ) as e:
             logger.warning(f"Failed to parse live session {state_file.stem}: {e}")
             continue
     return sessions
@@ -523,7 +531,7 @@ async def load_all_live_sessions_async(
     async def load_one(path: Path) -> Optional[LiveSessionState]:
         try:
             return await LiveSessionState.from_file_async(path)
-        except (json.JSONDecodeError, ValueError, KeyError) as e:
+        except (json.JSONDecodeError, ValueError, KeyError, AttributeError, TypeError) as e:
             logger.warning(f"Failed to parse live session {path.stem}: {e}")
             return None
 

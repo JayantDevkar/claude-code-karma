@@ -13,7 +13,7 @@ from config import settings
 from routers import works
 from services import session_folder, session_roots
 
-LEAD = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+LEAD = "77777777-7777-4777-8777-777777777777"
 OTHER = "11111111-2222-3333-4444-555555555555"
 ENCODED = "-Users-sam-exporter"
 

@@ -12,9 +12,10 @@ Endpoints:
   GET /works/{key}/diary             what a Work's sessions did and left behind, from
                                      `local-agent diary`; read for a cached Work
   POST /works/{key}/continue-in-terminal
-                                     raise the running lead, or open a terminal in the
-                                     last lead's folder and type `claude 'continue work
-                                     for KEY'`; Karma's own dashboard on this machine only
+                                     for a Work whose listed lead is not running, raise
+                                     the lead if it runs, else open a terminal in its
+                                     folder and type `claude 'continue work for KEY'`;
+                                     macOS only; Karma's own dashboard on this machine only
 
 Works belong to local-agent (claude-communicate): it writes the records in
 ~/.claude/local-agents.d/works/<KEY>.json and `local-agent work --json` joins
@@ -475,7 +476,7 @@ class Work(BaseModel):
     lead_busy: bool = False
     # None when the record does not say
     lead_reads_decisions: Optional[bool] = None
-    # None when the record holds no block of questions, handover or flags
+    # None with no block in the record; a {"present": false} handover is served: test .present
     asks: Optional[WorkAsks] = None
     handover: Optional[WorkHandover] = None
     assumptions: list[WorkAssumption] = Field(default_factory=list)
@@ -969,8 +970,10 @@ def continue_work_in_terminal(
     request: Request,
     config: Annotated[Settings, Depends(get_settings)],
 ) -> WorkContinueResult:
-    """Raise a Work's running lead, or open a terminal in the last lead's folder and type
-    ``claude 'continue work for KEY'``. Only Karma's dashboard on this machine may ask.
+    """For a Work whose listed lead is not running: raise the lead if it turns out to be running,
+    else open a terminal in the lead's folder and type ``claude 'continue work for KEY'``.
+    A listed lead that is busy or idle answers 409 and raises nothing. macOS only; only Karma's
+    dashboard on this machine may ask.
 
     The folder and the key come from the cached Work, never from the request. Plain ``def``:
     it holds a lock and runs osascript, so it must not block the event loop.
