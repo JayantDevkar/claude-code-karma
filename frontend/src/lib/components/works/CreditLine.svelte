@@ -38,13 +38,13 @@
 			{who.words}
 		{/if}
 		{#if showRepo && commit.repo}
-			<span class="text-[var(--text-muted)]">· {commit.repo}</span>
+			<span class="ml-2 text-[var(--text-secondary)]">{commit.repo}</span>
 		{/if}
 		{#if when}
-			<span class="text-[var(--text-muted)]">· {when}</span>
+			<span class="ml-2 text-[var(--text-secondary)]">{when}</span>
 		{/if}
 		{#if found}
-			<span class="text-[var(--text-muted)]">· {found}</span>
+			<span class="ml-2 text-[var(--text-secondary)]">{found}</span>
 		{/if}
 	</span>
 </span>

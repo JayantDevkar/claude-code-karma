@@ -10,7 +10,7 @@
 	const SHAPES: Record<Props['mark'], string> = {
 		solid: 'bg-[var(--text-secondary)] text-[var(--bg-base)]',
 		ring: 'border-2 border-[var(--text-secondary)] text-[var(--text-secondary)]',
-		dashed: 'border-2 border-dashed border-[var(--text-muted)] text-[var(--text-muted)]'
+		dashed: 'border-2 border-dashed border-[var(--text-muted)] text-[var(--text-secondary)]'
 	};
 </script>
 

@@ -153,12 +153,12 @@ export function credit(
 	const found = { letter: index >= 0 ? sessionLetter(index) : '', session };
 	const name = c.who || session?.name || id.slice(0, 8);
 	if (c.way === 'timing') {
-		return { mark: 'ring', words: `${name} · by timing`, name, ...found };
+		return { mark: 'ring', words: `${name}, by timing`, name, ...found };
 	}
 	if (work.read === 'kept' && !session) {
 		return {
 			mark: 'dashed',
-			words: `${id.slice(0, 8)} · not in this Work's list`,
+			words: `${id.slice(0, 8)}, not in this Work's list`,
 			name: '',
 			...found
 		};
@@ -166,7 +166,7 @@ export function credit(
 	if (c.way === 'other') {
 		return {
 			mark: 'ring',
-			words: [name, c.raw_way].filter(Boolean).join(' · '),
+			words: [name, c.raw_way].filter(Boolean).join(', '),
 			name,
 			...found
 		};
@@ -181,7 +181,7 @@ export function proofLine(work: Work, proof: TaskProof): string {
 	if (!names || !branch) return '';
 	return [`commit ${names} is on ${branch}`, credit(work, proof).words, stageDate(proof.at)]
 		.filter(Boolean)
-		.join(' · ');
+		.join(', ');
 }
 
 /** The lines a task's proofs draw; a proof that cannot be written whole draws none */
@@ -255,7 +255,7 @@ export function feedLines(work: Work, repo: string): FeedLine[] {
 		}
 	}
 	const lines = [...targets].map(([to, labels]) =>
-		labels.length ? `→ ${to}: ${labels.join(' · ')}` : `→ ${to}`
+		labels.length ? `→ ${to}: ${labels.join(', ')}` : `→ ${to}`
 	);
 	if (lines.length <= 2) return lines.map((text) => ({ text, title: text }));
 	return [

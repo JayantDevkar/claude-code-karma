@@ -5,6 +5,8 @@
 	import { exchangeTime } from '$lib/utils/works';
 	import { proofLines } from '$lib/utils/works-chain';
 	import { age, ago } from '$lib/utils/works-view';
+	import { AlertTriangle, ArrowRight, Check, CircleHelp } from 'lucide-svelte';
+	import { repoHref } from '$lib/utils/works-view';
 	import ClampText from './ClampText.svelte';
 
 	interface Props {
@@ -12,9 +14,11 @@
 		/** The Work the task belongs to, which credits its proofs */
 		work: Work;
 		now: number;
+		/** Name the task's ticket; off where the ticket is the page itself */
+		showTicket?: boolean;
 	}
 
-	let { task, work, now }: Props = $props();
+	let { task, work, now, showTicket = false }: Props = $props();
 
 	const workKey = $derived(work.key);
 
@@ -26,9 +30,7 @@
 		reply: string;
 	}
 
-	const LABEL = 'text-xs font-medium text-[var(--text-muted)]';
-	const VALUE = 'text-sm text-[var(--text-primary)] whitespace-pre-line [overflow-wrap:anywhere]';
-	const TEXT = 'text-sm text-[var(--text-primary)]';
+	const LABEL = 'text-[13px] text-[var(--text-secondary)]';
 
 	let open = $state(false);
 	let fetched = $state<RawText | null>(null);
@@ -78,38 +80,39 @@
 	const answered = $derived(!!task.answered_at || !!task.outcome);
 	const askedAgo = $derived(ago(task.asked_at, now) || 'age unknown');
 
-	const evidence = $derived(
+	/** What the reply proves, and what it says it did not check */
+	const proof = $derived(
+		[
+			task.tests.trim() ? { ok: true, label: 'Tests', text: task.tests } : null,
+			task.committed.trim() ? { ok: true, label: 'Committed', text: task.committed } : null,
+			task.not_verified.trim()
+				? { ok: false, label: 'Not checked', text: task.not_verified }
+				: null
+		].filter((p): p is { ok: boolean; label: string; text: string } => p !== null)
+	);
+	const forYou = $derived(!!task.ready_for_you.trim() || task.open.length > 0);
+	const extra = $derived(task.extra.filter((part) => part.text.trim() !== ''));
+	/** The rest of the reply, kept behind "Details" */
+	const details = $derived(
 		(
 			[
-				['Committed', task.committed],
-				['Tests', task.tests],
-				['Changed', task.changed]
+				['Why', task.goal],
+				['Asked for', answered ? task.need : ''],
+				['Changed', task.changed],
+				...extra.map((part) => [part.label || 'Other', part.text] as const)
 			] as const
-		).filter(([, value]) => value.trim() !== '')
+		).filter(([, text]) => text.trim() !== '')
 	);
-	const extra = $derived(task.extra.filter((part) => part.text.trim() !== ''));
-	const hasRows = $derived(
-		!!(
-			task.goal ||
-			task.need ||
-			task.outcome ||
-			evidence.length ||
-			task.not_verified ||
-			task.ready_for_you ||
-			proofs.length ||
-			extra.length ||
-			task.open.length ||
-			task.grounding
-		)
+	const hasDetails = $derived(
+		details.length > 0 ||
+			proofs.length > 0 ||
+			!!task.grounding ||
+			task.has_text ||
+			!!(task.session_ref && task.session)
 	);
+	/** Before a reply, the request is the body */
+	const body = $derived(answered ? task.outcome : task.need || task.goal);
 </script>
-
-{#snippet field(label: string, text: string)}
-	<div>
-		<dt class={LABEL}>{label}</dt>
-		<dd><ClampText {text} class={TEXT} /></dd>
-	</div>
-{/snippet}
 
 {#snippet rawText(label: string, text: string)}
 	<div class="space-y-1">
@@ -118,150 +121,179 @@
 			<pre
 				class="font-mono text-xs whitespace-pre-wrap text-[var(--text-primary)] [overflow-wrap:anywhere]">{text}</pre>
 		{:else}
-			<p class="text-xs text-[var(--text-muted)]">Not recorded</p>
+			<p class="text-xs text-[var(--text-secondary)]">Not recorded</p>
 		{/if}
 	</div>
 {/snippet}
 
-<article
-	data-task={task.id}
-	class="space-y-2 rounded-md border border-[var(--border)] bg-[var(--bg-base)] p-3"
->
-	<div class="space-y-0.5">
-		<div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+<article data-task={task.id} class="space-y-2.5">
+	<header class="flex items-start gap-2.5">
+		<span
+			aria-hidden="true"
+			class="mt-1.5 h-2 w-2 shrink-0 rounded-full {answered
+				? 'bg-[var(--text-primary)]'
+				: 'border-[1.5px] border-[var(--text-secondary)]'}"
+		></span>
+		<div class="min-w-0 flex-1">
 			<h3 class="text-sm font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">
 				{task.title || 'Untitled task'}
 			</h3>
-			{#if task.tag}
-				<span
-					class="rounded border border-[var(--border)] px-1.5 font-mono text-[11px] text-[var(--text-secondary)]"
-					>{task.tag}</span
-				>
-			{/if}
-		</div>
-		<p class="text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]">
-			asked{task.asked_by ? ` by ${task.asked_by}` : ''}
-			<time
-				datetime={task.asked_at || undefined}
-				title={exchangeTime(task.asked_at) || undefined}>{askedAgo}</time
-			>
-			· {#if answered}answered{duration ? ` in ${duration}` : ''}{:else}No reply yet{/if}
-		</p>
-	</div>
-
-	{#if hasRows}
-		<dl class="space-y-2">
-			{#if task.goal}
-				{@render field('Why', task.goal)}
-			{/if}
-			{#if task.need}
-				{@render field('Asked for', task.need)}
-			{/if}
-			{#if task.outcome}
-				{@render field('Outcome', task.outcome)}
-			{/if}
-			{#if evidence.length}
-				<div>
-					<dt class={LABEL}>Evidence</dt>
-					<dd class="space-y-0.5">
-						{#each evidence as [label, value] (label)}
-							<div class="flex items-baseline gap-1.5">
-								<span class="shrink-0 text-sm text-[var(--text-muted)]"
-									>{label}</span
-								>
-								<div class="min-w-0 flex-1">
-									<ClampText text={value} class={TEXT} />
-								</div>
-							</div>
-						{/each}
-					</dd>
-				</div>
-			{/if}
-			{#if task.not_verified}
-				{@render field('Not verified', task.not_verified)}
-			{/if}
-			{#if task.ready_for_you || proofs.length}
-				<div>
-					<dt class={LABEL}>Handed back to you</dt>
-					<dd class="space-y-1">
-						{#if task.ready_for_you}
-							<ClampText text={task.ready_for_you} class={TEXT} />
-						{/if}
-						{#each proofs as line, i (i)}
-							<p
-								data-proof
-								class="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]"
-							>
-								{line}
-							</p>
-						{/each}
-					</dd>
-				</div>
-			{/if}
-			{#each extra as part, i (i)}
-				{@render field(part.label || 'Other', part.text)}
-			{/each}
-			{#if task.open.length}
-				<div>
-					<dt class={LABEL}>Left for you to decide</dt>
-					<dd>
-						<ul class="list-disc space-y-0.5 pl-4">
-							{#each task.open as line, i (i)}
-								<li class={VALUE}>{line}</li>
-							{/each}
-						</ul>
-					</dd>
-				</div>
-			{/if}
-			{#if task.grounding}
-				<div>
-					<dt class={LABEL}>Grounding</dt>
-					<dd
-						class="font-mono text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+			<p class="mt-0.5 flex flex-wrap gap-x-2 text-xs text-[var(--text-secondary)]">
+				{#if showTicket && task.ticket}
+					<a
+						href={repoHref(work, task.repo, task.ticket)}
+						class="font-mono hover:text-[var(--text-primary)] hover:underline"
+						>{task.ticket}</a
 					>
-						{task.grounding}
-					</dd>
-				</div>
-			{/if}
-		</dl>
-	{/if}
-
-	{#if task.session_ref && task.session}
-		<a
-			data-task-session
-			href="/s/{encodeURIComponent(task.session)}"
-			class="inline-flex min-h-11 items-center text-sm font-medium text-[var(--text-primary)] underline underline-offset-2"
-			>Open the session that answered</a
-		>
-	{/if}
-
-	{#if task.has_text}
-		<details bind:open class="rounded-md border border-[var(--border)]">
-			<summary
-				class="flex min-h-11 cursor-pointer items-center px-3 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-				>Read the full request and reply</summary
-			>
-			{#if open}
-				<div class="space-y-3 border-t border-[var(--border)] px-3 py-3">
-					{#if !raw || raw.status === 'loading'}
-						<p role="status" class="text-xs text-[var(--text-muted)]">
-							Loading the text
-						</p>
-					{:else if raw.status === 'failed'}
-						<p role="status" class="text-xs text-[var(--warning)]">
-							Could not load the text
-						</p>
+				{/if}
+				<span>
+					{#if answered}
+						Answered{duration ? ` in ${duration}` : ''}
 					{:else}
-						{@render rawText('Request', raw.request)}
-						{@render rawText('Reply', raw.reply)}
-						{#if task.cut}
-							<p class="text-xs text-[var(--text-muted)]">
-								(cut at 8,000 characters)
+						Sent{task.asked_by ? ` by ${task.asked_by}` : ''}, no reply yet
+					{/if}
+				</span>
+			</p>
+		</div>
+		<time
+			class="shrink-0 text-xs text-[var(--text-secondary)]"
+			datetime={task.asked_at || undefined}
+			title={exchangeTime(task.asked_at) || undefined}>{askedAgo}</time
+		>
+	</header>
+
+	<div class="space-y-2.5 pl-[1.125rem]">
+		{#if body}
+			<ClampText
+				text={body}
+				lines={3}
+				class="text-sm {answered
+					? 'text-[var(--text-primary)]'
+					: 'text-[var(--text-secondary)]'}"
+			/>
+		{/if}
+
+		{#if forYou}
+			<ul data-for-you class="space-y-1">
+				{#if task.ready_for_you.trim()}
+					<li class="flex items-start gap-2 text-sm text-[var(--text-primary)]">
+						<ArrowRight
+							size={14}
+							class="mt-0.5 shrink-0 text-[var(--warning)]"
+							aria-label="Handed back to you"
+						/>
+						<span class="min-w-0 [overflow-wrap:anywhere]">{task.ready_for_you}</span>
+					</li>
+				{/if}
+				{#each task.open as line, i (i)}
+					<li class="flex items-start gap-2 text-sm text-[var(--text-primary)]">
+						<CircleHelp
+							size={14}
+							class="mt-0.5 shrink-0 text-[var(--warning)]"
+							aria-label="Left for you to decide"
+						/>
+						<span class="min-w-0 [overflow-wrap:anywhere]">{line}</span>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+
+		{#if proof.length}
+			<ul data-proof-list class="space-y-0.5 text-xs">
+				{#each proof as p (p.label)}
+					<li class="flex items-start gap-1.5">
+						{#if p.ok}
+							<Check
+								size={13}
+								class="mt-px shrink-0 text-[var(--text-primary)]"
+								aria-hidden="true"
+							/>
+						{:else}
+							<AlertTriangle
+								size={13}
+								class="mt-px shrink-0 text-[var(--warning)]"
+								aria-hidden="true"
+							/>
+						{/if}
+						<span class="min-w-0 [overflow-wrap:anywhere]">
+							<span class="text-[var(--text-secondary)]">{p.label}</span>
+							<span class="text-[var(--text-primary)]">{p.text}</span>
+						</span>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+
+		{#if hasDetails}
+			<details bind:open class="group">
+				<summary
+					class="inline-flex min-h-8 cursor-pointer list-none items-center gap-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] [&::-webkit-details-marker]:hidden"
+				>
+					<span class="transition-transform group-open:rotate-90" aria-hidden="true"
+						>›</span
+					>
+					{open ? 'Hide details' : 'Details'}
+				</summary>
+				<div class="mt-2 space-y-3">
+					{#if details.length}
+						<dl class="space-y-2">
+							{#each details as [label, text] (label)}
+								<div>
+									<dt class={LABEL}>{label}</dt>
+									<dd>
+										<ClampText
+											{text}
+											class="text-sm text-[var(--text-primary)]"
+										/>
+									</dd>
+								</div>
+							{/each}
+						</dl>
+					{/if}
+					{#each proofs as line, i (i)}
+						<p
+							data-proof
+							class="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+						>
+							{line}
+						</p>
+					{/each}
+					{#if task.grounding}
+						<p
+							class="font-mono text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+						>
+							{task.grounding}
+						</p>
+					{/if}
+					{#if task.session_ref && task.session}
+						<a
+							data-task-session
+							href="/s/{encodeURIComponent(task.session)}"
+							class="inline-flex min-h-9 items-center text-sm font-medium text-[var(--text-primary)] underline underline-offset-2"
+							>Open the session that answered</a
+						>
+					{/if}
+					{#if task.has_text}
+						{#if !raw || raw.status === 'loading'}
+							<p role="status" class="text-xs text-[var(--text-secondary)]">
+								Loading the full request and reply
 							</p>
+						{:else if raw.status === 'failed'}
+							<p role="status" class="text-xs text-[var(--warning)]">
+								Could not load the full request and reply
+							</p>
+						{:else}
+							{@render rawText('Full request', raw.request)}
+							{@render rawText('Full reply', raw.reply)}
+							{#if task.cut}
+								<p class="text-xs text-[var(--text-secondary)]">
+									(cut at 8,000 characters)
+								</p>
+							{/if}
 						{/if}
 					{/if}
 				</div>
-			{/if}
-		</details>
-	{/if}
+			</details>
+		{/if}
+	</div>
 </article>

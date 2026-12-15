@@ -1,15 +1,14 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { Info, RefreshCw } from 'lucide-svelte';
+	import { Info } from 'lucide-svelte';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/stores';
 	import type { WorksResponse } from '$lib/api-types';
-	import ZoomBar from '$lib/components/works/ZoomBar.svelte';
 	import { API_BASE } from '$lib/config';
 	import { commandPalette } from '$lib/stores/commandPalette';
 	import { isTyping } from '$lib/utils/keyboard';
 	import { keepAnswer, lastAnswer, setWorksCtx } from '$lib/utils/works-context';
-	import { ago, parentPath } from '$lib/utils/works-view';
+	import { parentPath } from '$lib/utils/works-view';
 
 	let { data, children } = $props();
 
@@ -148,8 +147,6 @@
 		};
 	});
 
-	const readAgo = $derived(res ? ago(res.fetched_at, now) : '');
-
 	/** "/works/KEY/REPO" as a panel's links write it; "" for a path that is not a panel */
 	function panelPath(pathname: string): string {
 		const parts = pathname.split('/');
@@ -198,7 +195,9 @@
 
 	function onKeydown(event: KeyboardEvent) {
 		if (event.key !== 'Escape' || event.defaultPrevented) return;
-		const up = parentPath($page.url.pathname);
+		// A repo or ticket drawer closes in one press, back to its Work
+		const segs = $page.url.pathname.replace(/\/+$/, '').split('/');
+		const up = segs.length > 3 ? segs.slice(0, 3).join('/') : parentPath($page.url.pathname);
 		if (up === null || isTyping() || commandPalette.getIsOpen()) return;
 		if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
 		// Leaving a repo or ticket panel keeps the window where it was, like the Back link
@@ -230,31 +229,19 @@
 </script>
 
 <div class="space-y-4">
-	<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-		<div class="min-w-0 flex-1">
-			<ZoomBar workKey={params.key} repo={params.repo} ticket={params.ticket} />
-		</div>
-		<div
-			class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-[var(--text-secondary)]"
-		>
-			{#if readAgo}
-				<span>Read {readAgo}</span>
-			{/if}
-			{#if stale}
-				<span role="status" class="text-[var(--warning)]">Could not refresh</span>
-			{/if}
+	<!-- The page polls every 30 s; it only speaks up when a poll fails, and only off a Work, whose own header says it -->
+	{#if stale && !params.key}
+		<p role="status" class="flex items-center gap-3 text-sm text-[var(--warning)]">
+			Couldn't refresh
 			<button
 				type="button"
 				onclick={() => refresh()}
 				disabled={refreshing}
-				class="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-[var(--border)] px-3 hover:text-[var(--text-primary)] disabled:opacity-60"
-				title="Ask local-agent again for branches, PRs and peer states"
+				class="min-h-10 rounded-lg border border-[var(--border)] px-3 text-[13px] text-[var(--text-primary)] disabled:opacity-60"
+				>{refreshing ? 'Trying…' : 'Retry'}</button
 			>
-				<RefreshCw size={13} class={refreshing ? 'animate-spin' : ''} aria-hidden="true" />
-				Refresh
-			</button>
-		</div>
-	</div>
+		</p>
+	{/if}
 	{#if res?.source === 'records' && res.detail}
 		<div
 			class="flex items-start gap-2 rounded-lg border border-[var(--warning)]/40 bg-[var(--warning-subtle)] px-3 py-2 text-sm text-[var(--text-primary)]"
