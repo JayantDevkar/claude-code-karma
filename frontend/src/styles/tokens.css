@@ -56,7 +56,7 @@
 	--provider-linear-subtle: rgba(94, 106, 210, 0.12);
 	--provider-linear-fg: #ffffff;
 	--provider-jira: #0052cc;
-	--provider-jira-subtle: rgba(0, 82, 204, 0.10);
+	--provider-jira-subtle: rgba(0, 82, 204, 0.1);
 	--provider-jira-fg: #ffffff;
 	--provider-github: #1f2937;
 	--provider-github-subtle: rgba(31, 41, 55, 0.08);
@@ -154,7 +154,7 @@
 	--nav-amber: #d97706;
 	--nav-amber-subtle: rgba(217, 119, 6, 0.08);
 	--nav-cyan: #0e7490;
-	--nav-cyan-subtle: rgba(14, 116, 144, 0.10);
+	--nav-cyan-subtle: rgba(14, 116, 144, 0.1);
 
 	/* Live Session Status Background Tints (subtle card backgrounds) */
 	--status-starting-bg: rgba(139, 92, 246, 0.05);
@@ -278,7 +278,7 @@
 	--provider-jira-subtle: rgba(76, 154, 255, 0.15);
 	--provider-jira-fg: #001e4d;
 	--provider-github: #cbd5e1;
-	--provider-github-subtle: rgba(203, 213, 225, 0.10);
+	--provider-github-subtle: rgba(203, 213, 225, 0.1);
 	--provider-github-fg: #0f172a;
 
 	/* Normalized Ticket Status (dark) */
@@ -431,7 +431,7 @@
 		--provider-jira-subtle: rgba(76, 154, 255, 0.15);
 		--provider-jira-fg: #001e4d;
 		--provider-github: #cbd5e1;
-		--provider-github-subtle: rgba(203, 213, 225, 0.10);
+		--provider-github-subtle: rgba(203, 213, 225, 0.1);
 		--provider-github-fg: #0f172a;
 
 		/* Normalized Ticket Status (dark — prefers-color-scheme fallback) */
@@ -557,5 +557,34 @@
 		--shadow-md: 0 2px 8px rgba(0, 0, 0, 0.4);
 		--shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.5);
 		--shadow-elevated: 0 0 0 0.5px var(--border), 0 4px 12px rgba(0, 0, 0, 0.4);
+	}
+}
+
+/* Works cockpit: the signal, the command block and the drawer read the same in both themes */
+:root {
+	--signal-housing: oklch(0.25 0.02 260);
+	--signal-lamp-off: oklch(0.38 0.02 260);
+	--command-bg: oklch(0.22 0.02 260);
+	--command-fg: oklch(0.93 0.01 260);
+	--drawer-shadow: -24px 0 48px rgb(15 23 42 / 0.12);
+	/* what sits behind a drawer or sheet: dark enough to push the page back */
+	--scrim: rgb(15 23 42 / 0.42);
+	/* a cloud that opens from a ticket or a button */
+	--cloud-shadow: 0 12px 32px rgb(15 23 42 / 0.16);
+	/* a card under the pointer, or the one whose cloud is open */
+	--lift-shadow: 0 2px 10px rgb(15 23 42 / 0.12);
+}
+:root[data-theme='dark'] {
+	--drawer-shadow: -24px 0 48px rgb(0 0 0 / 0.45);
+	--scrim: rgb(0 0 0 / 0.6);
+	--cloud-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+	--lift-shadow: 0 2px 10px rgb(0 0 0 / 0.4);
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) {
+		--drawer-shadow: -24px 0 48px rgb(0 0 0 / 0.45);
+		--scrim: rgb(0 0 0 / 0.6);
+		--cloud-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+		--lift-shadow: 0 2px 10px rgb(0 0 0 / 0.4);
 	}
 }

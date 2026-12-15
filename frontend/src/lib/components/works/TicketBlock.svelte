@@ -24,7 +24,7 @@
 		commit
 			? [credit(work, commit).words, elsewhere ? commit.repo : '', ago(commit.at, now), found]
 					.filter(Boolean)
-					.join(' · ')
+					.join(', ')
 			: ''
 	);
 	const next = $derived(parts.next);
@@ -38,11 +38,11 @@
 			data-opener="ticket:{ticket.key}"
 			data-sveltekit-noscroll
 			title={[ticket.key, ticket.title].filter(Boolean).join(' ')}
-			class="block min-w-0 truncate hover:underline"
+			class="-my-3 block min-w-0 truncate py-3 hover:underline"
 		>
 			<span class="font-mono font-semibold text-[var(--text-primary)]">{ticket.key}</span>
 			{#if title}
-				<span class="text-[var(--text-muted)]">{ticket.title}</span>
+				<span class="text-[var(--text-secondary)]">{ticket.title}</span>
 			{/if}
 		</a>
 		{#if parts.gone}
@@ -55,7 +55,7 @@
 	<StageRail stages={parts.rail ? ticket.stages : null} size="box" label={ticket.key} />
 	{#if commit}
 		<div class="grid grid-cols-[62px_minmax(0,1fr)] gap-1.5 text-xs leading-[18px]">
-			<span class="text-[var(--text-muted)]">Last done</span>
+			<span class="text-[var(--text-secondary)]">Last done</span>
 			<span class="block min-w-0">
 				<span class="block truncate text-[var(--text-primary)]" title={commit.subject}
 					>{commit.subject}</span
@@ -68,7 +68,7 @@
 	{/if}
 	{#if next}
 		<div class="grid grid-cols-[62px_minmax(0,1fr)] gap-1.5 text-xs leading-[18px]">
-			<span class="text-[var(--text-muted)]">Next</span>
+			<span class="text-[var(--text-secondary)]">Next</span>
 			<span class="block min-w-0 truncate text-[var(--text-primary)]" title={next.text}
 				>{next.text}</span
 			>

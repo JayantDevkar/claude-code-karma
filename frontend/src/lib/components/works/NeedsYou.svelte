@@ -65,7 +65,7 @@
 			ago(item.at, now) || 'age unknown'
 		]
 			.filter(Boolean)
-			.join(' · ');
+			.join(', ');
 	}
 </script>
 
@@ -76,7 +76,7 @@
 			class="inline-flex min-h-6 items-center rounded-full border border-[var(--accent)]/40 bg-[var(--accent-subtle)] px-2.5 text-xs font-semibold text-[var(--accent)]"
 			>{item.word}</span
 		>
-		<span data-need-where class="text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]"
+		<span data-need-where class="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]"
 			>{where(item)}</span
 		>
 	</span>
@@ -106,7 +106,7 @@
 				{items.length} in {scopeLabel}, oldest first
 			</p>
 			{#if fromReplies}
-				<p class="mt-0.5 text-xs text-[var(--text-muted)]">
+				<p class="mt-0.5 text-xs text-[var(--text-secondary)]">
 					Handed back and Left to you come from agents' replies. They stay listed until
 					steps are recorded.
 				</p>

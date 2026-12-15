@@ -26,9 +26,7 @@
 							? 'bg-[var(--bg-base)]'
 							: 'bg-[var(--bg-subtle)]'}"
 					>
-						<h3
-							class="text-xs font-semibold tracking-wide text-[var(--text-muted)] uppercase"
-						>
+						<h3 class="text-[13px] font-semibold text-[var(--text-secondary)]">
 							{side.label}
 						</h3>
 						<p
@@ -39,18 +37,16 @@
 					</div>
 				{/each}
 			</div>
-			<p class="mt-1.5 text-xs text-[var(--text-muted)]">
+			<p class="mt-1.5 text-xs text-[var(--text-secondary)]">
 				Written {written || 'at an unknown time'}
 			</p>
 		</div>
 	{:else}
-		<p class="text-sm text-[var(--text-muted)]">No brief recorded yet</p>
+		<p class="text-sm text-[var(--text-secondary)]">No brief recorded yet</p>
 	{/if}
 
 	<div>
-		<h3 class="text-xs font-semibold tracking-wide text-[var(--text-muted)] uppercase">
-			Done when
-		</h3>
+		<h3 class="text-[13px] font-semibold text-[var(--text-secondary)]">Done when</h3>
 		{#if done.length}
 			<ul class="mt-2 grid gap-3 min-[900px]:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]">
 				{#each done as { step, status } (step.id)}
@@ -68,18 +64,20 @@
 							<p
 								class="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]"
 							>
-								<span class="text-[var(--text-muted)]">Evidence</span>
+								<span class="text-[var(--text-secondary)]">Evidence</span>
 								<span>{step.evidence}</span>
 							</p>
 						{/if}
-						<p class="text-xs text-[var(--text-muted)]">
+						<p class="text-xs text-[var(--text-secondary)]">
 							{ago(step.at, now) || 'age unknown'}
 						</p>
 					</li>
 				{/each}
 			</ul>
 		{:else}
-			<p class="mt-1 text-sm text-[var(--text-muted)]">No done-when checks recorded yet</p>
+			<p class="mt-1 text-sm text-[var(--text-secondary)]">
+				No done-when checks recorded yet
+			</p>
 		{/if}
 	</div>
 </section>

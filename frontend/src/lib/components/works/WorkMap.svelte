@@ -57,7 +57,7 @@
 	const creditText = (commit: WorkCommit) =>
 		[credit(work, commit).words, ago(commit.at, now), foundWords(commit)]
 			.filter(Boolean)
-			.join(' · ');
+			.join(', ');
 
 	const layout = $derived(mapLayout(work));
 	const cards = $derived(workRepos(work).map(card));
@@ -172,7 +172,7 @@
 
 {#snippet lastLine(last: WorkCommit)}
 	<div data-repo-last class="grid grid-cols-[62px_minmax(0,1fr)] gap-1.5">
-		<span class="text-[var(--text-muted)]">Last done</span>
+		<span class="text-[var(--text-secondary)]">Last done</span>
 		<span class="block min-w-0">
 			<span class="block truncate text-[var(--text-primary)]" title={last.subject}
 				>{last.subject}</span
@@ -186,7 +186,7 @@
 
 {#snippet nextLine(step: WorkStepRec)}
 	<div data-repo-next class="grid grid-cols-[62px_minmax(0,1fr)] gap-1.5">
-		<span class="text-[var(--text-muted)]">Next</span>
+		<span class="text-[var(--text-secondary)]">Next</span>
 		<span class="block min-w-0 truncate text-[var(--text-primary)]" title={step.text}
 			>{step.text}</span
 		>
@@ -311,7 +311,7 @@
 	{/if}
 </div>
 {#if noSteps}
-	<p data-no-steps class="text-xs text-[var(--text-muted)]">
+	<p data-no-steps class="text-xs text-[var(--text-secondary)]">
 		Next steps are not recorded for this Work
 	</p>
 {/if}

@@ -52,6 +52,8 @@
 		type Column
 	} from '$lib/utils/works-chain';
 	import { ago, repoHref, workHref } from '$lib/utils/works-view';
+	import TicketCloud from './TicketCloud.svelte';
+	import { goto } from '$app/navigation';
 
 	interface Props {
 		rows: BoardRow[];
@@ -86,6 +88,15 @@
 		return ORDER.filter((col) => used.has(col) || (col !== 'none' && col !== 'unread'));
 	});
 
+	// A plain click opens the ticket's recap in place; a modified click still follows the link
+	let cloud = $state<{ work: Work; ticket: WorkTicket; el: HTMLElement } | null>(null);
+	function openCloud(e: MouseEvent, work: Work, ticket: WorkTicket) {
+		if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+		e.preventDefault();
+		const el = e.currentTarget as HTMLElement;
+		cloud = cloud?.ticket === ticket ? null : { work, ticket, el };
+	}
+
 	// key chips are narrow, so five columns of them fit from 600 px
 	const at = $derived(TABLE_AT[chip === 'key' ? 600 : 720]);
 	// a key chip's key never breaks inside itself
@@ -101,6 +112,13 @@
 		href={repoHref(row.work, ticket.repo, ticket.key)}
 		data-chip={ticket.key}
 		data-opener="chip:{ticket.key}"
+		aria-haspopup="dialog"
+		aria-expanded={cloud?.ticket === ticket}
+		onclick={(e) => openCloud(e, row.work, ticket)}
+		ondblclick={(e) => {
+			cloud = null;
+			void goto((e.currentTarget as HTMLAnchorElement).href);
+		}}
 		aria-label={[ticket.key, ticket.title, ...also, COLUMN_LABEL[col]]
 			.filter(Boolean)
 			.join(', ')}
@@ -112,10 +130,10 @@
 				title={[ticket.key, ticket.title].filter(Boolean).join(' ')}
 			>
 				<span class="font-mono font-semibold text-[var(--text-primary)]">{ticket.key}</span>
-				<span class="text-[var(--text-muted)]">{ticket.title}</span>
+				<span class="text-[var(--text-secondary)]">{ticket.title}</span>
 			</span>
 			{#if word}
-				<span class="block text-[11px] leading-4 text-[var(--text-muted)]">{word}</span>
+				<span class="block text-[11px] leading-4 text-[var(--text-secondary)]">{word}</span>
 			{/if}
 		{:else}
 			<span class="block font-mono text-xs font-semibold text-[var(--text-primary)] {keyWrap}"
@@ -123,8 +141,8 @@
 			>
 			{#if also.length}
 				<span
-					class="block text-[11px] leading-4 text-[var(--text-muted)] [overflow-wrap:anywhere]"
-					>{also.join(' · ')}</span
+					class="block text-[11px] leading-4 text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+					>{also.join(', ')}</span
 				>
 			{/if}
 		{/if}
@@ -182,7 +200,7 @@
 							colspan={columns.length}
 							aria-colspan={columns.length}
 							style:grid-column="2 / -1"
-							class="block px-3 pb-3 text-xs text-[var(--text-muted)] {at.cell}"
+							class="block px-3 pb-3 text-xs text-[var(--text-secondary)] {at.cell}"
 						>
 							Stages not read
 						</td>
@@ -203,7 +221,7 @@
 									<span
 										data-col-label
 										aria-hidden="true"
-										class="mb-1 block text-[11px] font-semibold text-[var(--text-muted)] {at.label}"
+										class="mb-1 block text-[11px] font-semibold text-[var(--text-secondary)] {at.label}"
 										>{COLUMN_LABEL[col]}</span
 									>
 									<div class={at.chips}>
@@ -228,3 +246,13 @@
 		</tbody>
 	</table>
 </div>
+
+{#if cloud}
+	<TicketCloud
+		work={cloud.work}
+		ticket={cloud.ticket}
+		{now}
+		anchor={cloud.el}
+		onclose={() => (cloud = null)}
+	/>
+{/if}

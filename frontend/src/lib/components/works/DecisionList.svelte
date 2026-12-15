@@ -1,7 +1,18 @@
 <script lang="ts">
-	import { ChevronDown } from 'lucide-svelte';
+	import {
+		ArrowRightLeft,
+		BadgeCheck,
+		ChevronDown,
+		Circle,
+		Handshake,
+		PenTool,
+		Scale,
+		Split,
+		Wrench
+	} from 'lucide-svelte';
 	import type { WorkDecision } from '$lib/api-types';
 	import { ago } from '$lib/utils/works-view';
+	import ClampText from './ClampText.svelte';
 
 	interface Props {
 		decisions: WorkDecision[];
@@ -10,9 +21,13 @@
 		now: number;
 		/** How many decisions show before the rest are folded away */
 		limit?: number;
+		/** Links a decision's ticket; without it the ticket is named as text */
+		ticketHref?: (key: string) => string;
+		/** Hide the ticket where the page is that ticket */
+		hideTicket?: boolean;
 	}
 
-	let { decisions, all, now, limit = 8 }: Props = $props();
+	let { decisions, all, now, limit = 8, ticketHref, hideTicket = false }: Props = $props();
 
 	let showAll = $state(false);
 	let showRules = $state(false);
@@ -25,6 +40,20 @@
 		agreement: 'Agreement',
 		design_call: 'Design call'
 	};
+
+	/** One small mark per kind, so a column of them can be scanned */
+	const ICONS: Record<string, typeof Circle> = {
+		choice: Split,
+		approval: BadgeCheck,
+		dev_action: Wrench,
+		rule: Scale,
+		agreement: Handshake,
+		design_call: PenTool,
+		handoff: ArrowRightLeft
+	};
+
+	/** Decisions are written in Markdown; show the words, not the ** and __ marks */
+	const plain = (text: string) => text.replace(/\*\*|__/g, '').replace(/^#+\s+/gm, '');
 
 	const timeOf = (iso: string) => {
 		const t = iso ? Date.parse(iso) : NaN;
@@ -56,48 +85,60 @@
 {#snippet list(items: typeof main)}
 	<ul class="divide-y divide-[var(--border)]">
 		{#each items as { d, newer } (d.id)}
-			<li data-decision={d.id} class="space-y-1 py-2.5">
-				{#if d.question}
-					<p
-						data-decision-question
-						title={d.question}
-						class="line-clamp-2 text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]"
-					>
-						{d.question}
-					</p>
-				{/if}
-				<p
-					class="text-sm [overflow-wrap:anywhere] whitespace-pre-line {newer
-						? 'text-[var(--text-muted)] line-through'
-						: 'text-[var(--text-primary)]'}"
-				>
-					{d.text}
-				</p>
-				{#if newer}
-					<p class="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-						replaced by <span class="text-[var(--text-primary)]">{newer.text}</span>
-					</p>
-				{/if}
-				<p
-					class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]"
-				>
-					<span>{KINDS[d.kind] ?? (d.raw_kind || 'Other')}</span>
-					{#each [who(d), d.ticket, ago(d.at, now) || 'age unknown'].filter(Boolean) as part, i (i)}
-						<span aria-hidden="true">·</span>
-						<span>{part}</span>
-					{/each}
-					{#if d.files.length}
-						<span aria-hidden="true">·</span>
-						<span class="font-mono">{d.files.join(', ')}</span>
-					{/if}
-					{#if d.derived && !allDerived}
-						<span
-							data-decision-derived
-							class="rounded-full border border-[var(--border)] bg-[var(--bg-muted)] px-1.5 text-[11px] text-[var(--text-secondary)]"
-							>read from the transcript</span
+			{@const Icon = ICONS[d.kind] ?? Circle}
+			{@const kind = KINDS[d.kind] ?? (d.raw_kind || 'Other')}
+			<li data-decision={d.id} class="flex gap-2.5 py-3">
+				<Icon
+					size={14}
+					class="mt-0.5 shrink-0 text-[var(--text-secondary)]"
+					aria-hidden="true"
+				/>
+				<div class="min-w-0 flex-1 space-y-1">
+					{#if d.question}
+						<p
+							data-decision-question
+							title={d.question}
+							class="line-clamp-2 text-[13px] text-[var(--text-secondary)] [overflow-wrap:anywhere]"
 						>
+							{d.question}
+						</p>
 					{/if}
-				</p>
+					<ClampText
+						text={plain(d.text)}
+						lines={3}
+						class="text-sm {newer
+							? 'text-[var(--text-secondary)] line-through'
+							: 'text-[var(--text-primary)]'}"
+					/>
+					{#if newer}
+						<p class="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+							Replaced by <span class="text-[var(--text-primary)]">{newer.text}</span>
+						</p>
+					{/if}
+					<p class="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+						{kind}{d.who
+							? ` by ${who(d)}`
+							: ''}{#if d.ticket && !hideTicket}{' on '}{#if ticketHref}<a
+									href={ticketHref(d.ticket)}
+									class="font-mono hover:text-[var(--text-primary)] hover:underline"
+									>{d.ticket}</a
+								>{:else}<span class="font-mono">{d.ticket}</span
+								>{/if}{/if}{#if d.derived && !allDerived}<span data-decision-derived
+								>, read from a transcript</span
+							>{/if}
+					</p>
+					{#if d.files.length}
+						<p
+							class="font-mono text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+						>
+							{d.files.join(', ')}
+						</p>
+					{/if}
+				</div>
+				<time
+					class="shrink-0 text-xs text-[var(--text-secondary)]"
+					datetime={d.at || undefined}>{ago(d.at, now) || ''}</time
+				>
 			</li>
 		{/each}
 	</ul>
@@ -116,7 +157,9 @@
 {/snippet}
 
 {#if allDerived}
-	<p class="text-xs text-[var(--text-muted)]">All read from the transcripts</p>
+	<p class="pb-1 text-xs text-[var(--text-secondary)]">
+		Nobody wrote these down; they were read from the session transcripts.
+	</p>
 {/if}
 {#if rows.length}
 	{@render list(rows)}

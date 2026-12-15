@@ -42,8 +42,7 @@
 						class="min-w-0 flex-1 basis-48 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]"
 					>
 						{#if step.kind === 'handoff' && step.repo && step.to_repo}
-							<span class="font-semibold">{step.repo} → {step.to_repo}</span>
-							<span aria-hidden="true">·</span>
+							<span class="font-semibold">{step.repo} → {step.to_repo}:</span>
 						{/if}
 						<span class="whitespace-pre-line">{step.text}</span>
 					</p>
@@ -51,12 +50,12 @@
 				</div>
 				{#if step.evidence.trim()}
 					<p class="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-						<span class="text-[var(--text-muted)]">Evidence</span>
+						<span class="text-[var(--text-secondary)]">Evidence</span>
 						<span>{step.evidence}</span>
 					</p>
 				{/if}
-				<p class="text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]">
-					{ownerWords(step) || 'owner unknown'} · {ago(step.at, now) || 'age unknown'}
+				<p class="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+					{ownerWords(step) || 'owner unknown'}, {ago(step.at, now) || 'age unknown'}
 				</p>
 			</div>
 		</li>

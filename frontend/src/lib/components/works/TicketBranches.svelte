@@ -37,7 +37,7 @@
 	/** Empty for a mark the page does not know, so no pill is drawn */
 	function keptMark(branch: WorkKeptBranch): string {
 		if (branch.mark === 'gone') {
-			return ['branch gone', stageDate(branch.gone_at)].filter(Boolean).join(' · ');
+			return ['branch gone', stageDate(branch.gone_at)].filter(Boolean).join(' ');
 		}
 		return KEPT_MARKS[branch.mark] ?? '';
 	}
@@ -47,14 +47,18 @@
 	<span
 		class="inline-flex min-w-0 items-center gap-1 font-mono text-[var(--text-primary)] [overflow-wrap:anywhere]"
 	>
-		<GitBranch size={12} class="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+		<GitBranch size={12} class="shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
 		{text}
 	</span>
 {/snippet}
 
 {#snippet pr(text: string)}
 	<span class="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-		<GitPullRequest size={12} class="shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+		<GitPullRequest
+			size={12}
+			class="shrink-0 text-[var(--text-secondary)]"
+			aria-hidden="true"
+		/>
 		{text}
 	</span>
 {/snippet}
@@ -86,7 +90,7 @@
 					</div>
 					{#if branch.where && isWorktreePath(branch.where)}
 						<div
-							class="mt-0.5 flex min-w-0 items-center gap-1 text-[var(--text-muted)]"
+							class="mt-0.5 flex min-w-0 items-center gap-1 text-[var(--text-secondary)]"
 							title={branch.where}
 						>
 							<FolderGit2 size={12} class="shrink-0" aria-hidden="true" />
@@ -98,7 +102,7 @@
 							<span>{branch.where}</span>
 						</div>
 					{:else if branch.where}
-						<div class="mt-0.5 text-[var(--text-muted)]">{branch.where}</div>
+						<div class="mt-0.5 text-[var(--text-secondary)]">{branch.where}</div>
 					{/if}
 					{#if branchRails && branch.stages.length}
 						<div class="mt-1.5">
@@ -132,7 +136,7 @@
 			{/each}
 		</ul>
 	{:else}
-		<p class="text-xs text-[var(--text-muted)]">
+		<p class="text-xs text-[var(--text-secondary)]">
 			{joined ? 'No branch yet' : 'Branches not read'}
 		</p>
 	{/if}

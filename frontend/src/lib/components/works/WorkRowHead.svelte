@@ -1,7 +1,16 @@
 <script lang="ts">
 	import { TriangleAlert } from 'lucide-svelte';
 	import type { Work } from '$lib/api-types';
-	import { changedSince, leadName, workChip, workCounts, workHref } from '$lib/utils/works-view';
+	import { workWaits } from '$lib/utils/works-plan';
+	import {
+		changedSince,
+		leadName,
+		needItems,
+		workChip,
+		workCounts,
+		workHref
+	} from '$lib/utils/works-view';
+	import NeedsCloud from './NeedsCloud.svelte';
 	import StateChip from './StateChip.svelte';
 
 	interface Props {
@@ -18,7 +27,16 @@
 	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 	const counts = $derived(workCounts(work, joined));
-	const chip = $derived(workChip(work));
+	// "Needs you" is said once, by the amber button below; the chip says what the lead is doing
+	const chip = $derived.by(() => {
+		const c = workChip(work);
+		if (!work.closed && !work.lead) return { tone: 'open' as const, label: 'No lead yet' };
+		if (c.tone !== 'needs') return c;
+		if (work.lead_busy) return { tone: 'working' as const, label: 'Lead busy' };
+		return work.lead_state === 'not running'
+			? { tone: 'idle' as const, label: 'Lead stopped' }
+			: { tone: 'idle' as const, label: 'Idle' };
+	});
 
 	const lead = $derived(leadName(work));
 	const leadState = $derived(!work.closed && work.lead_state ? work.lead_state : '');
@@ -43,6 +61,11 @@
 	});
 
 	const after = $derived(work.brief?.after.trim() ?? '');
+
+	// What waits on you lives in the row, and opens in place
+	const waits = $derived(workWaits(work, needItems(work)));
+	let cloudOpen = $state(false);
+	let needsBtn = $state<HTMLElement | null>(null);
 </script>
 
 <div class="min-w-0 space-y-1.5">
@@ -59,20 +82,28 @@
 				{work.title}
 			{/if}
 		</a>
-		{#if counts.needs}
-			<span
-				data-needs-count
-				aria-hidden="true"
-				class="mt-1 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] px-1.5 text-xs font-bold text-[var(--bg-base)]"
-				>{counts.needs}</span
-			>
-		{/if}
 	</div>
+	{#if waits.length}
+		<button
+			type="button"
+			bind:this={needsBtn}
+			data-needs-count
+			aria-haspopup="dialog"
+			aria-expanded={cloudOpen}
+			onclick={() => (cloudOpen = !cloudOpen)}
+			class="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[var(--warning)]/50 bg-[var(--warning-subtle)] py-0.5 pr-3 pl-1 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--warning)]"
+		>
+			<span
+				class="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--warning)] px-1 font-bold text-[var(--bg-base)]"
+				aria-hidden="true">{waits.length}</span
+			>{waits.length === 1 ? 'Needs you' : 'Need you'}
+		</button>
+	{/if}
 	<div class="space-y-1 text-xs text-[var(--text-secondary)]">
 		<StateChip tone={chip.tone} label={chip.label} />
 		{#if lead}
 			<p class="[overflow-wrap:anywhere]">
-				<span class="sr-only">Lead </span>{lead}{leadState ? ` · ${leadState}` : ''}
+				<span class="sr-only">Lead </span>{lead}{leadState ? `, ${leadState}` : ''}
 			</p>
 		{/if}
 		{#if after}
@@ -92,3 +123,7 @@
 		{/if}
 	</div>
 </div>
+
+{#if cloudOpen && needsBtn}
+	<NeedsCloud {work} items={waits} anchor={needsBtn} onclose={() => (cloudOpen = false)} />
+{/if}
