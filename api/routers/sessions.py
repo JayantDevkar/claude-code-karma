@@ -1033,6 +1033,31 @@ def extract_file_activity_from_tool(
     )
 
 
+def _project_display_name(session: Session, project_encoded_name: str) -> Optional[str]:
+    """Name a session's project after its project folder, as the session lists do."""
+    project_path = None
+    try:
+        from db.connection import sqlite_read
+
+        with sqlite_read() as conn:
+            if conn is not None:
+                row = conn.execute(
+                    "SELECT project_path FROM sessions WHERE uuid = ?", (session.uuid,)
+                ).fetchone()
+                if row:
+                    project_path = row["project_path"]
+    except sqlite3.Error as e:
+        logger.warning("Could not read project path for %s: %s", session.uuid, e)
+
+    if not project_path:
+        # Not indexed yet: apply the indexer's own rule
+        from db.indexer import _detect_project_path
+
+        project_path = _detect_project_path(session, project_encoded_name)
+
+    return path_basename(project_path) if project_path else None
+
+
 @router.get("/{uuid}")
 def get_session(uuid: str, request: Request, fresh: bool = False):
     """
@@ -1053,11 +1078,7 @@ def get_session(uuid: str, request: Request, fresh: bool = False):
     session = result.session
     project_encoded_name = result.project_encoded_name
 
-    # Compute display name from session's working directory
-    project_display_name = None
-    working_dirs = list(session.get_working_directories())
-    if working_dirs:
-        project_display_name = path_basename(working_dirs[0])
+    project_display_name = _project_display_name(session, project_encoded_name)
 
     # Clear session cache for fresh requests (live session polling)
     # This ensures message_count, duration, tokens, etc. are recomputed
