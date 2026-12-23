@@ -58,6 +58,7 @@ from models.live_session import (
 )
 from models.project import Project
 from models.session import Session
+from models.side_entries import cached_session_name
 from routers.projects import safely_resolve_project
 from schemas import (
     LiveSessionsResponse,
@@ -339,6 +340,7 @@ def state_to_summary(
         message_count=message_count,
         subagent_count=subagent_count or state.total_subagent_count,
         slug=slug,
+        session_name=cached_session_name(state.transcript_path),
         session_ids=state.session_ids,
         # Rich subagent tracking (from hooks - real-time)
         subagents=subagents_dict,

@@ -240,6 +240,7 @@
 			initial_prompt: s.initial_prompt ?? undefined,
 			git_branches: s.git_branches,
 			session_titles: s.session_titles,
+			session_name: s.session_name,
 			project_encoded_name: s.project_encoded_name ?? undefined,
 			project_path: s.project_encoded_name ?? '',
 			project_name: s.project_display_name || getProjectNameFromEncoded(s.project_encoded_name ?? ''),

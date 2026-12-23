@@ -53,6 +53,13 @@
 		continuationError = null
 	}: Props = $props();
 
+	// Titles the header does not show: all of them when a user-given name takes it
+	const otherTitles = $derived.by(() => {
+		if (!isMainSession(entity)) return [];
+		const titles = entity.session_titles ?? [];
+		return entity.session_name ? titles : titles.slice(1);
+	});
+
 	// Session context (summaries) expansion state
 	let isContextExpanded = $state(false);
 	const MAX_CONTEXT_PREVIEW = 3;
@@ -234,8 +241,8 @@
 		</div>
 	{/if}
 
-	<!-- Additional Session Titles (only show if there are multiple titles beyond the header) -->
-	{#if isMainSession(entity) && entity.session_titles && entity.session_titles.length > 1}
+	<!-- Additional Session Titles (only show if there are titles beyond the header) -->
+	{#if isMainSession(entity) && otherTitles.length > 0}
 		<div
 			class="
 				p-4 pl-5
@@ -250,11 +257,11 @@
 					<Tag size={14} strokeWidth={2} class="text-[var(--nav-teal)]" />
 				</div>
 				<h3 class="text-sm font-medium text-[var(--text-primary)]">
-					Additional Titles ({entity.session_titles.length - 1})
+					{entity.session_name ? 'Generated' : 'Additional'} Titles ({otherTitles.length})
 				</h3>
 			</div>
 			<div class="space-y-1.5">
-				{#each entity.session_titles.slice(1) as title}
+				{#each otherTitles as title}
 					<p class="text-sm text-[var(--text-secondary)] leading-relaxed">
 						{title}
 					</p>

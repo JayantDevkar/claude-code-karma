@@ -2,7 +2,10 @@
 	import { onMount, onDestroy } from 'svelte';
 	import type { LiveSessionSummary } from '$lib/api-types';
 	import { projectHrefFromSession } from '$lib/utils/project-url';
-	import { getProjectDisplayName as projectName } from '$lib/utils/live-session-display';
+	import {
+		getDisplayName,
+		getProjectDisplayName as projectName
+	} from '$lib/utils/live-session-display';
 	import { getSessionDisplayLabel } from '$lib/utils/sessionIdentifier';
 	import { statusConfig, liveStatusTitle } from '$lib/live-session-config';
 	import TerminalFocusButton from '$lib/components/TerminalFocusButton.svelte';
@@ -149,7 +152,7 @@
 							<a
 								class="row-link"
 								href={sessionUrl(session)}
-								aria-label={`Open session ${getSessionDisplayLabel(session.session_id, session.slug)}`}
+								aria-label={`Open session ${getDisplayName(session)}`}
 							></a>
 						{/if}
 						<span class="left">
@@ -159,9 +162,7 @@
 								class:pulse={config.pulse}
 								style="background: {config.color}"
 							></span>
-							<span class="id"
-								>{getSessionDisplayLabel(session.session_id, session.slug)}</span
-							>
+							<span class="id">{getDisplayName(session)}</span>
 							<span class="project" title={session.cwd}>{projectName(session)}</span>
 						</span>
 						<span class="right">
@@ -310,6 +311,9 @@
 		font-family: var(--font-mono);
 		font-size: 11px;
 		color: var(--accent);
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 

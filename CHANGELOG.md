@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Sessions you named show that name.** A name set with `/rename` or
+  `claude --name` comes before the generated title, slug and id on
+  session cards, the session page and its browser tab, the command
+  palette and the live lists, and search finds it. Links still use the
+  slug or id, because names can repeat.
+- **API:** session summaries, session detail and live sessions gain
+  `session_name`.
 - **The session timeline shows who sent each event.** Every event now
   carries its sender: you, Claude, a named agent, another Claude
   session, or Claude Code itself. Messages from other sessions, agents
@@ -80,6 +87,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Timeline caching follows its links.** A timeline's ETag now covers
   the links resolved from the index, and a timeline whose links could
   not be looked up is sent with `Cache-Control: no-store`.
+- **Schema v34 adds session names to the search index.** Transcripts are
+  not read again. Search now treats `( ) " *` as word breaks, so
+  `fix(auth)` is found by typing it.
 
 ### Fixed
 
@@ -112,6 +122,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Subagents tab, their pages returned 404, and their tokens and cost
   were left out of the session's totals. A workflow agent that carries
   on in a second file is shown as one agent with both parts counted.
+- **Searching all sessions for a phrase found nothing.** A search with a
+  space, a slash or an accented letter was encoded twice on its way to
+  the API.
+- **Links to sessions without a slug were broken** in the command palette
+  (`/null`) and on the skill, command and MCP pages (the project page).
 
 ## [0.2.0] — 2026-05-19
 

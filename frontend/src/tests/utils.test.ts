@@ -666,6 +666,17 @@ describe('getSessionDisplayName', () => {
 	it('prefers titles over chainTitle', () => {
 		expect(getSessionDisplayName(['Real Title'], 'slug', 'uuid', 'Chain')).toBe('Real Title');
 	});
+
+	it('prefers the name the user gave over every other label', () => {
+		expect(getSessionDisplayName(['Title'], 'slug', 'uuid', 'Chain', 'billing fix')).toBe(
+			'billing fix'
+		);
+	});
+
+	it.each([null, undefined, ''])('keeps the old order when the name is %j', (name) => {
+		expect(getSessionDisplayName(['Title'], 'slug', 'uuid', 'Chain', name)).toBe('Title');
+		expect(getSessionDisplayName([], 'slug', 'uuid', undefined, name)).toBe('slug');
+	});
 });
 
 // ============================================================
@@ -690,6 +701,11 @@ describe('sessionHasTitle', () => {
 
 	it('returns false when both are empty/undefined', () => {
 		expect(sessionHasTitle(undefined, undefined)).toBe(false);
+	});
+
+	it('counts a user-given name as a title', () => {
+		expect(sessionHasTitle([], undefined, 'billing fix')).toBe(true);
+		expect(sessionHasTitle([], undefined, null)).toBe(false);
 	});
 });
 
@@ -1081,7 +1097,7 @@ describe('sessionOnlyTools', () => {
 });
 
 describe('toSessionWithContext', () => {
-	it('carries the ended-by fields through to the card shape', () => {
+	it('carries the name and the ended-by fields through to the card shape', () => {
 		const s = toSessionWithContext({
 			uuid: 'abc',
 			slug: 'a-slug',
@@ -1095,6 +1111,7 @@ describe('toSessionWithContext', () => {
 			initial_prompt: null,
 			git_branches: [],
 			session_titles: [],
+			session_name: 'billing fix',
 			ended_by: 'limit',
 			ended_resets_at: '2026-01-10T12:00:00+00:00',
 			limit_hit_count: 2
@@ -1102,5 +1119,6 @@ describe('toSessionWithContext', () => {
 		expect(s.ended_by).toBe('limit');
 		expect(s.ended_resets_at).toBe('2026-01-10T12:00:00+00:00');
 		expect(s.limit_hit_count).toBe(2);
+		expect(s.session_name).toBe('billing fix');
 	});
 });
