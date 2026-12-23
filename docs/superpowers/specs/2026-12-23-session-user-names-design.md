@@ -19,7 +19,7 @@ A session named with `/rename` or `claude --name` still shows in Karma under a g
 ## Facts this rests on
 
 1. `sessions.session_name` exists since schema v33 and is indexed from the latest `agent-name` entry (`api/models/side_entries.py` `read_session_name`, `api/db/indexer.py:517`).
-2. In 372 local transcripts with a name, every one has both `custom-title` and `agent-name`, always with the same final value. No subagent transcript has either.
+2. In 372 local transcripts with a name (317 of them in the index), every one has both `custom-title` and `agent-name`, always with the same final value. No subagent transcript has either.
 3. `/rename` appends the entry to the transcript next to the command, so mtime and size change on a rename.
 4. The transcript does not record who set the name. A name passed with `--name` by a script shows too. Accepted.
 5. About half of the sessions in a real index have a name; almost none have a generated title.
@@ -36,7 +36,7 @@ A session named with `/rename` or `claude --name` still shows in Karma under a g
 
 ### API
 
-1. **Schema v34** (`api/db/schema.py`). Add `session_name` to `sessions_fts` and its three triggers. `_ensure_sessions_fts` treats the objects as stale when any is missing, when `PRAGMA table_info(sessions_fts)` lacks `session_name`, or when any trigger's `sqlite_master.sql` lacks it (an older Karma can put back a five-column trigger). It then runs one script: `BEGIN IMMEDIATE`, drop the triggers and the table, `_SESSIONS_FTS_SQL`, `rebuild`, `COMMIT`; it rolls back on error, so no other process sees a half-built index. The integrity check stays for the rest. This runs on every start, before the version check, so it also covers databases with missing triggers (#145). No transcript re-index. An older Karma can still open a v34 database.
+1. **Schema v34** (`api/db/schema.py`). Add `session_name` to `sessions_fts` and its three triggers. `_ensure_sessions_fts` treats the objects as stale when any is missing, or when any object's SQL in `sqlite_master` lacks `session_name` (an older Karma can put back a five-column trigger). It then runs one script: `BEGIN IMMEDIATE`, drop the triggers and the table, `_SESSIONS_FTS_SQL`, `rebuild`, `COMMIT`; it rolls back on error, so no other process sees a half-built index. The integrity check stays for the rest. This runs on every start, before the version check, so it also covers databases with missing triggers (#145). No transcript re-index. An older Karma can still open a v34 database.
 2. **Name helper** (`api/models/side_entries.py`). `cached_session_name(path: Path | str | None) -> str | None` keeps `(mtime_ns, size, offset, name)` per path. Unchanged file: no read. Grown file: scan only the new complete lines. Smaller file: scan again from the start. `None` for no path or an unreadable file. Used wherever the name does not come from the database. Measured on a 92 MB transcript, a full scan is 98 ms on top of the 313 ms parse the live list already does per change.
 3. **Fields** (`api/schemas.py`). `session_name: Optional[str]` on `SessionSummary` (so also `SessionDetail` and `SessionWithContext`) and on `LiveSessionSummary`.
 4. **Lists.** Select `s.session_name` in each list query in `api/db/queries.py` that already selects `s.session_titles`, and pass it on in `routers/projects.py`, `sessions.py`, `agents.py`, `skills.py`, `tools.py` (`commands.py` passes the row through). `queries_shells_cron.py` is untouched. The JSONL fallbacks use the helper; `SessionMetadata` gets a `session_name`, filled for every row only when a search needs it (scope is not prompts), otherwise only for the page being returned.
@@ -84,9 +84,9 @@ Tickets, plans, shells, cron, the chain view, archived prompts and agent-page pa
 
 Each step: failing test first, then the code, then that test file.
 
-1. Schema v34 and FTS guard. New `tests/test_schema_v34.py` (upgrade from v33 makes an existing name searchable, triggers missing, idempotent, transcripts not re-indexed); adjust `tests/test_schema_v33.py`, whose `DROP COLUMN session_name` fails while a trigger names the column; extend `tests/test_schema_fts.py` with a new table that has old triggers.
+1. Schema v34 and FTS guard. Extend `tests/test_schema_fts.py` (upgrade from v33 makes an existing name searchable, triggers missing, idempotent, transcripts not re-indexed); adjust `tests/test_schema_v33.py`, whose `DROP COLUMN session_name` fails while a trigger names the column; cover a new table that has old triggers.
 2. `cached_session_name` with tests for rename, half-written last line, file that shrank, no name and missing file.
-3. Schemas, queries and routers for lists and detail. Extend `tests/api/test_sessions.py`, `test_projects.py`, `test_session_search_filters.py` and one agent, skill, command and tool list test. Search tests include `fix(auth)`, a hyphen, a space and a non-ASCII name on both the FTS and Python paths.
+3. Schemas, queries and routers for lists and detail. New `tests/api/test_session_names.py`; extend `test_session_search_filters.py` and `test_session_list_usage.py`, which calls every index-backed list. Search tests include `fix(auth)`, a hyphen, a space and a non-ASCII name on both the FTS and Python paths.
 4. Chain titles. Tests for: named sibling, untitled sibling, own title kept.
 5. Live sessions. Test: a rename appended to the transcript shows on the next call.
 6. Works order. Extend `tests/api/test_works.py`.
