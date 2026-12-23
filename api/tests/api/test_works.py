@@ -673,6 +673,20 @@ def test_many_session_ids_are_looked_up_in_chunks(monkeypatch):
     assert (found[ids[0]].title, found[ids[-1]].title) == ("name-00000000", "name-00001199")
 
 
+@pytest.mark.parametrize(
+    ("titles", "name", "prompt", "shown"),
+    [
+        ('["A generated title"]', "billing export", "hello", "billing export"),
+        ('["A generated title"]', None, "hello", "A generated title"),
+        (None, None, "hello\nmore", "hello"),
+        ("not json", None, None, None),
+    ],
+)
+def test_session_title_order(titles, name, prompt, shown):
+    row = {"session_titles": titles, "session_name": name, "initial_prompt": prompt}
+    assert works._session_title(row) == shown
+
+
 def test_a_work_that_cannot_be_read_still_builds():
     work = works.build_works([{"key": "ENG-200", "title": "Broken", "lead_state": 5}])[0]
     assert work.problems == ["this Work's record could not be read"]

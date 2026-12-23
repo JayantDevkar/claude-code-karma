@@ -10,6 +10,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from db.schema import SCHEMA_SQL, SCHEMA_VERSION, ensure_schema
 
+_FTS_TRIGGERS = ("sessions_fts_insert", "sessions_fts_delete", "sessions_fts_update")
+
 
 def _db_at(version: int, drop_column: bool = True) -> sqlite3.Connection:
     """Current schema stamped at `version`, with one session; v32 had no session_name column."""
@@ -17,6 +19,10 @@ def _db_at(version: int, drop_column: bool = True) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA_SQL)
     if drop_column:
+        # SQLite refuses to drop a column a trigger names
+        for name in _FTS_TRIGGERS:
+            conn.execute(f"DROP TRIGGER {name}")
+        conn.execute("DROP TABLE sessions_fts")
         conn.execute("DROP INDEX IF EXISTS idx_sessions_session_name")
         conn.execute("ALTER TABLE sessions DROP COLUMN session_name")
     conn.execute("DELETE FROM schema_version")

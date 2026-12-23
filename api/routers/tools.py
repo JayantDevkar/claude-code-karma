@@ -146,6 +146,7 @@ def _build_session_summary(session_data: dict) -> SessionSummary:
         subagent_count=session_data.get("subagent_count", 0),
         initial_prompt=session_data.get("initial_prompt"),
         git_branches=session_data.get("git_branches", []),
+        session_name=session_data.get("session_name"),
         session_titles=session_data.get("session_titles", []),
         tool_source=session_data.get("tool_source"),
         subagent_agent_ids=session_data.get("subagent_agent_ids", []),

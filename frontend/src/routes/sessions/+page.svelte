@@ -53,6 +53,7 @@
 		filterSessionsByBranch,
 		filterSessionsByTokens,
 		paramToTokens,
+		tokensToApiSearch,
 		tokensToParam,
 		restoreAllFiltersFromUrl,
 		buildFilterUrlParams
@@ -376,12 +377,13 @@
 			});
 		}
 
-		// Filter by search tokens (match slug or project)
+		// Filter by search tokens (match name, slug or project)
 		if (searchTokens.length > 0) {
 			result = result.filter((s) => {
+				const name = (s.session_name || '').toLowerCase();
 				const slug = (s.slug || s.session_id || '').toLowerCase();
 				const projectName = getPathName(s.cwd || '').toLowerCase();
-				const combinedText = `${slug} ${projectName}`;
+				const combinedText = `${name} ${slug} ${projectName}`;
 				// AND logic: all tokens must match
 				return searchTokens.every((token) => combinedText.includes(token.toLowerCase()));
 			});
@@ -425,9 +427,10 @@
 		// Apply search tokens filter
 		if (searchTokens.length > 0) {
 			endedLive = endedLive.filter((s) => {
+				const name = (s.session_name || '').toLowerCase();
 				const slug = (s.slug || s.session_id || '').toLowerCase();
 				const projectName = getPathName(s.cwd || '').toLowerCase();
-				const combinedText = `${slug} ${projectName}`;
+				const combinedText = `${name} ${slug} ${projectName}`;
 				// AND logic: all tokens must match
 				return searchTokens.every((token) => combinedText.includes(token.toLowerCase()));
 			});
@@ -806,7 +809,7 @@
 		// Important: buildFilterUrlParams uses 'q' for query/tokens, but API expects 'search'
 		// Map 'q' to 'search' if present
 		if (params.has('q')) {
-			params.set('search', params.get('q')!);
+			params.set('search', tokensToApiSearch(paramToTokens(params.get('q')!)));
 			params.delete('q');
 		}
 
@@ -1084,7 +1087,7 @@
 				bind:this={searchInputRef}
 				tokens={searchTokens}
 				onTokensChange={handleTokensChange}
-				placeholder="Search titles, prompts, or slugs..."
+				placeholder="Search names, titles, prompts, or slugs..."
 				class="flex-1"
 				isLoading={isSearching}
 			/>

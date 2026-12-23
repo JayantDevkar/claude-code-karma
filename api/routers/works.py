@@ -475,6 +475,8 @@ def fetch_joined(
 
 
 def _session_title(row: sqlite3.Row) -> Optional[str]:
+    if row["session_name"]:
+        return row["session_name"]
     titles = row["session_titles"]
     if titles:
         try:
@@ -483,8 +485,6 @@ def _session_title(row: sqlite3.Row) -> Optional[str]:
                 return str(parsed[0])
         except ValueError:
             pass
-    if row["session_name"]:
-        return row["session_name"]
     prompt = (row["initial_prompt"] or "").strip()
     return prompt.splitlines()[0][:120] if prompt else None
 

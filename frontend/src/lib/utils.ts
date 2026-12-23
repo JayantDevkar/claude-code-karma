@@ -422,22 +422,39 @@ export function decodeProjectPath(encodedName: string): string {
 // ============================================================================
 
 /**
- * Get session display name with consistent hierarchy: title → slug → uuid prefix.
+ * Get session display name with consistent hierarchy: user-given name → title → chain title → slug → uuid prefix.
  */
 export function getSessionDisplayName(
 	sessionTitles?: string[],
 	slug?: string,
 	uuid?: string,
-	chainTitle?: string
+	chainTitle?: string,
+	sessionName?: string | null
 ): string {
-	return sessionTitles?.[0] || chainTitle || slug || uuid?.slice(0, 8) || 'Session';
+	return (
+		sessionName || sessionTitles?.[0] || chainTitle || slug || uuid?.slice(0, 8) || 'Session'
+	);
 }
 
 /**
- * Check if a session has a real title (not slug/uuid fallback).
+ * The user-given name; a live name counts only for the same session, since siblings can share a slug.
  */
-export function sessionHasTitle(sessionTitles?: string[], chainTitle?: string): boolean {
-	return !!sessionTitles?.[0] || !!chainTitle;
+export function currentSessionName(
+	session: { uuid: string; session_name?: string | null },
+	live?: { session_id: string; session_name?: string | null } | null
+): string | null | undefined {
+	return (live?.session_id === session.uuid && live.session_name) || session.session_name;
+}
+
+/**
+ * Check if a session has a real name or title (not slug/uuid fallback).
+ */
+export function sessionHasTitle(
+	sessionTitles?: string[],
+	chainTitle?: string,
+	sessionName?: string | null
+): boolean {
+	return !!sessionName || !!sessionTitles?.[0] || !!chainTitle;
 }
 
 /**
@@ -1585,6 +1602,7 @@ export function toSessionWithContext(s: McpSessionSummary | SessionSummary): Ses
 		initial_prompt: s.initial_prompt ?? undefined,
 		git_branches: s.git_branches,
 		session_titles: s.session_titles,
+		session_name: s.session_name,
 		project_encoded_name: encoded,
 		project_path: encoded ?? '',
 		project_name: displayName || getProjectNameFromEncoded(encoded ?? ''),

@@ -1,4 +1,4 @@
-"""Every SQLite-backed session list returns tokens and cost incl. subagents."""
+"""Every SQLite-backed session list returns the session name, and tokens and cost incl. subagents."""
 
 from __future__ import annotations
 
@@ -20,15 +20,15 @@ _SESSION_COLS = (
     "uuid, project_encoded_name, project_path, jsonl_mtime, start_time, message_count, "
     "input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, total_cost, "
     "subagent_input_tokens, subagent_output_tokens, subagent_cache_read_tokens, "
-    "subagent_cache_creation_tokens, subagent_cost"
+    "subagent_cache_creation_tokens, subagent_cost, session_name"
 )
 
 # a1 has subagent usage; a2 has NULL subagent columns like rows from before they existed.
 _SESSIONS = [
     ("a1", _PROJECT, "/home/alice/proj-a", 0.0, "2026-01-02T10:00:00+00:00", 4,
-     1000, 100, 5000, 200, 1.5, 300, 30, 700, 50, 0.5),
+     1000, 100, 5000, 200, 1.5, 300, 30, 700, 50, 0.5, "billing export"),
     ("a2", _PROJECT, "/home/alice/proj-a", 0.0, "2026-01-01T10:00:00+00:00", 2,
-     10, 5, 0, 0, 0.01, None, None, None, None, None),
+     10, 5, 0, 0, 0.01, None, None, None, None, None, None),
 ]  # fmt: skip
 
 
@@ -54,7 +54,7 @@ def client(tmp_path, monkeypatch):
         (_PROJECT, "/home/alice/proj-a", 2),
     )
     conn.executemany(
-        f"INSERT INTO sessions ({_SESSION_COLS}) VALUES ({','.join('?' * 16)})", _SESSIONS
+        f"INSERT INTO sessions ({_SESSION_COLS}) VALUES ({','.join('?' * 17)})", _SESSIONS
     )
     conn.execute(
         "INSERT INTO session_skills (session_uuid, skill_name) VALUES ('a1', 'demo-skill')"
@@ -101,11 +101,12 @@ def client(tmp_path, monkeypatch):
         "/tools/builtin-file-ops/Read",
     ],
 )
-def test_session_list_carries_usage(client, endpoint):
+def test_session_list_carries_name_and_usage(client, endpoint):
     response = client.get(endpoint)
     assert response.status_code == 200, response.text
     a1 = next(s for s in response.json()["sessions"] if s["uuid"] == "a1")
 
+    assert a1["session_name"] == "billing export"
     # Cache writes are already inside input_tokens, so they are not added again.
     assert a1["tokens_with_subagents"] == 7130
     assert a1["cost_with_subagents"] == pytest.approx(2.0)

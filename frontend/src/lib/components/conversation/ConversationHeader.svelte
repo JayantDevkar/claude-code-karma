@@ -170,7 +170,7 @@
 	});
 
 	// Derive values based on entity type
-	// Title: prioritize session_titles[0] → slug → uuid
+	// Title: user-given name → session_titles[0] → chain title → slug → uuid
 	// For subagents, clean the agent ID for display (removes system prefixes)
 	let title = $derived.by(() => {
 		if (isSubagentSession(entity)) {
@@ -180,7 +180,8 @@
 			entity.session_titles,
 			entity.slug,
 			entity.uuid,
-			entity.chain_title
+			entity.chain_title,
+			entity.session_name
 		);
 	});
 
@@ -189,9 +190,10 @@
 		isSubagentSession(entity) && getAgentLabel(entity).secondary !== null
 	);
 
-	// Check if we have a session title (to show slug as badge)
+	// Check if we have a session title or name (to show slug as badge)
 	let hasSessionTitle = $derived(
-		!isSubagentSession(entity) && sessionHasTitle(entity.session_titles, entity.chain_title)
+		!isSubagentSession(entity) &&
+			sessionHasTitle(entity.session_titles, entity.chain_title, entity.session_name)
 	);
 
 	// Effective subagent type - use API value or infer from agent_id for system agents
@@ -238,7 +240,7 @@
 			];
 		}
 
-		return [...base, { label: entity.slug || entity.uuid?.slice(0, 8) || 'Session' }];
+		return [...base, { label: title }];
 	});
 
 	let metadata = $derived.by(() => {

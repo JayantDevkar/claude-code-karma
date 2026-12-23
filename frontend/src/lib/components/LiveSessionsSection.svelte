@@ -33,7 +33,7 @@
 		initialCollapsed?: boolean;
 		/** Callback when live sessions change (for parent deduplication) */
 		onSessionsChange?: (sessions: LiveSessionSummary[]) => void;
-		/** Filter by slug/project match */
+		/** Filter by name/slug/project match */
 		searchQuery?: string;
 		/** Filter by project encoded name */
 		projectFilter?: string;
@@ -197,13 +197,14 @@
 			});
 		}
 
-		// Filter by search query (match slug or project name from cwd)
+		// Filter by search query (match name, slug or project name from cwd)
 		if (searchQuery && searchQuery.trim()) {
 			const query = searchQuery.toLowerCase().trim();
 			result = result.filter((s) => {
+				const name = (s.session_name || '').toLowerCase();
 				const slug = (s.slug || s.session_id).toLowerCase();
 				const projectName = getProjectDisplayName(s).toLowerCase();
-				return slug.includes(query) || projectName.includes(query);
+				return name.includes(query) || slug.includes(query) || projectName.includes(query);
 			});
 		}
 
@@ -601,6 +602,10 @@
 		color: var(--accent);
 		font-weight: 500;
 		font-size: 13px;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.status-label {
