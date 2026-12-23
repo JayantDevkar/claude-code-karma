@@ -1087,7 +1087,7 @@
 				bind:this={searchInputRef}
 				tokens={searchTokens}
 				onTokensChange={handleTokensChange}
-				placeholder="Search titles, prompts, or slugs..."
+				placeholder="Search names, titles, prompts, or slugs..."
 				class="flex-1"
 				isLoading={isSearching}
 			/>
