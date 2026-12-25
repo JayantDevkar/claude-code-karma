@@ -156,3 +156,27 @@ def test_subagent_timeline_etag_changes_when_the_agent_file_does(client, session
     again = client.get(AGENT_TIMELINE_URL, headers={"If-None-Match": etag})
     assert again.status_code == 200
     assert again.headers["etag"] != etag
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        f"/sessions/{SESSION_UUID}",
+        *(f"/sessions/{SESSION_UUID}/{endpoint}" for endpoint in ENDPOINTS),
+        f"/agents/-Users-test-tabetags/{SESSION_UUID}/agents/a1",
+        AGENT_TIMELINE_URL,
+    ],
+)
+def test_a_new_response_format_refetches_an_unchanged_session(
+    client, session_files, monkeypatch, path
+):
+    old = client.get(path).headers
+    monkeypatch.setattr("http_caching.RESPONSE_FORMAT_VERSION", 10_000)
+    # What a browser sends to revalidate the body it kept
+    second = client.get(
+        path,
+        headers={"If-None-Match": old["etag"], "If-Modified-Since": old["last-modified"]},
+    )
+
+    assert second.status_code == 200
+    assert second.headers["etag"] != old["etag"]

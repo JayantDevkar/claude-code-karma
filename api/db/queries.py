@@ -1324,7 +1324,8 @@ def query_project_chains(
 _LOOKUP_SELECT = """SELECT uuid, slug, project_encoded_name,
        COALESCE((SELECT p.project_path FROM projects p
                  WHERE p.encoded_name = sessions.project_encoded_name), project_path) AS project_path,
-       message_count, start_time, end_time, initial_prompt
+       message_count, start_time, end_time, initial_prompt, session_name,
+       CASE WHEN json_valid(session_titles) THEN json_extract(session_titles, '$[0]') END AS title
     FROM sessions"""
 
 

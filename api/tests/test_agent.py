@@ -519,7 +519,7 @@ class TestGetUsageSummary:
             assert expected != pytest.approx(summed.calculate_cost(model))
 
         agent = Agent.from_path(agent_path)
-        assert agent.get_models_used() == {"claude-opus-4-8", "claude-haiku-4-5-20251001"}
+        assert agent.get_models_used() == ["claude-opus-4-8", "claude-haiku-4-5-20251001"]
         assert agent.get_total_cost() == pytest.approx(expected)
         assert agent.get_total_cost() == pytest.approx(expected)
         Agent.clear_all_caches()

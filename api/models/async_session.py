@@ -8,9 +8,12 @@ Use when processing many sessions concurrently.
 from __future__ import annotations
 
 import json
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
-from typing import Any, AsyncIterator, Dict, List, Optional, Set
+from typing import Any, AsyncIterator, Dict, List, Optional
+
+from .usage import ModelTally, models_by_count
 
 try:
     import aiofiles
@@ -76,13 +79,13 @@ class AsyncSession:
         Get all metadata in single async pass.
 
         Returns:
-            Dict with start_time, end_time, slug, message_count
+            Dict with start_time, end_time, slug, message_count, models_used, model_reply_counts
         """
         first_ts: Optional[datetime] = None
         last_ts: Optional[datetime] = None
         slug: Optional[str] = None
         message_count = 0
-        models_used: Set[str] = set()
+        model_tally = ModelTally()
 
         async for data in self.iter_messages_raw():
             message_count += 1
@@ -106,9 +109,8 @@ class AsyncSession:
             # Model tracking (from assistant messages)
             msg_data = data.get("message", {})
             if isinstance(msg_data, dict):
-                model = msg_data.get("model")
-                if model and model != "<synthetic>":
-                    models_used.add(model)
+                key = msg_data.get("id") or data.get("requestId") or data.get("uuid")
+                model_tally.record(key or f"line-{message_count}", msg_data.get("model"))
 
         return {
             "uuid": self.uuid,
@@ -116,7 +118,8 @@ class AsyncSession:
             "end_time": last_ts,
             "slug": slug,
             "message_count": message_count,
-            "models_used": list(models_used),
+            "models_used": model_tally.models,
+            "model_reply_counts": dict(model_tally.counts),
         }
 
     async def get_first_user_prompt(self) -> Optional[str]:
@@ -197,15 +200,14 @@ async def calculate_analytics_async(session_paths: List[Path]) -> Dict[str, Any]
     metadata_list = await get_sessions_metadata_async(session_paths)
 
     total_messages = 0
-    all_models: Set[str] = set()
+    model_replies: Counter[str] = Counter()
 
     for metadata in metadata_list:
         total_messages += metadata.get("message_count", 0)
-        models = metadata.get("models_used", [])
-        all_models.update(models)
+        model_replies.update(metadata.get("model_reply_counts", {}))
 
     return {
         "total_sessions": len(metadata_list),
         "total_messages": total_messages,
-        "models_used": list(all_models),
+        "models_used": models_by_count(model_replies),
     }

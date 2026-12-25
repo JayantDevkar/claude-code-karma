@@ -11,6 +11,7 @@ import json
 import logging
 import re
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
@@ -334,6 +335,11 @@ class UsageBucket:
 UsageBuckets = dict[tuple[int, str], UsageBucket]
 
 
+def _response_key(msg: Any) -> str:
+    """Id of the API response a line belongs to; its content blocks share it."""
+    return msg.message_id or msg.request_id or msg.uuid
+
+
 class UsageAccumulator:
     """
     Sums token usage and cost once per API response.
@@ -350,8 +356,7 @@ class UsageAccumulator:
         """Record an AssistantMessage's usage under its response id."""
         if msg.usage is None:
             return
-        key = msg.message_id or msg.request_id or msg.uuid
-        self._responses[key] = (msg.usage, msg.model, msg.timestamp)
+        self._responses[_response_key(msg)] = (msg.usage, msg.model, msg.timestamp)
 
     @property
     def usage(self) -> TokenUsage:
@@ -379,6 +384,36 @@ class UsageAccumulator:
                 else UsageBucket(prev.usage + usage, prev.cost + cost)
             )
         return out
+
+
+class ModelTally:
+    """Counts replies per model, each API response once (see UsageAccumulator)."""
+
+    def __init__(self) -> None:
+        # Keyed by model too, so no model is lost if one id ever carries two
+        self._replies: dict[tuple[str, str], None] = {}
+
+    def add(self, msg: Any) -> None:
+        """Record an AssistantMessage's model under its response id."""
+        self.record(_response_key(msg), msg.model)
+
+    def record(self, key: str, model: Optional[str]) -> None:
+        if model and model != "<synthetic>":
+            self._replies[(key, model)] = None
+
+    @property
+    def counts(self) -> Counter[str]:
+        return Counter(model for _, model in self._replies)
+
+    @property
+    def models(self) -> list[str]:
+        """Models by reply count, most first; ties keep the order they were first seen in."""
+        return models_by_count(self.counts)
+
+
+def models_by_count(counts: Counter[str]) -> list[str]:
+    """Most replies first; most_common() keeps insertion order for equal counts."""
+    return [model for model, _ in counts.most_common()]
 
 
 def merge_usage_buckets(*maps: UsageBuckets) -> UsageBuckets:

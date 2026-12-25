@@ -50,7 +50,7 @@ from .message import (
 from .task import Task, load_tasks_from_directory, reconstruct_tasks_from_jsonl
 from .todo import TodoItem, load_todos_from_file
 from .tool_result import ToolResult
-from .usage import TokenUsage, UsageAccumulator, UsageBuckets
+from .usage import ModelTally, TokenUsage, UsageAccumulator, UsageBuckets
 
 if TYPE_CHECKING:
     pass
@@ -207,9 +207,9 @@ class SessionCache(BaseCache):
             None  # {(name, "text_detection"): count}
         )
         self.commands_used: Optional[Dict[tuple, int]] = None  # {(name, source): count}
-        self.git_branches: Optional[Set[str]] = None
+        self.git_branches: Optional[List[str]] = None
         self.working_dirs: Optional[List[str]] = None
-        self.models_used: Optional[Set[str]] = None
+        self.models_used: Optional[List[str]] = None
         self.api_error_summary: ApiErrorSummary = ApiErrorSummary.EMPTY
         self.message_count: Optional[int] = None
         self.total_cost: Optional[float] = None
@@ -377,9 +377,9 @@ class Session(BaseModel):
         pending_command_plugins: set[str] = (
             set()
         )  # plugin prefixes from most recent UserMessage command
-        git_branches: Set[str] = set()
+        git_branches: Dict[str, None] = {}  # insertion-ordered set
         working_dirs: Dict[str, None] = {}  # insertion-ordered set
-        models_used: Set[str] = set()
+        model_tally = ModelTally()
         message_count = 0
         api_errors = ApiErrorTracker(skip_sidechain=True)
 
@@ -482,8 +482,7 @@ class Session(BaseModel):
             if isinstance(msg, AssistantMessage):
                 usage_acc.add(msg)
                 api_errors.feed(msg)
-                if msg.model and not msg.is_synthetic:
-                    models_used.add(msg.model)
+                model_tally.add(msg)
                 for block in msg.content_blocks:
                     if isinstance(block, ToolUseBlock):
                         tools[block.name] += 1
@@ -508,7 +507,7 @@ class Session(BaseModel):
             # Git branches
             git_branch = getattr(msg, "git_branch", None)
             if git_branch:
-                git_branches.add(git_branch)
+                git_branches.setdefault(git_branch)
 
             # Working directories
             cwd = getattr(msg, "cwd", None)
@@ -555,9 +554,9 @@ class Session(BaseModel):
         cache.skills_used = dict(skills)
         cache.skills_mentioned = dict(skills_mentioned)
         cache.commands_used = dict(commands)
-        cache.git_branches = git_branches
+        cache.git_branches = list(git_branches)
         cache.working_dirs = list(working_dirs)
-        cache.models_used = models_used
+        cache.models_used = model_tally.models
         cache.api_error_summary = api_errors.summary()
         cache.message_count = message_count
         cache.total_cost = usage_acc.cost
@@ -924,15 +923,15 @@ class Session(BaseModel):
             cost += agent.get_total_cost()
         return usage, cost
 
-    def get_models_used(self) -> Set[str]:
+    def get_models_used(self) -> List[str]:
         """
-        Get set of all models used in this session (cached).
+        Get all models used in this session (cached).
 
         Returns:
-            Set of model names
+            Model names, the one with the most replies first
         """
         self._load_metadata()
-        return self._get_cache().models_used or set()
+        return list(self._get_cache().models_used or [])
 
     @property
     def api_error_summary(self) -> ApiErrorSummary:
@@ -994,15 +993,15 @@ class Session(BaseModel):
         self._load_metadata()
         return dict(self._get_cache().commands_used or {})
 
-    def get_git_branches(self) -> Set[str]:
+    def get_git_branches(self) -> List[str]:
         """
         Get all git branches referenced in this session (cached).
 
         Returns:
-            Set of branch names
+            Branch names, first used first
         """
         self._load_metadata()
-        return self._get_cache().git_branches or set()
+        return self._get_cache().git_branches or []
 
     def get_working_directories(self) -> List[str]:
         """

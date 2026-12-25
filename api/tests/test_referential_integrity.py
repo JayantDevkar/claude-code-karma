@@ -391,6 +391,19 @@ class TestHealthReportsForeignKeyViolations:
 
 
 class TestReindexPreservesSessionChildren:
+    def test_reindex_keeps_a_title_the_hook_wrote(self, sample_session_jsonl):
+        conn = _db_at_version(SCHEMA_VERSION, foreign_keys=True)
+        encoded = sample_session_jsonl.parent.name
+        stat = sample_session_jsonl.stat()
+        indexer._index_session(conn, sample_session_jsonl, encoded, stat.st_mtime, stat.st_size)
+        conn.execute("UPDATE sessions SET session_titles = '[\"Fix the export\"]'")
+        conn.commit()
+
+        indexer._index_session(conn, sample_session_jsonl, encoded, stat.st_mtime + 1, stat.st_size)
+
+        titles = conn.execute("SELECT session_titles FROM sessions").fetchone()[0]
+        assert titles == '["Fix the export"]'
+
     def test_reindex_keeps_cron_rows_and_ids(self, sample_session_jsonl):
         conn = _db_at_version(SCHEMA_VERSION, foreign_keys=True)
         encoded = sample_session_jsonl.parent.name

@@ -86,6 +86,9 @@ class SubagentSummary(BaseModel):
     )
     team_name: Optional[str] = Field(None, description="Team the agent was spawned into")
     model: Optional[str] = Field(None, description="Model the agent was spawned with")
+    models_used: list[str] = Field(
+        default_factory=list, description="Models that answered, most replies first"
+    )
     description: Optional[str] = Field(None, description="Description given when it was spawned")
     tools_used: dict[str, int] = Field(default_factory=dict, description="Tool name -> usage count")
     message_count: int = Field(0, description="Total messages in subagent conversation")
@@ -385,6 +388,8 @@ class SessionLookupResult(BaseModel):
     start_time: Optional[datetime] = Field(None, description="Session start time")
     end_time: Optional[datetime] = Field(None, description="Session end time")
     initial_prompt: Optional[str] = Field(None, description="First user message (truncated)")
+    session_name: Optional[str] = Field(None, description="Name the user gave the session")
+    title: Optional[str] = Field(None, description="First session title")
     matched_by: str = Field(
         ..., description="How the session was matched: 'slug', 'uuid_prefix', or 'uuid'"
     )
@@ -668,6 +673,9 @@ class SubagentSessionDetail(BaseModel):
     )
     team_name: Optional[str] = Field(None, description="Team the agent was spawned into")
     model: Optional[str] = Field(None, description="Model the agent was spawned with")
+    models_used: list[str] = Field(
+        default_factory=list, description="Models that answered, most replies first"
+    )
     description: Optional[str] = Field(None, description="Description given when it was spawned")
     initial_prompt: Optional[str] = Field(
         None, description="The task given to the subagent, without message wrappers (truncated)"
