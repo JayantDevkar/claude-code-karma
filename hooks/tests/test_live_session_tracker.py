@@ -7,8 +7,11 @@ writes, and LIVE_SESSIONS_DIR is a module global we can point at tmp.
 
 from __future__ import annotations
 
+import importlib.util
 import io
 import json
+import os
+import random
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -940,6 +943,344 @@ def test_other_writes_reset_awaiting_background(live_dir, no_terminal, reset):
 
 
 # ---------------------------------------------------------------------------
+# PermissionRequest: records the call a session is stopped on, never the state
+# ---------------------------------------------------------------------------
+
+
+def _ask_request(session_id: str) -> dict:
+    questions = [
+        {
+            "question": "Tea or coffee?",
+            "header": "Drink marker-header",
+            "multiSelect": False,
+            "options": [{"label": "Tea marker-option", "description": "hot"}, {"label": "Coffee"}],
+        },
+        {"question": "Second marker-second?", "header": "Second", "options": []},
+    ]
+    return _event(
+        "PermissionRequest",
+        session_id,
+        tool_name="AskUserQuestion",
+        tool_input={"questions": questions},
+        permission_mode="bypassPermissions",
+    )
+
+
+def _prompt(session_id: str, kind: str = "permission_prompt") -> dict:
+    return _event("Notification", session_id, notification_type=kind, message="needs permission")
+
+
+def _running(session_id: str) -> None:
+    tracker._handle_event(_session_start(session_id))
+    tracker._handle_event(_event("UserPromptSubmit", session_id, prompt="hi"))
+
+
+def _call_of(live_dir: Path, session_id: str):
+    return _read_state(live_dir, session_id)["pending_call"]
+
+
+def _stored_input(live_dir: Path, session_id: str, tool_name: str, tool_input) -> dict:
+    payload = _event("PermissionRequest", session_id, tool_name=tool_name, tool_input=tool_input)
+    tracker._handle_event(payload)
+    return _call_of(live_dir, session_id)["input"]
+
+
+@pytest.mark.parametrize(
+    ("start", "after"), [("WAITING", "WAITING"), ("STOPPED", "STOPPED"), (None, "LIVE")]
+)
+def test_a_permission_request_keeps_the_state_or_starts_a_missing_record_live(live_dir, no_terminal, start, after):
+    sid = f"s-pr-{start}"
+    if start:
+        tracker._handle_event(_session_start(sid))
+        tracker._handle_event(_event("UserPromptSubmit", sid, prompt="hi"))
+        if start == "WAITING":
+            tracker._handle_event(_prompt(sid))
+        else:
+            tracker._handle_event(_event("Stop", sid))
+        assert _read_state(live_dir, sid)["state"] == start
+
+    tracker._handle_event(_ask_request(sid))
+
+    state = _read_state(live_dir, sid)
+    assert state["state"] == after
+    assert state["last_hook"] == "PermissionRequest"
+    assert state["pending_call"]["name"] == "AskUserQuestion"
+
+
+def test_a_permission_request_does_not_revive_an_ended_session(live_dir, no_terminal):
+    _running("s-pr-ended")
+    tracker._handle_event(_event("SessionEnd", "s-pr-ended", reason="other"))
+    tracker._handle_event(_ask_request("s-pr-ended"))
+    state = _read_state(live_dir, "s-pr-ended")
+    assert state["state"] == "ENDED"
+    assert state["pending_call"] is None
+
+
+def test_a_permission_request_for_a_question_stores_its_first_question_only(live_dir, no_terminal):
+    _running("s-pr-q")
+    tracker._handle_event(_ask_request("s-pr-q"))
+
+    assert _call_of(live_dir, "s-pr-q") == {
+        "name": "AskUserQuestion",
+        "input": {"questions": [{"question": "Tea or coffee?"}]},
+    }
+    raw = (live_dir / "s-pr-q.json").read_text()
+    for left_out in ("marker-header", "marker-option", "marker-second", "hot"):
+        assert left_out not in raw
+
+
+def test_a_permission_request_for_a_shell_call_stores_the_programs_name_and_never_the_command_line(
+    live_dir, no_terminal
+):
+    command = "TOKEN=made-up curl -H x https://example.test"
+    tool_input = {"command": command, "description": "Fetch   the\npage", "timeout": 5}
+    stored = _stored_input(live_dir, "s-pr-sh", "Bash", tool_input)
+
+    assert stored == {"command": "curl", "description": "Fetch the page"}
+    raw = (live_dir / "s-pr-sh.json").read_text()
+    for leaked in ("made-up", "example.test", "-H x", "TOKEN"):
+        assert leaked not in raw
+
+
+@pytest.fixture
+def api_phrases(monkeypatch):
+    """The API's own phrase module, loaded by path: the hook tests run without the API's packages."""
+    path = _hooks_dir.parent / "api" / "services" / "live_phrases.py"
+    spec = importlib.util.spec_from_file_location("_api_live_phrases", path)
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, module)  # a dataclass looks its module up here
+    spec.loader.exec_module(module)
+    return module
+
+
+_COMMANDS = [
+    "ls -la",
+    "env FOO=bar git status",
+    "/usr/bin/env npm run build",
+    "FOO=1 /usr/bin/env BAR=2 npm test",
+    "/usr/bin/env",
+    "/usr/bin/env -i ls",
+    "/usr/bin/envx ls",
+    "./scripts/run.sh --x",
+    "-rf /",
+    "",
+    "'unterminated",
+    "a" * 40,
+    "a" * 41,
+    "$(whoami) x",
+    "PASS=$(echo hunter2 | base64) curl https://x",
+    "X=`echo hunter2 x` cmd",
+    "TOKEN=$(gh auth token) curl -H x https://x",
+    "X=$(cat /Users/sam/billing/notes.txt | head -1) run",
+    "env FOO=$(echo a b) hunter2",
+    "X=$((1 + 2)) prog",
+    'X="$(echo a b)" prog',
+]
+
+_PIECES = [
+    "env", "/usr/bin/env", "FOO=1", "BAR=", "ls", "-x", "--y", "'a b'", '"q r"', "/bin/ls", "a/b/c", "x;y",
+    "$HOME", "\\", "'", '"', "\u00e9", "a" * 41, "a.b+c-d_e", "<<EOF", "|", "&&", "#c", "A=b=c",
+    "env=", "1=2", "_=x", "X=$(echo a b)", "Y=`echo c d`", "Z=${A:-a b}", 'Q="$(echo e f)"',
+]  # fmt: skip
+
+
+def _api_program(api_phrases, command: str) -> str:
+    program = api_phrases._program(command)
+    return "" if program == "a command" else program
+
+
+@pytest.mark.parametrize("command", _COMMANDS, ids=lambda c: repr(c)[:40])
+def test_the_hooks_program_rule_agrees_with_the_apis(api_phrases, command):
+    assert tracker._program_name(command) == _api_program(api_phrases, command)
+
+
+def test_the_hooks_program_rule_agrees_with_the_apis_on_random_commands(api_phrases):
+    rng = random.Random(20261212)
+    for _ in range(600):
+        command = " ".join(rng.choice(_PIECES) for _ in range(rng.randint(0, 5)))
+        assert tracker._program_name(command) == _api_program(api_phrases, command), command
+
+
+def test_a_stored_program_reads_the_same_after_the_apis_second_pass(api_phrases):
+    rng = random.Random(20261213)
+    commands = list(_COMMANDS)
+    commands += [" ".join(rng.choice(_PIECES) for _ in range(rng.randint(0, 5))) for _ in range(600)]
+    for command in commands:
+        stored = tracker._program_name(command)
+        if stored:
+            assert api_phrases._program(stored) == stored, (command, stored)
+
+
+def test_a_file_call_stores_the_files_name_and_never_its_folder(live_dir, no_terminal):
+    path = "/Users/sam/billing/src/export.py"
+    stored = _stored_input(
+        live_dir, "s-pr-f1", "Edit", {"file_path": path, "old_string": "a", "new_string": "b"}
+    )
+    assert stored == {"file_path": "export.py"}
+    assert "billing" not in (live_dir / "s-pr-f1.json").read_text()
+
+    stored = _stored_input(live_dir, "s-pr-f2", "Read", {"file_path": "C:\\Users\\sam\\export.py"})
+    assert stored == {"file_path": "export.py"}
+
+    stored = _stored_input(live_dir, "s-pr-f3", "Write", {"file_path": "/" + "d" * 390 + "/file.py"})
+    assert stored == {"file_path": "file.py"}
+
+    stored = _stored_input(live_dir, "s-pr-f4", "Write", {"file_path": "/a/" + "x" * 400})
+    assert stored == {"file_path": "x" * 200}
+
+    stored = _stored_input(live_dir, "s-pr-f5", "NotebookEdit", {"notebook_path": "/a/b/n.ipynb"})
+    assert stored == {"notebook_path": "n.ipynb"}
+
+
+def test_a_permission_request_stores_no_other_key_of_the_input(live_dir, no_terminal):
+    tool_input = {
+        "command": "ls",
+        "description": "List",
+        "file_path": "/a/b.py",
+        "run_in_background": False,
+        "content": "marker-content",
+        "plan": "marker-plan",
+        "old_string": "marker-old",
+        "new_string": "marker-new",
+        "timeout": 5,
+        "env": {"KEY": "marker-env"},
+        "questions": [{"question": "q", "header": "marker-header", "options": [{"label": "marker-opt"}]}],
+    }
+    stored = _stored_input(live_dir, "s-pr-keys", "Bash", tool_input)
+
+    assert set(stored) == {"command", "description", "file_path", "run_in_background", "questions"}
+    assert stored["questions"] == [{"question": "q"}]
+    raw = (live_dir / "s-pr-keys.json").read_text()
+    assert "marker-" not in raw
+
+
+@pytest.mark.parametrize(
+    "tool_input",
+    [
+        ["x"],
+        {"questions": "Which way?"},
+        {"questions": []},
+        {"questions": ["Which way?"]},
+        {"questions": [{"question": 7}]},
+        {"command": 7, "description": ["x"], "file_path": 3, "run_in_background": 1},
+    ],
+)
+def test_an_odd_payload_still_writes_the_record(live_dir, no_terminal, tool_input):
+    _running("s-pr-odd")
+    tracker._handle_event(
+        _event("PermissionRequest", "s-pr-odd", tool_name="AskUserQuestion", tool_input=tool_input)
+    )
+
+    state = _read_state(live_dir, "s-pr-odd")
+    assert state["state"] == "LIVE"
+    assert state["last_hook"] == "PermissionRequest"
+    assert state["pending_call"] == {"name": "AskUserQuestion", "input": {}}
+
+
+def test_a_post_tool_use_clears_the_call_only_when_it_is_the_same_tool(live_dir, no_terminal):
+    _running("s-pr-same")
+    tracker._handle_event(_ask_request("s-pr-same"))
+    call = _call_of(live_dir, "s-pr-same")
+    tracker._handle_event(_prompt("s-pr-same"))
+    tracker._handle_event(_session_start("s-pr-same", source="compact"))
+    assert _call_of(live_dir, "s-pr-same") == call
+
+    tracker._handle_event(_event("PostToolUse", "s-pr-same", tool_name="Bash"))
+    assert _call_of(live_dir, "s-pr-same") == call
+
+    tracker._handle_event(_event("PostToolUse", "s-pr-same", tool_name="AskUserQuestion"))
+
+    state = _read_state(live_dir, "s-pr-same")
+    assert state["pending_call"] is None
+    assert state["state"] == "LIVE"
+
+
+_ENDS_THE_WAIT = [
+    ("UserPromptSubmit", lambda sid: _event("UserPromptSubmit", sid, prompt="next")),
+    ("Stop", lambda sid: _event("Stop", sid)),
+    ("Interrupt", lambda sid: _interrupt(sid)),
+    ("StopFailure", lambda sid: _stop_failure(sid)),
+    ("SessionEnd", lambda sid: _event("SessionEnd", sid, reason="other")),
+    ("SessionStart", lambda sid: _session_start(sid)),
+    ("elicitation_dialog", lambda sid: _prompt(sid, "elicitation_dialog")),
+]
+
+
+@pytest.mark.parametrize(("label", "build"), _ENDS_THE_WAIT, ids=[x[0] for x in _ENDS_THE_WAIT])
+def test_each_event_that_ends_the_wait_clears_the_call(live_dir, no_terminal, label, build):
+    sid = f"s-pr-end-{label}"
+    _running(sid)
+    tracker._handle_event(_ask_request(sid))
+    tracker._handle_event(_prompt(sid))
+    assert _call_of(live_dir, sid) is not None
+
+    tracker._handle_event(build(sid))
+
+    assert _call_of(live_dir, sid) is None
+
+
+def _utf8_stdin(text: str) -> io.TextIOWrapper:
+    """A stdin with the byte buffer the hook reads."""
+    return io.TextIOWrapper(io.BytesIO(text.encode("utf-8")), encoding="utf-8")
+
+
+def test_a_permission_request_prints_nothing(live_dir, no_terminal, capsys, monkeypatch):
+    tracker._handle_event(_ask_request("s-pr-quiet"))
+    monkeypatch.setattr(sys, "stdin", _utf8_stdin(json.dumps(_ask_request("s-pr-quiet-2"))))
+    tracker.main()
+
+    out = capsys.readouterr()
+    assert out.out == ""
+    assert out.err == ""
+    assert (live_dir / "s-pr-quiet-2.json").exists()
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "not json",
+        "",
+        "[1, 2]",
+        "{}",
+        json.dumps(_event("PermissionRequest", "s-bad", tool_name="Bash", tool_input="ls")),
+    ],
+)
+def test_a_broken_event_returns_and_prints_nothing(live_dir, no_terminal, capsys, monkeypatch, raw):
+    monkeypatch.setattr(sys, "stdin", _utf8_stdin(raw))
+    tracker.main()
+
+    out = capsys.readouterr()
+    assert (out.out, out.err) == ("", "")
+
+
+def test_a_write_that_fails_returns_and_prints_nothing(live_dir, no_terminal, capsys, monkeypatch):
+    def fail(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(tracker, "write_state", fail)
+    monkeypatch.setattr(sys, "stdin", _utf8_stdin(json.dumps(_ask_request("s-pr-full"))))
+    tracker.main()
+
+    out = capsys.readouterr()
+    assert (out.out, out.err) == ("", "")
+
+
+def test_the_script_exits_zero_and_prints_nothing_on_a_permission_request(tmp_path):
+    env = {**os.environ, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}
+    done = subprocess.run(
+        [sys.executable, str(_hooks_dir / "live_session_tracker.py")],
+        input=json.dumps(_ask_request("s-pr-proc")),
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+    )
+    assert done.returncode == 0
+    assert done.stdout == ""
+    stored = tmp_path / ".claude_karma" / "live-sessions" / "s-pr-proc.json"
+    assert json.loads(stored.read_text())["pending_call"]["name"] == "AskUserQuestion"
+
+
 # UTF-8 input and git output (Windows locale is cp1252)
 # ---------------------------------------------------------------------------
 

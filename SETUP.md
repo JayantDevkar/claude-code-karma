@@ -266,7 +266,7 @@ ls -la ~/.claude/hooks/live_session_tracker.py
 **What:** Register the tracker to listen for Claude Code events.
 **Why:** Tells Claude Code to call the tracker when sessions start, change state, or end.
 
-The tracker needs **10 of Claude Code's hook events** registered in `~/.claude/settings.json`:
+The tracker needs **11 of Claude Code's hook events** registered in `~/.claude/settings.json`:
 
 | Hook Event | Tracks |
 |-----------|--------|
@@ -274,6 +274,7 @@ The tracker needs **10 of Claude Code's hook events** registered in `~/.claude/s
 | `UserPromptSubmit` | User submitted prompt, actively processing |
 | `PostToolUse` | Tool completed |
 | `Notification` | Waiting for user input |
+| `PermissionRequest` | The call a session is stopped on, so the dashboard can say what it waits on |
 | `Stop` | Agent finished |
 | `StopFailure` | Turn ended by an API error or usage limit (shows the session as interrupted, with the reason) |
 | `Interrupt` | User interrupted a turn (shows the session as stopped at once; requires Claude Code 2.1.335+) |
@@ -320,6 +321,17 @@ The tracker needs **10 of Claude Code's hook events** registered in `~/.claude/s
       }
     ],
     "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/live_session_tracker.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
       {
         "hooks": [
           {
@@ -400,6 +412,8 @@ The tracker needs **10 of Claude Code's hook events** registered in `~/.claude/s
 }
 ```
 
+> **`PermissionRequest`:** the tracker records only the tool's name and a few safe parts of its input (a shell call's program name, never the command line; a file's name, never its folder; a description; the first question's text), and it does not change the session's state or print anything. If you already register `plan_approval.py` under `PermissionRequest`, keep that entry and add this one beside it. Without this entry Karma reads the session's transcript instead, and Claude Code writes a call there only once it is answered, so Karma usually cannot say what the session waits on.
+
 > **Important:** Timeout values are in **seconds** for command hooks (`5` = 5 seconds, not milliseconds — `5000` would be 83 minutes). If you already have a `"hooks"` key in settings.json, merge these entries into it rather than overwriting.
 
 **Verify:**
@@ -415,7 +429,7 @@ echo '{"hook_event_name":"SessionStart","session_id":"test-123","cwd":"/tmp","tr
 ls ~/.claude_karma/live-sessions/
 ```
 
-> **Agent notes:** Confirm settings.json has all 10 events. Test manual invocation — should not error. Check live-sessions directory exists after test.
+> **Agent notes:** Confirm settings.json has all 11 events. Test manual invocation — should not error. Check live-sessions directory exists after test.
 
 ---
 
@@ -943,6 +957,17 @@ The full `~/.claude/settings.json` for Tier 2 + 3:
       }
     ],
     "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ~/.claude/hooks/live_session_tracker.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
       {
         "hooks": [
           {

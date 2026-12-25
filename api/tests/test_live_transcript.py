@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from services import live_transcript
-from services.live_transcript import pending_tool_names, subagent_transcript_path
+from services.live_phrases import PendingCall
+from services.live_transcript import pending_calls, pending_tool_names, subagent_transcript_path
 
 
 @pytest.fixture(autouse=True)
@@ -267,3 +268,56 @@ def test_subagent_transcript_path():
     assert subagent_transcript_path("/p/proj/abc.jsonl", "a1") == Path(
         "/p/proj/abc/subagents/agent-a1.jsonl"
     )
+
+
+def _use_with(tool_id: str, name: str, tool_input) -> dict:
+    return {
+        "type": "assistant",
+        "message": {
+            "content": [{"type": "tool_use", "id": tool_id, "name": name, "input": tool_input}]
+        },
+    }
+
+
+def test_pending_calls_are_the_calls_with_no_result(tmp_path):
+    read = _use_with("t1", "Read", {"file_path": "/Users/sam/billing/retry.py"})
+    run = _use_with(
+        "t2",
+        "Bash",
+        {"command": "pytest -q tests/test_retry.py", "description": "Run the retry tests"},
+    )
+    path = _write(tmp_path / "s.jsonl", read, run, _result("t1"))
+    assert pending_calls(str(path)) == [
+        PendingCall(name="Bash", kind="tool", phrase="Run the retry tests · pytest")
+    ]
+
+
+def test_a_missing_transcript_gives_none(tmp_path):
+    assert pending_calls(str(tmp_path / "nope.jsonl")) is None
+    assert pending_calls(str(tmp_path)) is None
+    assert pending_calls("") is None
+    assert pending_calls(None) is None
+
+
+def test_a_half_written_last_line_is_skipped(tmp_path):
+    path = tmp_path / "s.jsonl"
+    done = json.dumps(_use_with("t1", "Read", {"file_path": "/Users/sam/export-api/main.py"}))
+    half = '{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t2", "name": "Bash", "input": {"comm'
+    path.write_text(done + "\n" + half)
+    assert pending_calls(str(path)) == [
+        PendingCall(name="Read", kind="tool", phrase="Reading main.py")
+    ]
+
+
+def test_the_cache_never_holds_a_tool_input(tmp_path):
+    secret = "sk-made-up"
+    call = _use_with(
+        "t1", "Bash", {"command": f"API_KEY={secret} curl https://x", "description": "Fetch"}
+    )
+    path = _write(tmp_path / "s.jsonl", call)
+    assert pending_calls(str(path)) == [
+        PendingCall(name="Bash", kind="tool", phrase="Fetch · curl")
+    ]
+    entry = live_transcript._pending_cache.get(str(path))
+    assert secret not in repr(entry)
+    assert all(isinstance(c, PendingCall) for c in entry[2])

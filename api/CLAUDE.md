@@ -62,6 +62,10 @@ api/
 │   ├── session_relationships.py  # Chain detection
 │   ├── conversation_endpoints.py # Timeline, tools and file-activity builders
 │   ├── agent_registry.py         # Subagent names, types and colours (meta.json)
+│   ├── works_activity.py         # What each live session of a Work is doing or waiting on
+│   ├── works_diary.py            # What a Work's sessions did and left behind (local-agent diary)
+│   ├── session_folder.py         # The folder a session worked in (resume and Continue)
+│   ├── live_phrases.py           # A pending tool call as a short phrase; what a session waits on
 │   ├── timeline_parsing.py       # Text parsers for message and notification wrappers
 │   ├── timeline_links.py         # Links from session messages to the session on the other end
 │   └── timeline_response.py      # Timeline HTTP answer: ETag over files and links, cache headers
@@ -153,11 +157,11 @@ Real-time state tracked in `~/.claude_karma/live-sessions/{slug}.json` via Claud
 | `/sessions` | Session data, timeline, tools, file activity |
 | `/analytics` | Project/session analytics, usage stats |
 | `/agents` | Agent listing and subagent sessions |
-| `/live-sessions` | Real-time session state (+ `POST /live-sessions/{id}/focus-terminal` to raise the session's terminal window) |
+| `/live-sessions` | Real-time session state, with `waiting_for` (question, plan or permission) on a waiting session (+ `POST /live-sessions/{id}/focus-terminal` to raise the session's terminal window) |
 | `/history` | Archived prompts from cleaned-up sessions (`/history/archived`) |
 | `/settings` | User preferences |
 | `/skills` | Skill usage tracking |
-| `/works` | Works from local-agent with their record (read-only), and a task's raw text (`/works/{key}/tasks/{task_id}`) |
+| `/works` | Works from local-agent with their record, questions and flags (read-only); what a Work's live sessions do (`/works/{key}/activity`), what was done and left behind (`/works/{key}/diary`), a task's raw text (`/works/{key}/tasks/{task_id}`); `POST /works/{key}/continue-in-terminal` |
 | `/desktop-app` | Install/manage the native desktop launcher — `GET status`, `POST install`, `PUT autostart`, `DELETE install` (localhost-only) |
 
 ### Key Endpoints
@@ -174,8 +178,11 @@ Real-time state tracked in `~/.claude_karma/live-sessions/{slug}.json` via Claud
 | GET | `/analytics/projects/{encoded_name}` | Project analytics |
 | GET | `/sessions/resolve/{short_id}` | Resolve a UUID/prefix to its project (short links) |
 | POST | `/sessions/{uuid}/resume-in-terminal` | Focus if live, else launch `claude --resume` in a new terminal |
-| GET | `/works` | Works from local-agent with their record; read-only |
+| GET | `/works` | Works from local-agent with their record, questions and flags; read-only |
+| GET | `/works/{key}/activity` | What each live session of a Work is doing or waiting on; never runs local-agent |
+| GET | `/works/{key}/diary` | What a Work's sessions did and left behind (`?refresh=true` skips the 60 s cache) |
 | GET | `/works/{key}/tasks/{task_id}` | A task's raw request and reply |
+| POST | `/works/{key}/continue-in-terminal` | For a Work whose listed lead is not running: raise the lead if it turns out to be running, else open a terminal in the lead's folder and type `claude 'continue work for KEY'`; a listed lead that is busy or idle gets 409 and nothing is raised (macOS only; only from Karma's own dashboard on this machine: trusted Origin, `X-Karma-Works: 1` header, loopback caller) |
 
 ## Core Classes
 

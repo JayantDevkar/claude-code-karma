@@ -1,5 +1,5 @@
 """
-Works router: read-only view of local-agent Works.
+Works router: a view of local-agent Works, and one action, Continue.
 
 Endpoints:
   GET /works                         each Work (a Linear parent ticket, its per-repo
@@ -7,6 +7,15 @@ Endpoints:
                                      session per repo), with the brief, tasks, decisions
                                      and steps its record carries
   GET /works/{key}/tasks/{task_id}   the raw request and reply of one task
+  GET /works/{key}/activity          what each live session of a Work is doing or
+                                     waiting on, in words; read from the cached Work
+  GET /works/{key}/diary             what a Work's sessions did and left behind, from
+                                     `local-agent diary`; read for a cached Work
+  POST /works/{key}/continue-in-terminal
+                                     for a Work whose listed lead is not running, raise
+                                     the lead if it runs, else open a terminal in its
+                                     folder and type `claude 'continue work for KEY'`;
+                                     macOS only; Karma's own dashboard on this machine only
 
 Works belong to local-agent (claude-communicate): it writes the records in
 ~/.claude/local-agents.d/works/<KEY>.json and `local-agent work --json` joins
@@ -28,17 +37,27 @@ import os
 import shutil
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Annotated, Any, Callable, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from config import settings
-from services.works_record import normalize
+from config import Settings, settings
+from models.live_session import LiveSessionState, SessionStatus, load_all_live_sessions
+from routers.desktop_app import _require_local
+from routers.live_sessions import determine_status, get_settings, trusted_dashboard
+from schemas import WorkContinueResult
+from services.session_folder import lead_folder
+from services.terminal_focus import focus_terminal, pid_is_live_claude
+from services.terminal_launch import launch_continue_in_terminal
+from services.works_activity import WorkActivity, session_activity
+from services.works_diary import WorkDiary, read_diary
+from services.works_record import WORK_KEY_RE, normalize
 
 logger = logging.getLogger(__name__)
 
@@ -331,6 +350,10 @@ class WorkStepRec(BaseModel):
     command: str = ""
     # True when local-agent listed the step as one that can start now
     ready: bool = False
+    # How the lead says it met a check, by whom and when; "" when nobody claimed it
+    claim_how: str = ""
+    claim_by: str = ""
+    claim_at: str = ""
 
 
 class DevLogEntry(BaseModel):
@@ -344,6 +367,80 @@ class DevLogEntry(BaseModel):
 class TaskText(BaseModel):
     request: str = ""
     reply: str = ""
+
+
+class AskLine(BaseModel):
+    """One line of what the lead asks the user; a line that could not be read keeps its number."""
+
+    n: int = 0
+    sort: str = ""
+    text: str = ""
+    to: str = ""
+    draft: str = ""
+    # The lead's own pick, and why
+    pick: str = ""
+    pick_why: str = ""
+    first_at: str = ""
+    read: bool = True
+
+
+class WorkAsks(BaseModel):
+    at: str = ""
+    session: str = ""
+    wrapped: bool = False
+    lines: list[AskLine] = Field(default_factory=list)
+
+
+class WorkRule(BaseModel):
+    id: str = ""
+    who: str = ""
+    at: str = ""
+    text: str = ""
+
+
+class NewerPlan(BaseModel):
+    """A plan written after the last wrap-up."""
+
+    at: str = ""
+    who: str = ""
+    next: list[str] = Field(default_factory=list)
+
+
+class WorkHandover(BaseModel):
+    """Where the last session left the Work."""
+
+    present: bool = False
+    wrapped: bool = False
+    at: str = ""
+    session: str = ""
+    who: str = ""
+    went_on: str = ""
+    next: list[str] = Field(default_factory=list)
+    newer: Optional[NewerPlan] = None
+    rules: list[WorkRule] = Field(default_factory=list)
+
+
+class WorkAssumption(BaseModel):
+    key: str = ""
+    handle: str = ""
+    author: str = ""
+    text: str = ""
+    # What the assumption said before it was corrected
+    was: str = ""
+    state: str = "other"  # not checked | checked | corrected | dropped | other
+    raw_state: str = ""
+    how: str = ""
+    at: str = ""
+
+
+class FlagLine(BaseModel):
+    kind: str = ""
+    text: str = ""
+
+
+class WorkFlags(BaseModel):
+    lines: list[FlagLine] = Field(default_factory=list)
+    not_read: list[str] = Field(default_factory=list)
 
 
 class Work(BaseModel):
@@ -379,6 +476,15 @@ class Work(BaseModel):
     lead_busy: bool = False
     # None when the record does not say
     lead_reads_decisions: Optional[bool] = None
+    # None with no block in the record; a {"present": false} handover is served: test .present
+    asks: Optional[WorkAsks] = None
+    handover: Optional[WorkHandover] = None
+    assumptions: list[WorkAssumption] = Field(default_factory=list)
+    flags: Optional[WorkFlags] = None
+    # Where Continue opens a terminal, and whether it may; filled in by build_works
+    lead_cwd: str = ""
+    can_continue: bool = False
+    continue_why: str = ""
 
 
 class WorksResponse(BaseModel):
@@ -576,6 +682,26 @@ def _read_work(item: dict[str, Any], joined: bool) -> Work:
         )
 
 
+def _continue_options(work: Work) -> None:
+    """Fills in the folder Continue opens in, whether it may, and the reason when it may not."""
+    if work.closed:
+        return
+    if work.lead_state != "not running":
+        known = work.lead_state in ("busy", "idle")
+        work.continue_why = "the lead is not stopped" if known else "the lead's state is not known"
+        return
+    folder = lead_folder(work.lead_session)
+    work.lead_cwd = folder if folder and os.path.isdir(folder) else ""
+    if sys.platform != "darwin":
+        work.continue_why = "Continue works on macOS only"
+    elif not WORK_KEY_RE.fullmatch(work.key):
+        work.continue_why = "its key cannot be typed safely"
+    elif not work.lead_cwd:
+        work.continue_why = "the lead's folder is not known"
+    else:
+        work.can_continue = True
+
+
 def build_works(raw: list[dict[str, Any]], joined: bool = True) -> list[Work]:
     # Without local-agent's joined view the chain is not read, so none of it is served
     works = [_read_work(item, joined) for item in raw if isinstance(item, dict) and item.get("key")]
@@ -597,6 +723,7 @@ def build_works(raw: list[dict[str, Any]], joined: bool = True) -> list[Work]:
             task.session_ref = sessions.get(task.session)
         for t in w.tickets:
             t.karma_ticket = tickets.get(t.key.upper())
+        _continue_options(w)
     # Open Works first, newest first
     open_works = sorted(
         [w for w in works if not w.closed], key=lambda w: (w.opened, w.key), reverse=True
@@ -639,13 +766,15 @@ def _fresh(cached: tuple[float, WorksResponse]) -> bool:
 def load_works(
     include_closed: bool, refresh: bool = False, run: Optional[Runner] = None
 ) -> WorksResponse:
+    arrived = time.time()
     cached = _cache.get(include_closed)
     if cached and not refresh and _fresh(cached):
         return cached[1]
     # One caller runs the slow command; the others wait and take its answer
     with _lock:
         cached = _cache.get(include_closed)
-        if cached and not refresh and _fresh(cached):
+        # A refresh takes only an answer whose run started after it arrived
+        if cached and (cached[0] >= arrived if refresh else _fresh(cached)):
             return cached[1]
         # Stamped before the slow command: a record written while it runs makes the answer stale
         asked_at = time.time()
@@ -661,6 +790,29 @@ def load_works(
         )
         _cache[include_closed] = (asked_at, response)
         return response
+
+
+def cached_work(key: str) -> Optional[Work]:
+    """The Work as last served, from the answer asked latest that holds it; never runs."""
+    for _, response in sorted(list(_cache.values()), key=lambda e: e[0], reverse=True):
+        work = next((w for w in response.works if w.key == key), None)
+        if work:
+            return work
+    return None
+
+
+def _unique(ids: list[str]) -> list[str]:
+    return list(dict.fromkeys(i for i in ids if i))
+
+
+def lead_session_ids(work: Work) -> list[str]:
+    return _unique(
+        [work.lead_session] + [s.id for s in work.sessions if s.how in ("lead", "took_lead")]
+    )
+
+
+def work_session_ids(work: Work) -> list[str]:
+    return _unique(lead_session_ids(work) + [p.session_id for p in work.peers])
 
 
 def task_text(key: str, task_id: str, run: Optional[Runner] = None) -> Optional[TaskText]:
@@ -685,6 +837,32 @@ def list_works(
     return load_works(include_closed=include_closed, refresh=refresh)
 
 
+@router.get("/{key}/activity", response_model=WorkActivity)
+def get_work_activity(key: str) -> WorkActivity:
+    """What each live session of a Work is doing or waiting on; never runs local-agent."""
+    work = cached_work(key)
+    if work is None:
+        raise HTTPException(status_code=404, detail="That Work has not been listed yet")
+    sessions = session_activity(
+        work_session_ids(work), load_all_live_sessions(), lambda s: determine_status(s).value
+    )
+    return WorkActivity(key=work.key, at=datetime.now(timezone.utc).isoformat(), sessions=sessions)
+
+
+@router.get("/{key}/diary", response_model=WorkDiary)
+def get_work_diary(
+    key: str,
+    refresh: bool = Query(False, description="Skip the 60 s cache and read the diary again"),
+) -> WorkDiary:
+    """What a Work's sessions did and left behind; never runs the Works command or takes its lock."""
+    work = cached_work(key)
+    if work is None:
+        raise HTTPException(status_code=404, detail="That Work has not been listed yet")
+    if not WORK_KEY_RE.fullmatch(work.key):
+        raise HTTPException(status_code=409, detail="That Work's key cannot be used to read it")
+    return read_diary(work.key, local_agent_bin(), refresh=refresh)
+
+
 @router.get("/{key}/tasks/{task_id}", response_model=TaskText)
 def get_task_text(key: str, task_id: str) -> TaskText:
     """The raw request and reply of one task; the list leaves them out to stay small."""
@@ -692,3 +870,129 @@ def get_task_text(key: str, task_id: str) -> TaskText:
     if text is None:
         raise HTTPException(status_code=404, detail="No text recorded for that task")
     return text
+
+
+# --------------------------------------------------------------------------
+# Continue: the one action. Opens a terminal, so it is guarded and never doubles.
+# --------------------------------------------------------------------------
+
+LAUNCH_MEMORY_SECONDS = 300
+ALREADY_RUNNING = "The lead is already running; find it in your terminal"
+# Per Work key: the folder a launch opened in and when it was asked; and the lock that serialises the key
+_launched: dict[str, tuple[str, float]] = {}
+_continue_locks: dict[str, threading.Lock] = {}
+
+
+def _utc(moment: datetime) -> datetime:
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def _folder_key(path: str) -> str:
+    return path[:-1] if len(path) > 1 and path.endswith("/") else path
+
+
+def _is_running(state: LiveSessionState) -> bool:
+    """Not ended, and its claude process is alive; with no pid recorded, not stale either."""
+    status = determine_status(state)
+    if status == SessionStatus.ENDED:
+        return False
+    pid = state.terminal.pid if state.terminal else None
+    if pid:
+        return pid_is_live_claude(pid)
+    return status != SessionStatus.STALE
+
+
+def _latest(states: list[LiveSessionState]) -> LiveSessionState:
+    return max(states, key=lambda s: _utc(s.updated_at))
+
+
+def _raise_running(state: LiveSessionState) -> WorkContinueResult:
+    terminal = state.terminal.model_dump() if state.terminal else None
+    if not terminal:
+        return WorkContinueResult(ok=False, action="focused", method="none", detail=ALREADY_RUNNING)
+    result = focus_terminal(terminal)
+    return WorkContinueResult(
+        ok=bool(result.get("focused")),
+        action="focused",
+        method=result.get("method", "none"),
+        detail=result.get("detail", ""),
+    )
+
+
+def _continue(work: Work) -> WorkContinueResult:
+    """The guards and the launch, in order; the caller holds this Work's lock."""
+    states = load_all_live_sessions()
+    lead_ids = set(lead_session_ids(work))
+    running = [s for s in states if s.session_id in lead_ids and _is_running(s)]
+    if running:
+        return _raise_running(_latest(running))
+
+    remembered = _launched.get(work.key)
+    if remembered and time.time() - remembered[1] >= LAUNCH_MEMORY_SECONDS:
+        del _launched[work.key]
+        remembered = None
+    if remembered:
+        folder, asked_at = remembered
+        started = [
+            s
+            for s in states
+            if _folder_key(s.cwd) == _folder_key(folder)
+            and _utc(s.started_at).timestamp() > asked_at
+            and _is_running(s)
+        ]
+        if started:
+            return _raise_running(_latest(started))
+        return WorkContinueResult(
+            ok=True,
+            action="waiting",
+            method="none",
+            detail="A terminal was opened a moment ago; the session shows here once it is up.",
+        )
+
+    last_lead = [s for s in states if s.session_id == work.lead_session and s.terminal]
+    term_program = _latest(last_lead).terminal.term_program if last_lead else None
+    asked_at = time.time()
+    result = launch_continue_in_terminal(work.lead_cwd, work.key, term_program)
+    launched = bool(result.get("launched"))
+    if launched:
+        _launched[work.key] = (work.lead_cwd, asked_at)
+    return WorkContinueResult(
+        ok=launched,
+        action="launched" if launched else "failed",
+        method=result.get("method", "none"),
+        detail=result.get("detail", ""),
+    )
+
+
+@router.post("/{key}/continue-in-terminal", response_model=WorkContinueResult)
+def continue_work_in_terminal(
+    key: str,
+    request: Request,
+    config: Annotated[Settings, Depends(get_settings)],
+) -> WorkContinueResult:
+    """For a Work whose listed lead is not running: raise the lead if it turns out to be running,
+    else open a terminal in the lead's folder and type ``claude 'continue work for KEY'``.
+    A listed lead that is busy or idle answers 409 and raises nothing. macOS only; only Karma's
+    dashboard on this machine may ask.
+
+    The folder and the key come from the cached Work, never from the request. Plain ``def``:
+    it holds a lock and runs osascript, so it must not block the event loop.
+    """
+    trusted_dashboard(request, config, "continue a Work", "X-Karma-Works")
+    _require_local(request, "Continuing a Work")
+    work = cached_work(key)
+    if work is None:
+        raise HTTPException(status_code=404, detail="That Work has not been listed yet")
+    if not WORK_KEY_RE.fullmatch(work.key):
+        raise HTTPException(status_code=409, detail="its key cannot be typed safely")
+    if sys.platform != "darwin":
+        return WorkContinueResult(
+            ok=False, action="failed", method="none", detail="Continue works on macOS only"
+        )
+    if not work.can_continue:
+        detail = work.continue_why or "This Work cannot be continued from here"
+        raise HTTPException(status_code=409, detail=detail)
+    if not os.path.isdir(work.lead_cwd):
+        raise HTTPException(status_code=409, detail="the lead's folder no longer exists")
+    with _continue_locks.setdefault(work.key, threading.Lock()):
+        return _continue(work)

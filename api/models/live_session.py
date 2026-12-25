@@ -25,9 +25,9 @@ from datetime import datetime, timezone
 from enum import Enum
 from functools import cached_property
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 try:
     import aiofiles
@@ -234,6 +234,13 @@ class LiveSessionState(BaseModel):
             "cleared when work resumes."
         ),
     )
+    pending_call: Optional[Dict[str, Any]] = Field(
+        None,
+        description=(
+            "The call a PermissionRequest stopped the session on: {name, input}, with a small "
+            "safe input (program name, file name, description, first question). Never served."
+        ),
+    )
 
     # Terminal identity (resolved at SessionStart) — powers "open terminal"
     terminal: Optional[TerminalInfo] = Field(
@@ -249,6 +256,12 @@ class LiveSessionState(BaseModel):
     subagents: Dict[str, SubagentState] = Field(
         default_factory=dict, description="Active and completed subagents keyed by agent_id"
     )
+
+    @field_validator("pending_call", mode="before")
+    @classmethod
+    def _pending_call_is_a_dict_or_nothing(cls, value: Any) -> Optional[dict]:
+        # Anything else is dropped here: raising would lose the whole record.
+        return value if isinstance(value, dict) else None
 
     @classmethod
     def from_file(cls, path: Path) -> "LiveSessionState":
@@ -440,7 +453,7 @@ def load_live_session(identifier: str) -> Optional[LiveSessionState]:
     if state_file.exists():
         try:
             return LiveSessionState.from_file(state_file)
-        except (json.JSONDecodeError, ValueError, KeyError) as e:
+        except (json.JSONDecodeError, ValueError, KeyError, AttributeError, TypeError) as e:
             logger.warning(f"Failed to parse live session {identifier}: {e}")
             return None
 
@@ -451,7 +464,7 @@ def load_live_session(identifier: str) -> Optional[LiveSessionState]:
             session = LiveSessionState.from_file(state_file)
             if session.session_id == identifier or identifier in session.session_ids:
                 return session
-        except (json.JSONDecodeError, ValueError, KeyError):
+        except (json.JSONDecodeError, ValueError, KeyError, AttributeError, TypeError):
             continue
 
     return None
@@ -465,7 +478,7 @@ def load_live_session_by_slug(slug: str) -> Optional[LiveSessionState]:
         return None
     try:
         return LiveSessionState.from_file(state_file)
-    except (json.JSONDecodeError, ValueError, KeyError) as e:
+    except (json.JSONDecodeError, ValueError, KeyError, AttributeError, TypeError) as e:
         logger.warning(f"Failed to parse live session {slug}: {e}")
         return None
 
@@ -482,7 +495,15 @@ def load_all_live_sessions() -> List[LiveSessionState]:
     for state_file in list_live_session_files():
         try:
             sessions.append(LiveSessionState.from_file(state_file))
-        except (json.JSONDecodeError, ValueError, KeyError, OSError, UnicodeDecodeError) as e:
+        except (
+            json.JSONDecodeError,
+            ValueError,
+            KeyError,
+            AttributeError,
+            TypeError,
+            OSError,
+            UnicodeDecodeError,
+        ) as e:
             logger.warning(f"Failed to parse live session {state_file.stem}: {e}")
             continue
     return sessions
@@ -510,7 +531,7 @@ async def load_all_live_sessions_async(
     async def load_one(path: Path) -> Optional[LiveSessionState]:
         try:
             return await LiveSessionState.from_file_async(path)
-        except (json.JSONDecodeError, ValueError, KeyError) as e:
+        except (json.JSONDecodeError, ValueError, KeyError, AttributeError, TypeError) as e:
             logger.warning(f"Failed to parse live session {path.stem}: {e}")
             return None
 

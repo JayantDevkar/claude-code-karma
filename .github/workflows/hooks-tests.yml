@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths: &hook_paths
       - 'hooks/**'
+      - 'api/services/live_phrases.py'
       - '.github/workflows/hooks-tests.yml'
   pull_request:
     branches: [main]

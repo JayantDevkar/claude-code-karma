@@ -4,13 +4,16 @@ import json
 import os
 import sqlite3
 import subprocess
+import threading
 import time
 from pathlib import Path
 
 import pytest
 
+import models.live_session as live_session
 from config import settings
 from routers import works
+from services import session_folder, session_roots
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "works_command_center.json"
 OLDER = Path(__file__).parent.parent / "fixtures" / "works_older.json"
@@ -35,11 +38,21 @@ RECORD = {
 
 
 @pytest.fixture(autouse=True)
-def _fresh_cache(monkeypatch):
+def _fresh_cache(tmp_path, monkeypatch):
+    # build_works looks up a stopped lead's folder: the projects and live-sessions folders are temp
+    (tmp_path / "claude" / "projects").mkdir(parents=True)
+    (tmp_path / "live-sessions").mkdir()
+    monkeypatch.setattr(settings, "claude_base", tmp_path / "claude")
+    monkeypatch.setattr(settings, "extra_roots", [])
+    monkeypatch.setattr(live_session, "get_live_sessions_dir", lambda: tmp_path / "live-sessions")
+    session_roots.clear_cache()
+    session_folder.forget_folders()
     works._cache.clear()
     monkeypatch.setattr(works, "local_agent_bin", lambda: "/usr/bin/local-agent")
     yield
     works._cache.clear()
+    session_folder.forget_folders()
+    session_roots.clear_cache()
 
 
 def write_record(record: dict) -> None:
@@ -739,4 +752,103 @@ def test_served_shape_is_the_snapshot(monkeypatch):
     served = TestClient(app).get("/works").json()
     # The one value that changes run to run
     served.pop("fetched_at")
+    if os.environ.get("REGEN_WORKS_SNAPSHOT") == "1":
+        SERVED.write_text(json.dumps(served, indent=1) + "\n")
     assert served == json.loads(SERVED.read_text())
+
+
+class CountingLock:
+    """Wraps the real lock and counts every caller that has come to take it."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._seen = threading.Condition()
+        self.callers = 0
+
+    def __enter__(self):
+        with self._seen:
+            self.callers += 1
+            self._seen.notify_all()
+        return self._lock.__enter__()
+
+    def __exit__(self, *exc):
+        return self._lock.__exit__(*exc)
+
+    def wait_for(self, n: int) -> None:
+        with self._seen:
+            assert self._seen.wait_for(lambda: self.callers >= n, timeout=5)
+
+
+def slow_runner():
+    """The first run waits for `release`; every run answers with its number in the title."""
+    started: list[float] = []
+    entered = threading.Event()
+    release = threading.Event()
+
+    def run(cmd):
+        started.append(time.time())
+        n = len(started)
+        if n == 1:
+            entered.set()
+            assert release.wait(5)
+        out = json.dumps([{**RECORD, "title": f"run {n}"}])
+        return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+
+    return run, started, entered, release
+
+
+def in_thread(fn) -> tuple[threading.Thread, list]:
+    out: list = []
+    t = threading.Thread(target=lambda: out.append(fn()))
+    t.start()
+    return t, out
+
+
+def test_a_refresh_during_a_run_is_not_answered_by_that_run(monkeypatch):
+    lock = CountingLock()
+    monkeypatch.setattr(works, "_lock", lock)
+    run, started, entered, release = slow_runner()
+    first, first_out = in_thread(lambda: works.load_works(False, run=run))
+    assert entered.wait(5)
+    arrived = time.time()
+    refresh, out = in_thread(lambda: works.load_works(False, refresh=True, run=run))
+    lock.wait_for(2)
+    release.set()
+    first.join(5)
+    refresh.join(5)
+    assert first_out[0].works[0].title == "run 1"
+    answer = out[0].works[0].title
+    assert answer == "run 2"
+    assert started[int(answer.split()[1]) - 1] >= arrived
+
+
+def test_cached_work_never_runs_the_command(monkeypatch):
+    works.load_works(include_closed=False, run=runner(json.dumps([RECORD])))
+
+    def refuse(cmd):
+        raise AssertionError("cached_work ran the command")
+
+    monkeypatch.setattr(works, "_run", refuse)
+    # A stale entry is still read: no freshness test
+    asked_at, response = works._cache[False]
+    works._cache[False] = (asked_at - works.CACHE_SECONDS - 1, response)
+    assert works.cached_work("ENG-101").key == "ENG-101"
+    assert works.cached_work("ENG-999") is None
+    works._cache.clear()
+    assert works.cached_work("ENG-101") is None
+
+
+def test_cached_work_takes_the_entry_asked_latest():
+    def answer(*items: dict) -> works.WorksResponse:
+        return works.WorksResponse(
+            works=works.build_works(list(items)), source="local-agent", fetched_at=""
+        )
+
+    closed = {**RECORD, "key": "ENG-90", "closed": "2026-12-01"}
+    works._cache[False] = (100.0, answer({**RECORD, "title": "from the open answer"}))
+    works._cache[True] = (200.0, answer({**RECORD, "title": "from the all answer"}, closed))
+    assert works.cached_work("ENG-101").title == "from the all answer"
+    assert works.cached_work("ENG-90").closed == "2026-12-01"
+    works._cache[False] = (300.0, works._cache[False][1])
+    assert works.cached_work("ENG-101").title == "from the open answer"
+    assert works.cached_work("ENG-90").closed == "2026-12-01"

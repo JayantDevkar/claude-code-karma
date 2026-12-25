@@ -144,6 +144,7 @@ def mark_ended(session_id: str, *, end_reason: str, last_hook: str) -> None:
         end_reason=end_reason,
         last_hook=last_hook,
         updated_at=_now_iso(),
+        pending_call=None,
     )
 
 
@@ -327,6 +328,7 @@ def reap_dead_sessions() -> int:
                 "end_reason": reason,
                 "last_hook": "Reaper",
                 "updated_at": _now_iso(),
+                "pending_call": None,
             },
         )
         reaped += 1

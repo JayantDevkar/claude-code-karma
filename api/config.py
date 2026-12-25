@@ -117,7 +117,7 @@ class Settings(BaseSettings):
             "http://localhost:5180",
             "http://127.0.0.1:5180",
         ],
-        description="Origins permitted to POST /live-sessions/{id}/remote-control",
+        description="Origins permitted to drive keystroke-injecting and session-starting endpoints",
     )
 
     cors_allow_credentials: bool = Field(default=True, description="Allow credentials in CORS")
@@ -126,8 +126,8 @@ class Settings(BaseSettings):
         description="Allowed HTTP methods for CORS",
     )
     cors_allow_headers: List[str] = Field(
-        # X-Karma-RC (Remote Control CSRF marker) must be listed or the CORS preflight 400s.
-        default=["Content-Type", "Authorization", "X-Karma-RC"],
+        # The X-Karma-* CSRF markers (Remote Control, Works continue) must be listed or the CORS preflight 400s.
+        default=["Content-Type", "Authorization", "X-Karma-RC", "X-Karma-Works"],
         description="Allowed headers for CORS",
     )
 
