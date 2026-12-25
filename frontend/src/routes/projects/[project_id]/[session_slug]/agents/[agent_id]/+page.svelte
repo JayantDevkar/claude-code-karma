@@ -8,7 +8,7 @@
 	} from '$lib/api-types';
 	import { AlertTriangle, ArrowLeft } from 'lucide-svelte';
 	import { navigating } from '$app/stores';
-	import { AgentSessionSkeleton } from '$lib/components/skeleton';
+	import { SessionDetailSkeleton } from '$lib/components/skeleton';
 
 	let { data } = $props();
 
@@ -16,14 +16,13 @@
 
 	let isLoading = $derived(
 		!!$navigating &&
-			$navigating.to?.route.id ===
-				'/projects/[project_id]/[session_slug]/agents/[agent_id]'
+			$navigating.to?.route.id === '/projects/[project_id]/[session_slug]/agents/[agent_id]'
 	);
 </script>
 
 {#if isLoading}
 	<div role="status" aria-busy="true" aria-label="Loading...">
-		<AgentSessionSkeleton />
+		<SessionDetailSkeleton />
 	</div>
 {:else if error}
 	<div class="flex flex-col items-center justify-center min-h-[60vh] p-8">

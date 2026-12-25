@@ -4,7 +4,6 @@ export { default as SkeletonText } from './SkeletonText.svelte';
 export { default as SkeletonCircle } from './SkeletonCircle.svelte';
 
 // Card Skeletons
-export { default as SkeletonStatsCard } from './SkeletonStatsCard.svelte';
 export { default as SkeletonStatsGrid } from './SkeletonStatsGrid.svelte';
 export { default as SkeletonSessionCard } from './SkeletonSessionCard.svelte';
 export { default as SkeletonGlobalSessionCard } from './SkeletonGlobalSessionCard.svelte';
@@ -17,7 +16,6 @@ export { default as SkeletonPluginCard } from './SkeletonPluginCard.svelte';
 export { default as ProjectsPageSkeleton } from './ProjectsPageSkeleton.svelte';
 export { default as ProjectDetailSkeleton } from './ProjectDetailSkeleton.svelte';
 export { default as SessionDetailSkeleton } from './SessionDetailSkeleton.svelte';
-export { default as AgentSessionSkeleton } from './AgentSessionSkeleton.svelte';
 export { default as AnalyticsSkeleton } from './AnalyticsSkeleton.svelte';
 export { default as HistorySkeleton } from './HistorySkeleton.svelte';
 export { default as SettingsSkeleton } from './SettingsSkeleton.svelte';

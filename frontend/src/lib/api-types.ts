@@ -576,18 +576,11 @@ export interface AnalyticsFilterOption {
 // Stats Display
 // ============================================
 
-export type StatColor = 'blue' | 'green' | 'orange' | 'purple' | 'teal' | 'gray' | 'accent';
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export interface StatItem {
 	title: string;
 	value: string | number;
 	description?: string;
 	footnote?: string;
-	// Using 'any' for icon to allow Lucide components which have complex signatures
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any
-	icon?: any;
-	color?: StatColor;
 	tokenIn?: number;
 	tokenOut?: number;
 }
