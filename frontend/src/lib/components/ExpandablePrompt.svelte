@@ -118,25 +118,15 @@
 {#if isCommandOnly}
 	<!-- Command-only prompt (e.g., /init with no additional text) -->
 	<div
-		class="
-			relative
-			p-4 pl-5
-			bg-[var(--bg-subtle)]
-			border border-[var(--border)]
-			border-l-[3px] border-l-[var(--nav-purple)]
-			rounded-[var(--radius-lg)]
-			{className}
-		"
+		class="relative rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--bg-base)] p-4 {className}"
 	>
 		<div class="flex items-center gap-2">
-			<div class="p-1.5 rounded-md bg-[var(--nav-purple-subtle)]">
-				<Terminal size={14} strokeWidth={2} class="text-[var(--nav-purple)]" />
-			</div>
+			<Terminal size={15} strokeWidth={2} class="shrink-0 text-[var(--text-muted)]" />
 			<h3 class="text-sm font-medium text-[var(--text-primary)]">Session Command</h3>
 		</div>
 		<div class="mt-2 flex items-center gap-2">
 			<code
-				class="px-2 py-1 bg-[var(--bg-muted)] rounded font-mono text-sm text-[var(--nav-purple)]"
+				class="px-2 py-1 bg-[var(--bg-muted)] rounded font-mono text-sm text-[var(--text-primary)]"
 			>
 				{commandName}
 			</code>
@@ -146,22 +136,16 @@
 {:else}
 	<!-- Regular prompt with user text -->
 	<div
-		class="
-			relative
-			p-4 pl-5
-			bg-[var(--bg-subtle)]
-			border border-[var(--border)]
-			border-l-[3px] border-l-[var(--accent)]
-			rounded-[var(--radius-lg)]
-			{className}
-		"
+		class="relative rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--bg-base)] p-4 {className}"
 	>
 		<!-- Header with title, command badge, and action buttons -->
 		<div class="flex items-center justify-between mb-3">
 			<div class="flex items-center gap-2">
-				<div class="p-1.5 rounded-md bg-[var(--accent-subtle)]">
-					<MessageSquare size={14} strokeWidth={2} class="text-[var(--accent)]" />
-				</div>
+				<MessageSquare
+					size={15}
+					strokeWidth={2}
+					class="shrink-0 text-[var(--text-muted)]"
+				/>
 				<h3 class="text-sm font-medium text-[var(--text-primary)]">Initial Prompt</h3>
 				{#if commandName}
 					<code

@@ -26,6 +26,9 @@
 	import type { TimelineEvent } from '$lib/api-types';
 	import { formatDisplayPath } from '$lib/utils';
 	import { highlightPlainText, highlightHtmlContent } from '$lib/utils/highlight';
+	import { API_BASE } from '$lib/config';
+	import { useSessionUuid } from '$lib/context/session';
+	import { fullResultCache, resultSize, resultView } from '$lib/utils/tool-result';
 
 	interface Props {
 		event: TimelineEvent;
@@ -47,6 +50,49 @@
 	const hasResult = $derived(event.metadata?.has_result === true);
 	const resultContent = $derived(event.metadata?.result_content as string | undefined);
 	const resultStatus = $derived(event.metadata?.result_status as string | undefined);
+
+	// The timeline sends a result's first 500 characters and its full length; the rest is fetched here
+	const sessionUuid = useSessionUuid();
+	const toolId = $derived(event.metadata?.tool_id as string | undefined);
+	const resultLength = $derived(event.metadata?.result_length as number | undefined);
+	const needsFull = $derived(
+		!!resultContent && !!resultLength && resultLength > resultContent.length
+	);
+	let fullResult = $state<string | null>(null);
+	let fullState = $state<'idle' | 'loading' | 'failed'>('idle');
+	let showWholeResult = $state(false);
+	const RESULT_DISPLAY_LIMIT = 20_000;
+
+	$effect(() => {
+		const uuid = sessionUuid();
+		const id = toolId;
+		showWholeResult = false;
+		fullResult = null;
+		fullState = 'idle';
+		if (!needsFull || !id || !uuid) return;
+		const key = `${uuid}/${id}`;
+		const cached = fullResultCache.get(key);
+		if (cached !== undefined) {
+			fullResult = cached;
+			return;
+		}
+		const ctrl = new AbortController();
+		fullState = 'loading';
+		fetch(
+			`${API_BASE}/sessions/${encodeURIComponent(uuid)}/tool-results/${encodeURIComponent(id)}`,
+			{ signal: ctrl.signal }
+		)
+			.then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+			.then((body: { content: string }) => {
+				fullResultCache.set(key, body.content);
+				fullResult = body.content;
+				fullState = 'idle';
+			})
+			.catch(() => {
+				if (!ctrl.signal.aborted) fullState = 'failed';
+			});
+		return () => ctrl.abort();
+	});
 
 	// Parse input from metadata
 	const input = $derived.by<Record<string, unknown>>(() => {
@@ -1301,19 +1347,16 @@
 			</div>
 		</div>
 	{:else if hasResult && resultContent}
-		{@const content =
-			typeof resultContent === 'string'
-				? resultContent
-				: JSON.stringify(resultContent, null, 2)}
+		{@const content = fullResult ?? resultContent}
+		{@const view = resultView(content)}
 		{@const isError = resultStatus === 'error'}
-		{@const maxLength = 1000}
-		{@const truncated = content.length > maxLength}
-		{@const displayContent = truncated ? content.slice(0, maxLength) + '\n...' : content}
+		{@const total = resultLength ?? content.length}
+		{@const flat = view.kind === 'fields' ? null : view.text}
+		{@const clamped = !!flat && !showWholeResult && flat.length > RESULT_DISPLAY_LIMIT}
+		{@const shown = flat && clamped ? flat.slice(0, RESULT_DISPLAY_LIMIT) : flat}
 		<div>
-			<div class="flex items-center gap-2 mb-2">
-				<h4
-					class="text-[10px] font-medium text-[var(--text-muted)] uppercase tracking-wide"
-				>
+			<div class="mb-2 flex flex-wrap items-center gap-2">
+				<h4 class="text-[10px] font-medium text-[var(--text-muted)] uppercase tracking-wide">
 					Result
 				</h4>
 				<span
@@ -1330,38 +1373,76 @@
 						success
 					{/if}
 				</span>
-			</div>
-			<div
-				class="relative rounded-[var(--radius-md)] border p-3
-				{isError
-					? 'bg-[var(--error-subtle)]/30 border-[var(--error)]/20'
-					: 'bg-[var(--bg-muted)] border-[var(--border)]'}"
-			>
-				<pre
-					class="font-mono text-xs whitespace-pre-wrap break-words text-[var(--text-secondary)]">{#if searchQuery}{@html highlightPlainText(displayContent, searchQuery)}{:else}{displayContent}{/if}</pre>
-				{#if truncated}
-					<div class="absolute bottom-2 right-2">
-						<span
-							class="text-xs text-[var(--text-muted)] bg-[var(--bg-base)]/80 px-2 py-1 rounded"
-						>
-							{Math.round(content.length / 1024)}KB total
-						</span>
-					</div>
+				{#if total > 1000}
+					<span class="text-[10px] text-[var(--text-muted)]">{resultSize(total)}</span>
+				{/if}
+				{#if fullState === 'loading'}
+					<span class="text-[10px] text-[var(--text-muted)]">loading the rest…</span>
+				{:else if fullState === 'failed'}
+					<span class="text-[10px] text-[var(--warning)]"
+						>showing the first {resultContent.length} characters; the rest did not load</span
+					>
 				{/if}
 				<button
 					onclick={(e) => {
 						e.stopPropagation();
 						copyToClipboard(content, 'result');
 					}}
-					class="absolute top-2 right-2 p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
-					title="Copy result"
+					class="ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] transition-colors"
+					title={fullResult === null && needsFull ? 'Copy what has loaded' : 'Copy result'}
 				>
 					{#if copiedSection === 'result'}
-						<Check size={14} class="text-[var(--success)]" />
+						<Check size={13} class="text-[var(--success)]" />
+						Copied
 					{:else}
-						<Copy size={14} />
+						<Copy size={13} />
+						Copy
 					{/if}
 				</button>
+			</div>
+			<div
+				class="rounded-[var(--radius-md)] border p-3
+				{isError
+					? 'bg-[var(--error-subtle)]/30 border-[var(--error)]/20'
+					: 'bg-[var(--bg-muted)] border-[var(--border)]'}"
+			>
+				{#if view.kind === 'fields'}
+					<dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2 text-xs">
+						{#each view.fields as field (field.key)}
+							{#if field.block}
+								<dt class="col-span-2 font-mono text-[var(--text-muted)]">{field.key}</dt>
+								<dd
+									class="col-span-2 -mt-1 whitespace-pre-wrap break-words border-l-2 border-[var(--border)] pl-3 text-[var(--text-secondary)] {field.code
+										? 'font-mono'
+										: ''}"
+								>{#if searchQuery}{@html highlightPlainText(field.value, searchQuery)}{:else}{field.value}{/if}</dd>
+							{:else}
+								<dt class="font-mono text-[var(--text-muted)]">{field.key}</dt>
+								<dd class="break-words font-mono text-[var(--text-secondary)]">{#if searchQuery}{@html highlightPlainText(field.value, searchQuery)}{:else}{field.value}{/if}</dd>
+							{/if}
+						{/each}
+					</dl>
+				{:else}
+					<pre
+						class="font-mono text-xs whitespace-pre-wrap break-words text-[var(--text-secondary)]">{#if searchQuery}{@html highlightPlainText(shown ?? '', searchQuery)}{:else}{shown}{/if}</pre>
+					{#if clamped}
+						<button
+							type="button"
+							class="mt-2 text-xs font-medium text-[var(--accent)] hover:underline"
+							onclick={(e) => {
+								e.stopPropagation();
+								showWholeResult = true;
+							}}
+						>
+							Show the whole result ({resultSize(flat?.length ?? 0)})
+						</button>
+					{/if}
+				{/if}
+				{#if view.kind !== 'text' && view.trailing}
+					<p
+						class="mt-2 border-t border-[var(--border)] pt-2 font-mono text-[11px] whitespace-pre-wrap break-words text-[var(--text-muted)]"
+					>{view.trailing}</p>
+				{/if}
 			</div>
 		</div>
 	{/if}

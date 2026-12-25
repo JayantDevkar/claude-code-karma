@@ -141,7 +141,8 @@ export async function load({ params, fetch }) {
 		sessionLookup.slug ?? undefined,
 		sessionUuid,
 		sessionData.chain_title as string | undefined,
-		sessionData.session_name as string | null | undefined
+		sessionData.session_name as string | null | undefined,
+		sessionData.initial_prompt as string | undefined
 	);
 
 	return {

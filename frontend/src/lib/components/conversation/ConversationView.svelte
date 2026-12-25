@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
 	import { replaceState } from '$app/navigation';
-	import { Tabs } from 'bits-ui';
+	import { Tabs, DropdownMenu } from 'bits-ui';
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import {
 		ArrowLeft,
@@ -12,10 +12,6 @@
 		FileText,
 		BarChart3,
 		Info,
-		DollarSign,
-		Cpu,
-		Percent,
-		Wrench,
 		X,
 		ListTodo,
 		FileEdit,
@@ -25,20 +21,23 @@
 		Ticket as TicketIcon,
 		Search,
 		Activity,
-		AlarmClock
+		AlarmClock,
+		ChevronDown,
+		Ellipsis
 	} from 'lucide-svelte';
 	import TabsTrigger from '$lib/components/ui/TabsTrigger.svelte';
 	import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
 	import { SessionDetailSkeleton, SkeletonBox, SkeletonText } from '$lib/components/skeleton';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
-	import StatsGrid from '$lib/components/StatsGrid.svelte';
-	import { TimelineRail } from '$lib/components/timeline/index';
+	import { TimelineRail, ConversationTurns } from '$lib/components/timeline/index';
+	import { setSessionUuid } from '$lib/context/session';
+	import SummaryStrip, { type SummaryCell } from './SummaryStrip.svelte';
+	import { ToolsChart } from '$lib/components/charts/index';
 	import FileActivityTable from '$lib/components/FileActivityTable.svelte';
 	import ToolUsageTable from '$lib/components/ToolUsageTable.svelte';
 	import { API_BASE } from '$lib/config';
-	import { ToolsChart } from '$lib/components/charts/index';
-	import { SubagentGroup } from '$lib/components/subagents';
+	import SubagentTable from '$lib/components/subagents/SubagentTable.svelte';
 	import { TasksTab } from '$lib/components/tasks';
 	import { PlanViewer } from '$lib/components/plan';
 	import SkillsPanel from '$lib/components/skills/SkillsPanel.svelte';
@@ -56,7 +55,6 @@
 		type TabResourceResult
 	} from './tabData';
 	import type {
-		StatItem,
 		ConversationEntity,
 		SessionDetail,
 		SubagentSessionDetail,
@@ -75,9 +73,7 @@
 	} from '$lib/api-types';
 	import { isSubagentSession, isMainSession } from '$lib/api-types';
 	import {
-		activeTimeWasCapped,
 		sessionOnlyTools,
-		formatDuration,
 		formatTokens,
 		formatCost,
 		getProjectName,
@@ -337,6 +333,7 @@
 		}
 		return entity.uuid || null;
 	});
+	setSessionUuid(() => pollUuid);
 
 	// Poll live session status
 	async function pollLiveStatus(signal?: AbortSignal) {
@@ -619,32 +616,105 @@
 		isPolling = false;
 	}
 
-	// Tab state - dynamic based on plan presence and skills
-	// Plan appears at position 2 (after overview) when it exists
-	// Tickets sits before analytics for main sessions, matching the
-	// project-page tab pattern (Memory · Tickets · Analytics).
-	let validTabs = $derived.by(() => {
-		const base: string[] = ['overview'];
-		if (plan) base.push('plan');
-		base.push('timeline', 'tasks', 'files');
+	interface TabDef {
+		value: string;
+		label: string;
+		icon: any;
+		badge?: string;
+		// Primary tabs sit in the bar; the rest go in the More menu so Analytics always fits
+		primary: boolean;
+	}
+
+	let tabDefs = $derived.by<TabDef[]>(() => {
+		const doneTasks = tasksArray.filter((t) => t.status === 'completed').length;
+		const defs: TabDef[] = [
+			{ value: 'overview', label: 'Overview', icon: Info, primary: true },
+			{ value: 'timeline', label: 'Conversation', icon: MessageCircle, primary: true },
+			{
+				value: 'tasks',
+				label: 'Tasks',
+				icon: ListTodo,
+				badge: tasksArray.length ? `${doneTasks}/${tasksArray.length}` : undefined,
+				primary: tasksArray.length > 0
+			}
+		];
+		if (plan) defs.push({ value: 'plan', label: 'Plan', icon: FileEdit, primary: true });
+		defs.push({ value: 'files', label: 'Files', icon: FileText, primary: true });
 		if (entity && isMainSession(entity)) {
-			base.push('agents');
-			if (skillsArray.length > 0) base.push('skills');
-			if (commandsArray.length > 0) base.push('commands');
-			base.push('tickets', 'shells', 'cron');
+			const subagents = entity.subagent_count || 0;
+			defs.push({
+				value: 'agents',
+				label: 'Subagents',
+				icon: Users,
+				badge: subagents ? String(subagents) : undefined,
+				primary: subagents > 0
+			});
+			if (skillsArray.length > 0) {
+				defs.push({
+					value: 'skills',
+					label: 'Skills',
+					icon: Zap,
+					badge: String(skillsArray.length),
+					primary: false
+				});
+			}
+			if (commandsArray.length > 0) {
+				defs.push({
+					value: 'commands',
+					label: 'Commands',
+					icon: TerminalSquare,
+					badge: String(commandsArray.length),
+					primary: false
+				});
+			}
+			defs.push({
+				value: 'tickets',
+				label: 'Tickets',
+				icon: TicketIcon,
+				badge: tickets.length ? String(tickets.length) : undefined,
+				primary: tickets.length > 0
+			});
+			defs.push({ value: 'shells', label: 'Shells', icon: Activity, primary: false });
+			defs.push({ value: 'cron', label: 'Cron', icon: AlarmClock, primary: false });
 		}
-		base.push('analytics');
-		return base;
+		defs.push({ value: 'analytics', label: 'Analytics', icon: BarChart3, primary: true });
+		return defs;
 	});
+	let validTabs = $derived(tabDefs.map((t) => t.value));
+	let primaryTabs = $derived(tabDefs.filter((t) => t.primary));
+	let secondaryTabs = $derived(tabDefs.filter((t) => !t.primary));
 	let activeTab = $state('overview');
 	// Analytics tab: 'own' is the session's own work, 'total' adds every subagent
 	let analyticsScope = $state<'own' | 'total'>('own');
+	// Conversation tab: turns by default, the full event list on request
+	let timelineView = $state<'conversation' | 'log'>('conversation');
+	// An event the Overview asked the conversation to scroll to, by its timestamp
+	let focusAt = $state<string | null>(null);
+	const timelineViewOptions = [
+		{ value: 'conversation', label: 'Conversation' },
+		{ value: 'log', label: 'Event log' }
+	];
 	const scopeOptions = [
 		{ value: 'own', label: 'This session' },
 		{ value: 'total', label: 'With subagents' }
 	];
 	let tabsReady = $state(true); // Initialize to true for SSR rendering
 	let isMounted = $state(false); // Track if component is mounted (router ready)
+	let activeSecondary = $derived(secondaryTabs.find((t) => t.value === activeTab) ?? null);
+	let tabListEl = $state<HTMLElement | null>(null);
+
+	// The bar scrolls sideways on narrow screens; keep the active tab in view
+	$effect(() => {
+		const list = tabListEl;
+		void activeTab;
+		if (!list || list.scrollWidth <= list.clientWidth) return;
+		const trigger = list.querySelector<HTMLElement>('[role="tab"][data-state="active"]');
+		if (!trigger) return;
+		const lr = list.getBoundingClientRect();
+		const tr = trigger.getBoundingClientRect();
+		if (tr.left < lr.left) list.scrollLeft -= lr.left - tr.left + 8;
+		else if (tr.right > lr.right) list.scrollLeft += tr.right - lr.right + 8;
+	});
 
 	const isMainEntity = $derived(!!entity && isMainSession(entity));
 
@@ -851,6 +921,7 @@
 			activeTab = tabParam;
 		}
 		analyticsScope = params.get('scope') === 'total' ? 'total' : 'own';
+		timelineView = params.get('view') === 'log' ? 'log' : 'conversation';
 
 		const handlePopState = () => {
 			const params = new URLSearchParams(window.location.search);
@@ -861,6 +932,7 @@
 				activeTab = 'overview';
 			}
 			analyticsScope = params.get('scope') === 'total' ? 'total' : 'own';
+			timelineView = params.get('view') === 'log' ? 'log' : 'conversation';
 		};
 
 		function handleKeydown(e: KeyboardEvent) {
@@ -918,6 +990,12 @@
 			url.searchParams.delete('scope');
 		}
 
+		if (tab === 'timeline' && timelineView === 'log') {
+			url.searchParams.set('view', 'log');
+		} else {
+			url.searchParams.delete('view');
+		}
+
 		try {
 			replaceState(url.toString(), {});
 		} catch {
@@ -943,22 +1021,16 @@
 	let analyticsToolsRecord = $derived.by<Record<string, number>>(() => {
 		return Object.fromEntries(analyticsTools.map((t) => [t.tool_name, t.count]));
 	});
-
-	// Formats the first-to-last message span, in days once it passes 24h
-	function formatWallClock(startTime: string, endTime: string): string {
-		const seconds = (new Date(endTime).getTime() - new Date(startTime).getTime()) / 1000;
-		return seconds >= 86400 ? `${(seconds / 86400).toFixed(1)} days` : formatDuration(seconds);
-	}
-
-	// Analytics stats: own work by default, plus all subagents in Total scope
-	let analyticsStats = $derived.by<StatItem[]>(() => {
+	// Analytics summary: own work by default, plus all subagents in Total scope; duration is in the header
+	let analyticsCells = $derived.by<SummaryCell[]>(() => {
 		if (!entity) return [];
 		const isAgent = isSubagentSession(entity);
 		const sub = showTotal && isMainSession(entity) ? entity : null;
 		const tokenIn = (entity.total_input_tokens || 0) + (sub?.subagent_input_tokens || 0);
 		const tokenOut = (entity.total_output_tokens || 0) + (sub?.subagent_output_tokens || 0);
 		const cacheReads = (entity.cache_read_tokens || 0) + (sub?.subagent_cache_read_tokens || 0);
-		const cost = (entity.total_cost || 0) + (sub?.subagent_cost || 0);
+		const ownCost = entity.total_cost || 0;
+		const subagentCost = isMainSession(entity) ? entity.subagent_cost || 0 : 0;
 		// Recompute from summed counts; averaging per-agent rates would be wrong
 		const cacheHitRate = sub
 			? cacheReads / (tokenIn + cacheReads || 1)
@@ -967,73 +1039,36 @@
 			? Object.keys(entity.tools_used || {}).length
 			: analyticsTools.length;
 
-		const wallClock =
-			!isAgent && entity.start_time && entity.end_time
-				? formatWallClock(entity.start_time, entity.end_time)
-				: null;
-		const durationDiffers =
-			wallClock !== null &&
-			activeTimeWasCapped(entity.start_time, entity.end_time, entity.duration_seconds);
+		// Says what subagents add in own scope, so this reconciles with the list cards' total
+		let costSub = 'API pricing';
+		if (sub) costSub = `main ${formatCost(ownCost)} · subagents ${formatCost(subagentCost)}`;
+		else if (canShowTotal && subagentCost > 0)
+			costSub = `subagents add ${formatCost(subagentCost)} (${formatCost(ownCost + subagentCost)} in all)`;
 
 		return [
 			{
-				title: 'Total Cost',
-				description: 'API pricing',
-				value: formatCost(cost),
-				icon: DollarSign,
-				color: 'purple'
+				label: 'Est. cost',
+				value: formatCost(sub ? ownCost + subagentCost : ownCost),
+				sub: costSub,
+				title: costSub
 			},
 			{
-				title: 'Total Tokens',
+				label: 'Tokens',
 				value: formatTokens(tokenIn + tokenOut),
-				footnote:
-					cacheReads > 0
-						? `Excludes ${formatTokens(cacheReads)} cache reads.`
-						: undefined,
-				icon: Cpu,
-				color: 'teal',
-				tokenIn,
-				tokenOut
+				sub: `${formatTokens(tokenIn)} in · ${formatTokens(tokenOut)} out`,
+				title: 'Input and output tokens; cache reads are counted on their own'
 			},
 			{
-				title: 'Duration',
-				value: formatDuration(entity.duration_seconds),
-				footnote: durationDiffers ? `Active time over ${wallClock}` : undefined,
-				icon: Clock,
-				color: 'orange'
+				label: 'Cache reads',
+				value: cacheReads > 0 ? formatTokens(cacheReads) : '0',
+				sub: `${(cacheHitRate * 100).toFixed(1)}% of input from cache`
 			},
 			{
-				title: 'Tools Used',
-				value: toolsCount,
-				icon: Wrench,
-				color: 'blue'
-			},
-			{
-				title: 'Cache Hit Rate',
-				value: `${(cacheHitRate * 100).toFixed(1)}%`,
-				icon: Percent,
-				color: 'accent'
+				label: 'Distinct tools',
+				value: String(toolsCount),
+				sub: `${analyticsToolCalls} ${analyticsToolCalls === 1 ? 'call' : 'calls'}`
 			}
 		];
-	});
-
-	// Group subagents by type (sessions only)
-	let groupedSubagents = $derived.by<[string, SubagentSummary[]][]>(() => {
-		if (!isMainEntity) return [];
-
-		const groups: Record<string, SubagentSummary[]> = {};
-
-		subagentsArray.forEach((agent) => {
-			const type = agent.subagent_type || 'Other';
-			if (!groups[type]) groups[type] = [];
-			groups[type].push(agent);
-		});
-
-		return Object.entries(groups).sort(([a], [b]) => {
-			if (a === 'Other') return 1;
-			if (b === 'Other') return -1;
-			return a.localeCompare(b);
-		});
 	});
 
 	// Determine entity label for descriptions
@@ -1145,67 +1180,94 @@
 			{parentSessionSlug}
 			{liveStatus}
 			{isRefreshing}
+			onJumpTo={(at) => {
+				activeTab = 'timeline';
+				timelineView = 'conversation';
+				focusAt = at;
+			}}
 		/>
 
 		<!-- Tabs -->
 		{#if tabsReady}
 			<Tabs.Root bind:value={activeTab} class="space-y-6">
-				<Tabs.List
-					class="flex items-center gap-1 p-1 bg-[var(--bg-subtle)] rounded-lg w-fit mx-auto border border-[var(--border)] max-w-full overflow-x-auto"
+				<div
+					class="flex items-center gap-1 p-1 bg-[var(--bg-subtle)] rounded-lg w-fit mx-auto border border-[var(--border)] max-w-full"
 				>
-					<TabsTrigger value="overview" icon={Info}>Overview</TabsTrigger>
-					<TabsTrigger value="timeline" icon={Clock}>Timeline</TabsTrigger>
-					<TabsTrigger value="tasks" icon={ListTodo}>
-						Tasks
-						{#if tasksArray.length > 0}
-							<span class="text-xs font-mono text-[var(--text-muted)]">
-								{tasksArray.filter((t) => t.status === 'completed')
-									.length}/{tasksArray.length}
-							</span>
-						{/if}
-					</TabsTrigger>
-					{#if plan}
-						<TabsTrigger value="plan" icon={FileEdit}>Plan</TabsTrigger>
-					{/if}
-					<TabsTrigger value="files" icon={FileText}>Files</TabsTrigger>
-					{#if isMainSession(entity)}
-						<TabsTrigger value="agents" icon={Users}>
-							Subagents
-							{#if entity.subagent_count}
-								<span class="text-xs font-mono text-[var(--text-muted)]"
-									>{entity.subagent_count}</span
-								>
-							{/if}
-						</TabsTrigger>
-						{#if skillsArray.length > 0}
-							<TabsTrigger value="skills" icon={Zap}>
-								Skills
-								<span class="text-xs font-mono text-[var(--text-muted)]"
-									>{skillsArray.length}</span
-								>
+					<Tabs.List
+						bind:ref={tabListEl}
+						class="flex items-center gap-1 min-w-0 overflow-x-auto"
+					>
+						{#each primaryTabs as tab (tab.value)}
+							<TabsTrigger value={tab.value} icon={tab.icon}>
+								{tab.label}
+								{#if tab.badge}
+									<span class="text-xs font-mono text-[var(--text-muted)]"
+										>{tab.badge}</span
+									>
+								{/if}
 							</TabsTrigger>
-						{/if}
-						{#if commandsArray.length > 0}
-							<TabsTrigger value="commands" icon={TerminalSquare}>
-								Commands
-								<span class="text-xs font-mono text-[var(--text-muted)]"
-									>{commandsArray.length}</span
+						{/each}
+					</Tabs.List>
+					{#if secondaryTabs.length > 0}
+						<DropdownMenu.Root>
+							<DropdownMenu.Trigger
+								class="
+									px-3 py-2 text-sm font-medium rounded-md shrink-0 whitespace-nowrap
+									flex items-center gap-2 transition-all duration-200 ease-out
+									focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-base)]
+									{activeSecondary
+									? 'bg-[var(--bg-base)] text-[var(--text-primary)] shadow-sm'
+									: 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}
+								"
+								aria-label={activeSecondary
+									? `${activeSecondary.label}, more tabs`
+									: 'More tabs'}
+							>
+								{#if activeSecondary}
+									<activeSecondary.icon size={16} strokeWidth={2} />
+									{activeSecondary.label}
+								{:else}
+									<Ellipsis size={16} strokeWidth={2} />
+									More
+								{/if}
+								<ChevronDown
+									size={14}
+									strokeWidth={2}
+									class="text-[var(--text-muted)]"
+								/>
+							</DropdownMenu.Trigger>
+							<DropdownMenu.Portal>
+								<DropdownMenu.Content
+									align="end"
+									sideOffset={6}
+									class="z-50 min-w-[200px] rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-1 shadow-lg"
 								>
-							</TabsTrigger>
-						{/if}
-						<TabsTrigger value="shells" icon={Activity}>Shells</TabsTrigger>
-					<TabsTrigger value="cron" icon={AlarmClock}>Cron</TabsTrigger>
-					<TabsTrigger value="tickets" icon={TicketIcon}>
-							Tickets
-							{#if tickets.length > 0}
-								<span class="text-xs font-mono text-[var(--text-muted)]"
-									>{tickets.length}</span
-								>
-							{/if}
-						</TabsTrigger>
+									{#each secondaryTabs as tab (tab.value)}
+										<DropdownMenu.Item
+											onSelect={() => (activeTab = tab.value)}
+											class="
+												flex items-center gap-2 px-3 py-2 text-sm rounded-md cursor-pointer select-none outline-none
+												data-highlighted:bg-[var(--bg-muted)] data-highlighted:text-[var(--text-primary)]
+												{activeTab === tab.value
+												? 'text-[var(--text-primary)] font-medium'
+												: 'text-[var(--text-secondary)]'}
+											"
+										>
+											<tab.icon size={16} strokeWidth={2} />
+											<span class="flex-1">{tab.label}</span>
+											{#if tab.badge}
+												<span
+													class="text-xs font-mono text-[var(--text-muted)]"
+													>{tab.badge}</span
+												>
+											{/if}
+										</DropdownMenu.Item>
+									{/each}
+								</DropdownMenu.Content>
+							</DropdownMenu.Portal>
+						</DropdownMenu.Root>
 					{/if}
-					<TabsTrigger value="analytics" icon={BarChart3}>Analytics</TabsTrigger>
-				</Tabs.List>
+				</div>
 
 				<!-- Overview Tab -->
 				<Tabs.Content value="overview">
@@ -1217,27 +1279,48 @@
 						{continuationSession}
 						{continuationLoading}
 						{continuationError}
+						tasksDone={tasksArray.filter((t) => t.status === 'completed').length}
+						tasksTotal={tasksArray.length}
+						onNavigate={(tab, at) => {
+							activeTab = tab;
+							if (at) {
+								timelineView = 'conversation';
+								focusAt = at;
+							}
+						}}
 					/>
 				</Tabs.Content>
 
 				<!-- Timeline Tab -->
 				<Tabs.Content value="timeline" class="animate-fade-in">
 					<div class="space-y-4">
-						<div class="flex items-start justify-between gap-4">
+						<div class="flex flex-wrap items-start justify-between gap-4">
 							<div>
 								<h2 class="text-lg font-semibold text-[var(--text-primary)]">
-									Timeline
+									{timelineView === 'log' ? 'Event log' : 'Conversation'}
 								</h2>
 								<p class="text-sm text-[var(--text-muted)]">
-									{#if isTailing && timelineEventCount > TAIL_COUNT}
+									{#if timelineView === 'conversation'}
+										Each prompt, the work it took, and Claude's answer
+									{:else if isTailing && timelineEventCount > TAIL_COUNT}
 										Showing {TAIL_COUNT} of {timelineEventCount} events
 									{:else}
-										Chronological sequence of events in this {entityLabel}
+										Every event in this {entityLabel}, in order
 									{/if}
 								</p>
 							</div>
 
-							{#if isCurrentlyLive && timelineEvents.length > 0}
+							<div class="flex items-center gap-2">
+								<SegmentedControl
+									options={timelineViewOptions}
+									value={timelineView}
+									size="sm"
+									aria-label="Conversation view"
+									onchange={(v) => {
+										if (v === 'conversation' || v === 'log') timelineView = v;
+									}}
+								/>
+							{#if timelineView === 'log' && isCurrentlyLive && timelineEvents.length > 0}
 								<button
 									onclick={toggleTailing}
 									class="
@@ -1261,10 +1344,22 @@
 									<span>Tail Events</span>
 								</button>
 							{/if}
+							</div>
 						</div>
 
 						{#if !tabLoaded.timeline}
 							{@render tabSkeleton('Loading timeline')}
+						{:else if timelineEvents.length > 0 && timelineView === 'conversation'}
+							<ConversationTurns
+								events={timelineEvents}
+								isLive={isCurrentlyLive}
+								{currentAgentId}
+								{projectPath}
+								projectEncoded={encodedName}
+								{sessionSlug}
+								{focusAt}
+								onFocused={() => (focusAt = null)}
+							/>
 						{:else if timelineEvents.length > 0}
 							<TimelineRail
 								events={timelineEvents}
@@ -1351,24 +1446,20 @@
 										: entity.subagent_count || 0})
 								</h2>
 								<p class="text-sm text-[var(--text-muted)]">
-									Agents spawned during this session, grouped by type
+									What each agent was asked, how it ended, its time and cost, and what it
+									handed back
 								</p>
 							</div>
 
 							{#if !tabLoaded.subagents}
 								{@render tabSkeleton('Loading subagents')}
-							{:else if groupedSubagents.length > 0}
-								<div class="space-y-4">
-									{#each groupedSubagents as [type, agents] (type)}
-										<SubagentGroup
-											{type}
-											{agents}
-											projectEncoded={encodedName}
-											sessionSlug={entity?.uuid?.slice(0, 8) || sessionSlug}
-											liveSubagents={liveStatus?.subagents ?? {}}
-										/>
-									{/each}
-								</div>
+							{:else if isMainEntity && subagentsArray.length > 0}
+								<SubagentTable
+									agents={subagentsArray}
+									projectEncoded={encodedName}
+									sessionSlug={entity?.uuid?.slice(0, 8) || sessionSlug}
+									liveSubagents={liveStatus?.subagents ?? {}}
+								/>
 							{:else}
 								<div
 									class="flex flex-col items-center justify-center rounded-lg border border-dashed border-[var(--border)] py-12"
@@ -1471,14 +1562,11 @@
 							{/if}
 						</div>
 
-						<StatsGrid stats={analyticsStats} columns={5} />
+						<SummaryStrip cells={analyticsCells} />
 
 						{#if analyticsTools.length > 0}
 							<div class="grid gap-6 lg:grid-cols-2">
-								<ToolUsageTable
-									tools={analyticsTools}
-									totalCalls={analyticsToolCalls}
-								/>
+								<ToolUsageTable tools={analyticsTools} totalCalls={analyticsToolCalls} />
 								<ToolsChart toolsUsed={analyticsToolsRecord} />
 							</div>
 						{:else}

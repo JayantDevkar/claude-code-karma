@@ -621,6 +621,7 @@ class ToolResultData:
     timestamp: datetime
     content: str  # Truncated for display
     parsed: dict | None = None
+    full_length: int = 0  # Before truncation; GET /sessions/{uuid}/tool-results/{id} serves it all
     spawned_agent_id: str | None = None  # Extracted from full content before truncation
     is_error: bool | None = None  # The tool_result block's is_error, when the block has it
 
@@ -812,6 +813,7 @@ def collect_tool_results(
                 timestamp=msg.timestamp,
                 content=result_preview,
                 parsed=parsed_xml,
+                full_length=len(extracted_content),
                 spawned_agent_id=spawned_agent_id,
                 is_error=msg.tool_result_is_error,
             )

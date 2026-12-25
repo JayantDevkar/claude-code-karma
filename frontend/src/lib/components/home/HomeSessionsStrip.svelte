@@ -4,9 +4,11 @@
 	import { projectHrefFromSession } from '$lib/utils/project-url';
 	import {
 		getDisplayName,
-		getProjectDisplayName as projectName
+		getProjectDisplayName as projectName,
+		liveBreakdown,
+		visibleLiveSessions
 	} from '$lib/utils/live-session-display';
-	import { getSessionDisplayLabel } from '$lib/utils/sessionIdentifier';
+	import { getSessionPathSegment } from '$lib/utils/sessionIdentifier';
 	import { statusConfig, liveStatusTitle } from '$lib/live-session-config';
 	import TerminalFocusButton from '$lib/components/TerminalFocusButton.svelte';
 	import { API_BASE } from '$lib/config';
@@ -33,12 +35,8 @@
 			.slice(0, MAX_ROWS)
 	);
 
-	const counts = $derived({
-		active: sessions.filter(
-			(s) => s.status === 'active' || s.status === 'waiting' || s.status === 'starting'
-		).length,
-		stale: sessions.filter((s) => s.status === 'stale').length
-	});
+	// The same count and words as the header's live pill and the sessions page
+	const live = $derived(visibleLiveSessions(sessions));
 
 	async function fetchSessions() {
 		if (isFetching) return;
@@ -82,7 +80,7 @@
 
 	function sessionUrl(session: LiveSessionSummary): string {
 		if (!session.project_encoded_name) return '#';
-		const identifier = getSessionDisplayLabel(session.session_id, session.slug);
+		const identifier = getSessionPathSegment(session.session_id, session.slug);
 		return projectHrefFromSession(session, `/${identifier}`);
 	}
 
@@ -130,7 +128,7 @@
 					{:else if error}
 						[error]
 					{:else}
-						[{counts.active} active, {counts.stale} stale]
+						[{live.length} live{live.length ? `: ${liveBreakdown(live)}` : ''}]
 					{/if}
 				</span>
 				<a href="/sessions" class="view-all">view all →</a>
@@ -315,6 +313,9 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	.project {

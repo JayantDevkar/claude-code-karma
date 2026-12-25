@@ -5,6 +5,7 @@ Phase 2 optimization: Extract all needed data from session messages in one
 iteration instead of multiple passes.
 """
 
+import json
 import os
 import threading
 from collections import Counter
@@ -382,6 +383,64 @@ class _SubagentDigest:
     initial_prompt: Optional[str]
     message_count: int
     api_error_summary: ApiErrorSummary = ApiErrorSummary.EMPTY
+    # Result, cost, tokens and timing, gathered in the same pass
+    outcome: Dict[str, Any] = field(default_factory=dict)
+
+
+# Longest final answer kept per subagent; the Subagents tab shows its first line
+RESULT_MAX_CHARS = 2000
+
+
+def _structured_output(msg) -> str:
+    """A workflow agent answers through a StructuredOutput call: its fields, on one line."""
+    for block in msg.content_blocks:
+        if isinstance(block, ToolUseBlock) and block.name == "StructuredOutput" and block.input:
+            return " · ".join(
+                f"{key}: {' '.join(value.split()) if isinstance(value, str) else json.dumps(value)}"
+                for key, value in block.input.items()
+            )
+    return ""
+
+
+class OutcomeTracker:
+    """A subagent's last reply, cost, tokens and active time, fed one message at a time.
+
+    Uses the accumulators Agent's own metadata uses, so the figures match without a second read.
+    """
+
+    def __init__(self) -> None:
+        from models.active_time import ActiveTimeAccumulator
+        from models.usage import UsageAccumulator
+
+        self._active = ActiveTimeAccumulator()
+        self._usage = UsageAccumulator()
+        self._first: Optional[datetime] = None
+        self._last: Optional[datetime] = None
+        self._result: Optional[str] = None
+
+    def feed(self, msg) -> None:
+        if self._first is None:
+            self._first = msg.timestamp
+        self._last = msg.timestamp
+        self._active.add(msg.timestamp)
+        if isinstance(msg, AssistantMessage):
+            self._usage.add(msg)
+            if not msg.is_synthetic:
+                text = msg.text_content.strip() or _structured_output(msg)
+                if text:
+                    self._result = text[:RESULT_MAX_CHARS]
+
+    def values(self) -> Dict[str, Any]:
+        usage = self._usage.usage
+        return {
+            "result": self._result,
+            "total_cost": self._usage.cost,
+            "input_tokens": usage.input_tokens,
+            "output_tokens": usage.output_tokens,
+            "start_time": self._first,
+            "end_time": self._last,
+            "duration_seconds": self._active.seconds if self._first and self._last else None,
+        }
 
 
 # Keyed by (path, mtime_ns, size): a finished subagent's file never changes, so its digest
@@ -436,10 +495,12 @@ def _read_subagent_digest(subagent) -> _SubagentDigest:
     initial_prompt: Optional[str] = None
     message_count = 0
     api_errors = ApiErrorTracker(skip_sidechain=False)
+    outcome = OutcomeTracker()
 
     for msg in subagent.iter_messages():
         message_count += 1
         api_errors.feed(msg)
+        outcome.feed(msg)
         if isinstance(msg, UserMessage):
             if initial_prompt is None:
                 # A fork's prompt is the text beside the tool result that started it
@@ -470,6 +531,7 @@ def _read_subagent_digest(subagent) -> _SubagentDigest:
         initial_prompt=initial_prompt,
         message_count=message_count,
         api_error_summary=api_errors.summary(),
+        outcome=outcome.values(),
     )
 
 
@@ -492,6 +554,14 @@ class SubagentInfo:
     team_name: Optional[str] = None
     model: Optional[str] = None
     description: Optional[str] = None
+    # Outcome and cost, for the Subagents tab
+    result: Optional[str] = None
+    total_cost: float = 0.0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    start_time: Optional[datetime] = None
+    end_time: Optional[datetime] = None
+    duration_seconds: Optional[float] = None
 
 
 def spawn_types_by_agent(session_data: SessionData, tool_results: Dict[str, Any]) -> Dict[str, str]:
@@ -567,6 +637,7 @@ def collect_subagent_info(
                 team_name=identity.team_name if identity else None,
                 model=identity.model if identity else None,
                 description=identity.description if identity else None,
+                **digest.outcome,
             )
         )
 

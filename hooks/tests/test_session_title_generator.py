@@ -160,3 +160,11 @@ def test_generate_title_runs_given_claude_bin_with_its_dir_on_path(monkeypatch):
     title, source = stg.generate_title("Fix the login", None, None, claude_bin="/opt/x/bin/claude")
     assert (title, source) == ("Fix login redirect", "haiku")
     assert seen["cmd"][0] == "/opt/x/bin/claude" and seen["path"] == "/opt/x/bin:/usr/bin:/bin"
+
+
+def test_clean_title_drops_label_bold_and_quotes():
+    assert stg.clean_title("Session title: **Fix the export job**\n") == "Fix the export job"
+    assert stg.clean_title('"Billing export"') == "Billing export"
+    assert stg.clean_title("## Review the queue") == "Review the queue"
+    assert stg.clean_title("Rename the title field") == "Rename the title field"
+    assert stg.clean_title("**") == ""

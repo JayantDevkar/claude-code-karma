@@ -13,8 +13,9 @@
 		ExternalLink
 	} from 'lucide-svelte';
 	import type { FileActivity, FileOperation } from '$lib/api-types';
-	import { formatDate, truncate, formatDisplayPath, copyToClipboard } from '$lib/utils';
+	import { formatDate, formatDisplayPath, copyToClipboard } from '$lib/utils';
 	import { getAgentIdentityColors, getAgentLabel } from '$lib/utils/agent-identity';
+	import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
 
 	interface Props {
 		activities: FileActivity[];
@@ -37,13 +38,22 @@
 		class: className = ''
 	}: Props = $props();
 
-	// Sort state
-	type SortField = 'timestamp' | 'path' | 'operation' | 'actor';
+	type View = 'files' | 'log';
+	type LogSortField = 'timestamp' | 'path' | 'operation' | 'actor';
+	type FileSortField = 'path' | 'changes' | 'last';
 	type SortOrder = 'asc' | 'desc';
 
-	let sortField = $state<SortField>('timestamp');
-	let sortOrder = $state<SortOrder>('asc');
+	let view = $state<View>('files');
+	let logSortField = $state<LogSortField>('timestamp');
+	let logSortOrder = $state<SortOrder>('asc');
+	let fileSortField = $state<FileSortField>('changes');
+	let fileSortOrder = $state<SortOrder>('desc');
 	let filterQuery = $state('');
+
+	const viewOptions = [
+		{ value: 'files', label: 'By file' },
+		{ value: 'log', label: 'All operations' }
+	];
 
 	// Toast state for copy feedback
 	let showToast = $state(false);
@@ -61,26 +71,42 @@
 		search: { icon: SearchIcon, color: 'text-purple-400', bgColor: 'bg-purple-500/20' }
 	};
 
-	// Sorted and filtered activities
-	let sortedActivities = $derived.by(() => {
-		let filtered = activities;
+	// The file name is what tells rows apart, so it is never cut; the folder is shortened from the front
+	function splitPath(path: string): { name: string; dir: string } {
+		const shown = formatDisplayPath(path, projectPath);
+		const cut = shown.lastIndexOf('/');
+		if (cut < 0) return { name: shown, dir: '' };
+		return { name: shown.slice(cut + 1) || shown, dir: shortenDir(shown.slice(0, cut)) };
+	}
 
-		// Apply filter
-		if (filterQuery) {
-			const lowerFilter = filterQuery.toLowerCase();
-			filtered = activities.filter(
-				(a) =>
-					a.path.toLowerCase().includes(lowerFilter) ||
-					a.actor.toLowerCase().includes(lowerFilter) ||
-					a.operation.toLowerCase().includes(lowerFilter) ||
-					a.tool_name.toLowerCase().includes(lowerFilter)
-			);
+	function shortenDir(dir: string, max = 44): string {
+		if (dir.length <= max) return dir;
+		const parts = dir.split('/');
+		let kept = '';
+		for (let i = parts.length - 1; i >= 0; i--) {
+			const next = kept ? `${parts[i]}/${kept}` : parts[i];
+			if (next.length + 2 > max) break;
+			kept = next;
 		}
+		return kept ? `…/${kept}` : `…${dir.slice(-(max - 1))}`;
+	}
 
-		// Apply sort
+	let filtered = $derived.by(() => {
+		if (!filterQuery) return activities;
+		const q = filterQuery.toLowerCase();
+		return activities.filter(
+			(a) =>
+				a.path.toLowerCase().includes(q) ||
+				a.actor.toLowerCase().includes(q) ||
+				a.operation.toLowerCase().includes(q) ||
+				a.tool_name.toLowerCase().includes(q)
+		);
+	});
+
+	let sortedActivities = $derived.by(() => {
 		return [...filtered].sort((a, b) => {
 			let cmp = 0;
-			switch (sortField) {
+			switch (logSortField) {
 				case 'timestamp':
 					cmp = new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime();
 					break;
@@ -94,16 +120,75 @@
 					cmp = a.actor.localeCompare(b.actor);
 					break;
 			}
-			return sortOrder === 'asc' ? cmp : -cmp;
+			return logSortOrder === 'asc' ? cmp : -cmp;
 		});
 	});
 
-	function handleSort(field: SortField) {
-		if (sortField === field) {
-			sortOrder = sortOrder === 'asc' ? 'desc' : 'asc';
+	interface FileRow {
+		path: string;
+		counts: Record<FileOperation, number>;
+		changes: number;
+		last: string;
+		actors: FileActivity[];
+	}
+
+	let fileRows = $derived.by<FileRow[]>(() => {
+		const byPath = new Map<string, FileRow>();
+		for (const a of filtered) {
+			let row = byPath.get(a.path);
+			if (!row) {
+				row = {
+					path: a.path,
+					counts: { read: 0, write: 0, edit: 0, delete: 0, search: 0 },
+					changes: 0,
+					last: a.timestamp,
+					actors: []
+				};
+				byPath.set(a.path, row);
+			}
+			row.counts[a.operation] = (row.counts[a.operation] || 0) + 1;
+			if (a.operation === 'write' || a.operation === 'edit' || a.operation === 'delete') {
+				row.changes++;
+			}
+			if (Date.parse(a.timestamp) > Date.parse(row.last)) row.last = a.timestamp;
+			if (!row.actors.some((x) => x.actor === a.actor)) row.actors.push(a);
+		}
+		return [...byPath.values()].sort((a, b) => {
+			let cmp = 0;
+			switch (fileSortField) {
+				case 'path':
+					cmp = a.path.localeCompare(b.path);
+					break;
+				case 'changes': {
+					cmp = a.changes - b.changes;
+					if (cmp === 0) cmp = Date.parse(a.last) - Date.parse(b.last);
+					break;
+				}
+				case 'last':
+					cmp = Date.parse(a.last) - Date.parse(b.last);
+					break;
+			}
+			return fileSortOrder === 'asc' ? cmp : -cmp;
+		});
+	});
+
+	let changedFiles = $derived(fileRows.filter((r) => r.changes > 0).length);
+
+	function handleLogSort(field: LogSortField) {
+		if (logSortField === field) {
+			logSortOrder = logSortOrder === 'asc' ? 'desc' : 'asc';
 		} else {
-			sortField = field;
-			sortOrder = 'asc';
+			logSortField = field;
+			logSortOrder = 'asc';
+		}
+	}
+
+	function handleFileSort(field: FileSortField) {
+		if (fileSortField === field) {
+			fileSortOrder = fileSortOrder === 'asc' ? 'desc' : 'asc';
+		} else {
+			fileSortField = field;
+			fileSortOrder = field === 'path' ? 'asc' : 'desc';
 		}
 	}
 
@@ -124,6 +209,99 @@
 	}
 </script>
 
+{#snippet sortHeader(label: string, active: boolean, order: SortOrder, onclick: () => void)}
+	<th class="px-4 py-3 text-left text-xs font-medium text-[var(--text-muted)]">
+		<button
+			type="button"
+			{onclick}
+			class="flex items-center gap-1 hover:text-[var(--text-primary)] transition-colors"
+		>
+			{label}
+			{#if active}
+				{#if order === 'asc'}
+					<ChevronUp class="h-4 w-4" />
+				{:else}
+					<ChevronDown class="h-4 w-4" />
+				{/if}
+			{/if}
+		</button>
+	</th>
+{/snippet}
+
+{#snippet pathCell(path: string)}
+	{@const parts = splitPath(path)}
+	<div class="flex min-w-0 items-baseline gap-2" title={path}>
+		<span
+			class="max-w-full shrink-0 truncate font-mono text-xs font-medium text-[var(--text-primary)]"
+			>{parts.name}</span
+		>
+		{#if parts.dir}
+			<span class="min-w-0 truncate font-mono text-xs text-[var(--text-muted)]"
+				>{parts.dir}</span
+			>
+		{/if}
+	</div>
+{/snippet}
+
+{#snippet actorCell(activity: FileActivity, compact = false)}
+	<div class="flex min-w-0 items-center gap-1.5">
+		{#if activity.actor_type === 'subagent' && (!currentAgentId || activity.actor !== currentAgentId)}
+			{@const identity = {
+				agent_id: activity.actor,
+				subagent_type: subagentTypes[activity.actor],
+				...subagentIdentities[activity.actor]
+			}}
+			{@const colorVars = getAgentIdentityColors(identity)}
+			{@const agentLabel = getAgentLabel(identity)}
+			<!-- Show subagent badge for nested subagents (not the current agent being viewed) -->
+			<BotIcon class="h-3.5 w-3.5 shrink-0" style="color: {colorVars.color}" />
+			<span
+				class="text-xs {compact ? 'min-w-0 truncate' : '[overflow-wrap:anywhere]'}"
+				style="color: {colorVars.color}"
+				title={activity.actor}
+				>{agentLabel.label}{#if agentLabel.secondary}<span
+						class="ml-1 text-[10px] opacity-75">{agentLabel.secondary}</span
+					>{/if}</span
+			>
+		{:else}
+			<!-- Show main/session style for current agent or main session activities -->
+			<UserIcon class="h-3.5 w-3.5 text-[var(--text-muted)]" />
+			<span class="text-xs text-[var(--text-muted)]">{activity.actor}</span>
+		{/if}
+	</div>
+{/snippet}
+
+{#snippet rowActions(path: string)}
+	<div class="flex items-center gap-1">
+		<button
+			onclick={() => handleCopyPath(path)}
+			class="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-muted)] transition-colors"
+			title="Copy path"
+			aria-label="Copy path"
+		>
+			<Copy class="h-3.5 w-3.5" />
+		</button>
+		<button
+			onclick={() => handleOpenInEditor(path)}
+			class="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-muted)] transition-colors"
+			title="Open in Editor"
+			aria-label="Open in editor"
+		>
+			<ExternalLink class="h-3.5 w-3.5" />
+		</button>
+	</div>
+{/snippet}
+
+{#snippet opChip(op: FileOperation, count: number, word: string)}
+	{@const config = operationConfig[op]}
+	<span
+		class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs whitespace-nowrap {config.bgColor} {config.color}"
+	>
+		{count}
+		{count === 1 ? word : `${word}s`}
+	</span>
+{/snippet}
+
 <div
 	class="
 		rounded-lg border border-[var(--border)]
@@ -131,10 +309,19 @@
 		{className}
 	"
 >
-	<!-- Header with search -->
+	<!-- Header with view switch and search -->
 	<div class="border-b border-[var(--border)] p-4">
-		<div class="flex items-center gap-4">
-			<div class="relative flex-1">
+		<div class="flex flex-wrap items-center gap-3">
+			<SegmentedControl
+				options={viewOptions}
+				value={view}
+				size="sm"
+				aria-label="File activity view"
+				onchange={(v) => {
+					if (v === 'files' || v === 'log') view = v;
+				}}
+			/>
+			<div class="relative min-w-[12rem] flex-1">
 				<SearchIcon
 					class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
 				/>
@@ -152,209 +339,201 @@
 					"
 				/>
 			</div>
-			<span class="text-sm text-[var(--text-muted)]">
-				{sortedActivities.length} operations
+			<span class="text-sm text-[var(--text-muted)] whitespace-nowrap">
+				{#if view === 'files'}
+					{fileRows.length}
+					{fileRows.length === 1 ? 'file' : 'files'} · {changedFiles} changed
+				{:else}
+					{sortedActivities.length}
+					{sortedActivities.length === 1 ? 'operation' : 'operations'}
+				{/if}
 			</span>
 		</div>
 	</div>
 
-	<!-- Table -->
-	<div class="overflow-x-auto">
-		<table class="w-full">
-			<thead>
-				<tr class="border-b border-[var(--border)] bg-[var(--bg-muted)]/30">
-					<th
-						class="cursor-pointer px-4 py-3 text-left text-xs font-medium text-[var(--text-muted)]"
-						onclick={() => handleSort('timestamp')}
-					>
-						<div class="flex items-center gap-1">
-							Time
-							{#if sortField === 'timestamp'}
-								{#if sortOrder === 'asc'}
-									<ChevronUp class="h-4 w-4" />
-								{:else}
-									<ChevronDown class="h-4 w-4" />
-								{/if}
-							{/if}
-						</div>
-					</th>
-					<th
-						class="cursor-pointer px-4 py-3 text-left text-xs font-medium text-[var(--text-muted)]"
-						onclick={() => handleSort('operation')}
-					>
-						<div class="flex items-center gap-1">
-							Operation
-							{#if sortField === 'operation'}
-								{#if sortOrder === 'asc'}
-									<ChevronUp class="h-4 w-4" />
-								{:else}
-									<ChevronDown class="h-4 w-4" />
-								{/if}
-							{/if}
-						</div>
-					</th>
-					<th
-						class="cursor-pointer px-4 py-3 text-left text-xs font-medium text-[var(--text-muted)]"
-						onclick={() => handleSort('path')}
-					>
-						<div class="flex items-center gap-1">
-							Path
-							{#if sortField === 'path'}
-								{#if sortOrder === 'asc'}
-									<ChevronUp class="h-4 w-4" />
-								{:else}
-									<ChevronDown class="h-4 w-4" />
-								{/if}
-							{/if}
-						</div>
-					</th>
-					<th
-						class="cursor-pointer px-4 py-3 text-left text-xs font-medium text-[var(--text-muted)]"
-						onclick={() => handleSort('actor')}
-					>
-						<div class="flex items-center gap-1">
-							Actor
-							{#if sortField === 'actor'}
-								{#if sortOrder === 'asc'}
-									<ChevronUp class="h-4 w-4" />
-								{:else}
-									<ChevronDown class="h-4 w-4" />
-								{/if}
-							{/if}
-						</div>
-					</th>
-					<th class="px-4 py-3 text-left text-xs font-medium text-[var(--text-muted)]">
-						Tool
-					</th>
-					<th class="px-4 py-3 text-left text-xs font-medium text-[var(--text-muted)]">
-						Actions
-					</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each sortedActivities as activity, i}
-					{@const config = operationConfig[activity.operation] || operationConfig.read}
-					<tr
-						class="border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-muted)]/20"
-					>
-						<td
-							class="whitespace-nowrap px-4 py-3 text-xs text-[var(--text-muted)] font-mono"
+	<!-- Table (relative so the sr-only headers stay inside the scroller) -->
+	<div class="relative overflow-x-auto">
+		{#if view === 'files'}
+			<table class="w-full min-w-[64rem] table-fixed">
+				<colgroup>
+					<col />
+					<col class="w-[11rem]" />
+					<col class="w-[10rem]" />
+					<col class="w-[9rem]" />
+					<col class="w-[12rem]" />
+					<col class="w-[5.5rem]" />
+				</colgroup>
+				<thead>
+					<tr class="border-b border-[var(--border)] bg-[var(--bg-muted)]/30">
+						{@render sortHeader('File', fileSortField === 'path', fileSortOrder, () =>
+							handleFileSort('path')
+						)}
+						{@render sortHeader(
+							'Changes',
+							fileSortField === 'changes',
+							fileSortOrder,
+							() => handleFileSort('changes')
+						)}
+						<th
+							class="px-4 py-3 text-left text-xs font-medium text-[var(--text-muted)]"
 						>
-							{formatDate(activity.timestamp)}
-						</td>
-						<td class="px-4 py-3">
-							<div class="flex items-center gap-2">
-								<config.icon class="h-4 w-4 {config.color}" />
+							Looked at
+						</th>
+						{@render sortHeader(
+							'Last touched',
+							fileSortField === 'last',
+							fileSortOrder,
+							() => handleFileSort('last')
+						)}
+						<th
+							class="px-4 py-3 text-left text-xs font-medium text-[var(--text-muted)]"
+						>
+							By
+						</th>
+						<th class="px-4 py-3"><span class="sr-only">Actions</span></th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each fileRows as row (row.path)}
+						<tr
+							class="border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-muted)]/20"
+						>
+							<td class="px-4 py-2.5">{@render pathCell(row.path)}</td>
+							<td class="px-4 py-2.5">
+								<div class="flex flex-wrap gap-1">
+									{#if row.counts.write}{@render opChip(
+											'write',
+											row.counts.write,
+											'write'
+										)}{/if}
+									{#if row.counts.edit}{@render opChip(
+											'edit',
+											row.counts.edit,
+											'edit'
+										)}{/if}
+									{#if row.counts.delete}{@render opChip(
+											'delete',
+											row.counts.delete,
+											'delete'
+										)}{/if}
+									{#if !row.changes}<span class="text-xs text-[var(--text-faint)]"
+											>—</span
+										>{/if}
+								</div>
+							</td>
+							<td class="px-4 py-2.5 text-xs text-[var(--text-muted)]">
+								{[
+									row.counts.read
+										? `${row.counts.read} ${row.counts.read === 1 ? 'read' : 'reads'}`
+										: '',
+									row.counts.search
+										? `${row.counts.search} ${row.counts.search === 1 ? 'search' : 'searches'}`
+										: ''
+								]
+									.filter(Boolean)
+									.join(' · ') || '—'}
+							</td>
+							<td
+								class="whitespace-nowrap px-4 py-2.5 text-xs text-[var(--text-muted)]"
+							>
+								{formatDate(row.last)}
+							</td>
+							<td class="px-4 py-2.5">
+								<div class="flex min-w-0 items-center gap-2">
+									{@render actorCell(row.actors[0], true)}
+									{#if row.actors.length > 1}
+										<span
+											class="shrink-0 text-xs text-[var(--text-muted)]"
+											title={row.actors.map((a) => a.actor).join(', ')}
+											>+{row.actors.length - 1} more</span
+										>
+									{/if}
+								</div>
+							</td>
+							<td class="px-4 py-2.5">{@render rowActions(row.path)}</td>
+						</tr>
+					{:else}
+						<tr>
+							<td
+								colspan="6"
+								class="px-4 py-8 text-center text-sm text-[var(--text-muted)]"
+							>
+								No file activity found
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		{:else}
+			<table class="w-full min-w-[46rem] table-fixed">
+				<colgroup>
+					<col class="w-[9.5rem]" />
+					<col class="w-[8rem]" />
+					<col />
+					<col class="w-[12rem]" />
+					<col class="w-[5.5rem]" />
+				</colgroup>
+				<thead>
+					<tr class="border-b border-[var(--border)] bg-[var(--bg-muted)]/30">
+						{@render sortHeader(
+							'Time',
+							logSortField === 'timestamp',
+							logSortOrder,
+							() => handleLogSort('timestamp')
+						)}
+						{@render sortHeader(
+							'Operation',
+							logSortField === 'operation',
+							logSortOrder,
+							() => handleLogSort('operation')
+						)}
+						{@render sortHeader('File', logSortField === 'path', logSortOrder, () =>
+							handleLogSort('path')
+						)}
+						{@render sortHeader('Actor', logSortField === 'actor', logSortOrder, () =>
+							handleLogSort('actor')
+						)}
+						<th class="px-4 py-3"><span class="sr-only">Actions</span></th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each sortedActivities as activity, i (i)}
+						{@const config =
+							operationConfig[activity.operation] || operationConfig.read}
+						<tr
+							class="border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-muted)]/20"
+						>
+							<td
+								class="whitespace-nowrap px-4 py-2.5 text-xs text-[var(--text-muted)]"
+							>
+								{formatDate(activity.timestamp)}
+							</td>
+							<td class="px-4 py-2.5">
 								<span
-									class="
-										rounded-full px-2 py-0.5 text-xs capitalize
-										{config.bgColor}
-										{config.color}
-									"
+									class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs capitalize {config.bgColor} {config.color}"
+									title="via {activity.tool_name}"
 								>
+									<config.icon class="h-3.5 w-3.5" />
 									{activity.operation}
 								</span>
-							</div>
-						</td>
-						<td class="px-4 py-3">
-							<code
-								class="
-									inline-block
-									px-2 py-1
-									font-mono text-xs
-									text-[var(--text-primary)]
-									bg-[var(--bg-muted)]
-									border border-[var(--border)]
-									rounded-md
-								"
-								title={activity.path}
+							</td>
+							<td class="px-4 py-2.5">{@render pathCell(activity.path)}</td>
+							<td class="px-4 py-2.5">{@render actorCell(activity)}</td>
+							<td class="px-4 py-2.5">{@render rowActions(activity.path)}</td>
+						</tr>
+					{:else}
+						<tr>
+							<td
+								colspan="5"
+								class="px-4 py-8 text-center text-sm text-[var(--text-muted)]"
 							>
-								{truncate(formatDisplayPath(activity.path, projectPath), 60)}
-							</code>
-						</td>
-						<td class="px-4 py-3">
-							<div class="flex items-center gap-1.5">
-								{#if activity.actor_type === 'subagent' && (!currentAgentId || activity.actor !== currentAgentId)}
-									{@const identity = {
-										agent_id: activity.actor,
-										subagent_type: subagentTypes[activity.actor],
-										...subagentIdentities[activity.actor]
-									}}
-									{@const colorVars = getAgentIdentityColors(identity)}
-									{@const agentLabel = getAgentLabel(identity)}
-									<!-- Show subagent badge for nested subagents (not the current agent being viewed) -->
-									<BotIcon
-										class="h-3.5 w-3.5 shrink-0"
-										style="color: {colorVars.color}"
-									/>
-									<span
-										class="text-xs [overflow-wrap:anywhere]"
-										style="color: {colorVars.color}"
-										title={activity.actor}
-										>{agentLabel.label}{#if agentLabel.secondary}<span
-												class="ml-1 text-[10px] opacity-75"
-												>{agentLabel.secondary}</span
-											>{/if}</span
-									>
-								{:else}
-									<!-- Show main/session style for current agent or main session activities -->
-									<UserIcon class="h-3.5 w-3.5 text-[var(--text-muted)]" />
-									<span class="text-xs text-[var(--text-muted)]"
-										>{activity.actor}</span
-									>
-								{/if}
-							</div>
-						</td>
-						<td class="px-4 py-3">
-							<span
-								class="rounded bg-[var(--bg-muted)] px-1.5 py-0.5 text-xs font-mono"
-							>
-								{activity.tool_name}
-							</span>
-						</td>
-						<td class="px-4 py-3">
-							<div class="flex items-center gap-1">
-								<button
-									onclick={() => handleCopyPath(activity.path)}
-									class="
-										p-1.5 rounded
-										text-[var(--text-muted)]
-										hover:text-[var(--text-primary)]
-										hover:bg-[var(--bg-muted)]
-										transition-colors
-									"
-									title="Copy path"
-								>
-									<Copy class="h-3.5 w-3.5" />
-								</button>
-								<button
-									onclick={() => handleOpenInEditor(activity.path)}
-									class="
-										p-1.5 rounded
-										text-[var(--text-muted)]
-										hover:text-[var(--text-primary)]
-										hover:bg-[var(--bg-muted)]
-										transition-colors
-									"
-									title="Open in Editor"
-								>
-									<ExternalLink class="h-3.5 w-3.5" />
-								</button>
-							</div>
-						</td>
-					</tr>
-				{:else}
-					<tr>
-						<td
-							colspan="6"
-							class="px-4 py-8 text-center text-sm text-[var(--text-muted)]"
-						>
-							No file activity found
-						</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
+								No file activity found
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		{/if}
 	</div>
 </div>
 

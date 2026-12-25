@@ -1119,7 +1119,8 @@
 									{#if hasClientSideFilters}
 										{filteredSessionsCount} filtered sessions
 									{:else}
-										{filteredSessionsCount} of {displayTotalCount} sessions
+										{filteredSessionsCount} of {displayTotalCount}
+										{displayTotalCount === 1 ? 'session' : 'sessions'}
 									{/if}
 								</span>
 								<!-- View Mode Toggle -->
