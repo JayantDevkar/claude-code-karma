@@ -88,7 +88,7 @@ class AgentCache(BaseCache):
         self.tasks: Optional[List["Task"]] = None
         self.skills_used: Optional[Dict[tuple, int]] = None  # {(name, source): count}
         self.commands_used: Optional[Dict[tuple, int]] = None  # {(name, source): count}
-        self.models_used: Optional[set] = None
+        self.models_used: Optional[List[str]] = None
         self.api_error_summary: ApiErrorSummary = ApiErrorSummary.EMPTY
 
     def reset(self) -> None:
@@ -277,7 +277,7 @@ class Agent(BaseModel):
         from .active_time import ActiveTimeAccumulator
         from .content import ToolUseBlock
         from .message import AssistantMessage
-        from .usage import UsageAccumulator
+        from .usage import ModelTally, UsageAccumulator
 
         # Initialize accumulators
         first_ts: Optional[datetime] = None
@@ -285,7 +285,7 @@ class Agent(BaseModel):
         active_time = ActiveTimeAccumulator()
         usage_acc = UsageAccumulator()
         message_count = 0
-        models: set = set()
+        model_tally = ModelTally()
         api_errors = ApiErrorTracker(skip_sidechain=False)
         # Skills/commands use (name, source) tuple keys for invocation tracking
         skills: Counter = Counter()  # {(name, source): count}
@@ -304,8 +304,7 @@ class Agent(BaseModel):
             if isinstance(msg, AssistantMessage):
                 usage_acc.add(msg)
                 api_errors.feed(msg)
-                if msg.model and not msg.is_synthetic:
-                    models.add(msg.model)
+                model_tally.add(msg)
 
                 # Extract skills/commands from Skill tool uses
                 for block in msg.content_blocks:
@@ -326,7 +325,7 @@ class Agent(BaseModel):
         cache.total_cost = usage_acc.cost
         cache.usage_buckets = usage_acc.buckets()
         cache.message_count = message_count
-        cache.models_used = models
+        cache.models_used = model_tally.models
         cache.api_error_summary = api_errors.summary()
         cache.skills_used = dict(skills)
         cache.commands_used = dict(commands)
@@ -423,10 +422,10 @@ class Agent(BaseModel):
         self._load_metadata()
         return self._get_cache().commands_used or {}
 
-    def get_models_used(self) -> set:
-        """Get set of all models seen in assistant messages (cached)."""
+    def get_models_used(self) -> List[str]:
+        """Models seen in assistant messages, most replies first (cached)."""
         self._load_metadata()
-        return self._get_cache().models_used or set()
+        return list(self._get_cache().models_used or [])
 
     @property
     def api_error_summary(self) -> ApiErrorSummary:

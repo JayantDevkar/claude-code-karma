@@ -11,8 +11,7 @@
 		List,
 		FolderOpen,
 		GitBranch,
-		MessageSquareText,
-		Clock
+		MessageSquareText
 	} from 'lucide-svelte';
 	import GlobalSessionCard from '$lib/components/GlobalSessionCard.svelte';
 	import LiveSessionsSection from '$lib/components/LiveSessionsSection.svelte';
@@ -53,6 +52,7 @@
 		filterSessionsByBranch,
 		filterSessionsByTokens,
 		paramToTokens,
+		tokensToApiSearch,
 		tokensToParam,
 		restoreAllFiltersFromUrl,
 		buildFilterUrlParams
@@ -376,12 +376,13 @@
 			});
 		}
 
-		// Filter by search tokens (match slug or project)
+		// Filter by search tokens (match name, slug or project)
 		if (searchTokens.length > 0) {
 			result = result.filter((s) => {
+				const name = (s.session_name || '').toLowerCase();
 				const slug = (s.slug || s.session_id || '').toLowerCase();
 				const projectName = getPathName(s.cwd || '').toLowerCase();
-				const combinedText = `${slug} ${projectName}`;
+				const combinedText = `${name} ${slug} ${projectName}`;
 				// AND logic: all tokens must match
 				return searchTokens.every((token) => combinedText.includes(token.toLowerCase()));
 			});
@@ -425,9 +426,10 @@
 		// Apply search tokens filter
 		if (searchTokens.length > 0) {
 			endedLive = endedLive.filter((s) => {
+				const name = (s.session_name || '').toLowerCase();
 				const slug = (s.slug || s.session_id || '').toLowerCase();
 				const projectName = getPathName(s.cwd || '').toLowerCase();
-				const combinedText = `${slug} ${projectName}`;
+				const combinedText = `${name} ${slug} ${projectName}`;
 				// AND logic: all tokens must match
 				return searchTokens.every((token) => combinedText.includes(token.toLowerCase()));
 			});
@@ -806,7 +808,7 @@
 		// Important: buildFilterUrlParams uses 'q' for query/tokens, but API expects 'search'
 		// Map 'q' to 'search' if present
 		if (params.has('q')) {
-			params.set('search', params.get('q')!);
+			params.set('search', tokensToApiSearch(paramToTokens(params.get('q')!)));
 			params.delete('q');
 		}
 
@@ -1084,8 +1086,8 @@
 				bind:this={searchInputRef}
 				tokens={searchTokens}
 				onTokensChange={handleTokensChange}
-				placeholder="Search titles, prompts, or slugs..."
-				class="flex-1"
+				placeholder="Search names, titles, prompts, or slugs..."
+				class="min-w-0 flex-1"
 				isLoading={isSearching}
 			/>
 
@@ -1349,19 +1351,18 @@
 	{#if showRecentlyEnded}
 		<div class="mb-6">
 			<!-- Section Header -->
-			<div class="flex items-center gap-2 mb-4">
-				<div class="flex items-center gap-2 text-[var(--text-muted)]">
-					<Clock size={14} strokeWidth={2} />
-					<h2 class="text-sm font-semibold uppercase tracking-wide">Recently Ended</h2>
-				</div>
-				<span
-					class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 bg-[var(--bg-muted)] text-[var(--text-secondary)] rounded text-xs font-medium tabular-nums"
+			<div class="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+				<h2
+					class="whitespace-nowrap text-sm font-semibold uppercase tracking-wide text-[var(--text-secondary)]"
+					title="Ended within the last 45 minutes"
 				>
-					{recentlyEndedSessions.length}
-				</span>
-				<span class="text-xs text-[var(--text-faint)]"> (within 45 min) </span>
+					Recently Ended
+					<span class="ml-1.5 font-medium text-[var(--text-muted)]">
+						({recentlyEndedSessions.length})
+					</span>
+				</h2>
 				<!-- Session count - shown on first visible section header -->
-				<span class="ml-auto text-xs text-[var(--text-muted)] font-mono tabular-nums">
+				<span class="whitespace-nowrap font-mono text-xs tabular-nums text-[var(--text-muted)]">
 					{sessionCountLabel}
 				</span>
 			</div>
@@ -1431,7 +1432,7 @@
 			{#each groupedByDate as group, index (group.label)}
 				<div>
 					<!-- Section Header -->
-					<div class="flex items-center gap-2 mb-4">
+					<div class="mb-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
 						<h2
 							class="text-sm font-semibold uppercase tracking-wide text-[var(--text-secondary)]"
 						>
@@ -1465,7 +1466,7 @@
 			{#each groupedByDate as group, index (group.label)}
 				<div>
 					<!-- Section Header -->
-					<div class="flex items-center gap-2 mb-3">
+					<div class="mb-3 flex flex-wrap items-baseline gap-x-4 gap-y-1">
 						<h2
 							class="text-sm font-semibold uppercase tracking-wide text-[var(--text-secondary)]"
 						>

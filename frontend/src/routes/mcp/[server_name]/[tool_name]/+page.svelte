@@ -2,11 +2,8 @@
 	import { browser } from '$app/environment';
 	import { replaceState } from '$app/navigation';
 	import {
-		Cable,
 		Wrench,
-		Play,
 		FolderOpen,
-		Bot,
 		AlertCircle,
 		TrendingUp,
 		Layers,
@@ -181,30 +178,22 @@
 			? [
 					{
 						title: 'Total Calls',
-						value: detail.calls.toLocaleString(),
-						icon: Play,
-						color: 'blue'
+						value: detail.calls.toLocaleString()
 					},
 					{
 						title: 'Sessions',
-						value: detail.session_count,
-						icon: FolderOpen,
-						color: 'green'
+						value: detail.session_count
 					},
 					{
 						title: 'Subagent %',
 						value:
 							detail.calls > 0
 								? Math.round((detail.subagent_calls / detail.calls) * 100) + '%'
-								: '0%',
-						icon: Bot,
-						color: 'purple'
+								: '0%'
 					},
 					{
 						title: 'Server',
-						value: detail.server_display_name,
-						icon: Cable,
-						color: 'teal'
+						value: detail.server_display_name
 					}
 				]
 			: []
@@ -225,6 +214,7 @@
 			initial_prompt: s.initial_prompt ?? undefined,
 			git_branches: s.git_branches,
 			session_titles: s.session_titles,
+			session_name: s.session_name,
 			project_encoded_name: s.project_encoded_name ?? undefined,
 			project_path: s.project_encoded_name ?? '',
 			project_name: s.project_display_name || getProjectNameFromEncoded(s.project_encoded_name ?? ''),
@@ -435,21 +425,10 @@
 		</PageHeader>
 
 		<!-- Hero Stats -->
-		<div
-			class="relative overflow-hidden rounded-2xl p-8 border border-[var(--border)]"
-			style="background: linear-gradient(135deg, color-mix(in srgb, {accentColor} 3%, transparent) 0%, color-mix(in srgb, {accentColor} 8%, transparent) 100%);"
-		>
-			<div
-				class="absolute -top-24 -right-24 w-96 h-96 opacity-10 rounded-full blur-3xl pointer-events-none"
-				style="background-color: {accentColor};"
-			></div>
-			<div class="relative">
-				<StatsGrid {stats} columns={4} />
-			</div>
-		</div>
+		<StatsGrid {stats} />
 
 		<!-- Tab Navigation -->
-		<div class="flex items-center justify-between">
+		<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
 			<SegmentedControl options={tabOptions} bind:value={activeTab} />
 			{#if detail.last_used}
 				<span class="text-sm text-[var(--text-muted)]">
@@ -550,7 +529,7 @@
 						<TokenSearchInput
 							tokens={searchTokens}
 							onTokensChange={handleTokensChange}
-							placeholder="Search titles, prompts, or slugs..."
+							placeholder="Search names, titles, prompts, or slugs..."
 							class="flex-1"
 						/>
 						<!-- Filters Button -->

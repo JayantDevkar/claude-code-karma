@@ -246,7 +246,7 @@ def generate_story(session: Session) -> str:
     if models:
         model_display = ", ".join(
             m.replace("claude-", "").replace("-20", " (20") + ")" if "-20" in m else m
-            for m in sorted(models)
+            for m in models
         )
         lines.append(f"   Model(s):   {model_display}")
         lines.append("")

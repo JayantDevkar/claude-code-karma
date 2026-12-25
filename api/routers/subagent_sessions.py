@@ -122,10 +122,13 @@ def get_subagent_detail(
         color=identity.color if identity else None,
         team_name=identity.team_name if identity else None,
         model=identity.model if identity else None,
+        models_used=agent.get_models_used(),
         description=identity.description if identity else None,
         initial_prompt=agent_data.initial_prompt,
         ended_by=agent.api_error_summary.ended_by,
         ended_resets_at=agent.api_error_summary.ended_resets_at,
+        ended_at=agent.api_error_summary.ended_at,
+        ended_message=agent.api_error_summary.ended_message,
         limit_hit_count=agent.api_error_summary.limit_hit_count,
     )
 

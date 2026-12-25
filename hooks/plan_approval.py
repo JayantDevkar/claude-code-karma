@@ -255,7 +255,7 @@ def main() -> None:
     """Main entry point - reads hook data from stdin and decides on action."""
     # Read hook event from stdin
     try:
-        event_data = json.loads(sys.stdin.read())
+        event_data = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
     except json.JSONDecodeError:
         # Invalid JSON - let Claude proceed (don't block on malformed input)
         output_continue()

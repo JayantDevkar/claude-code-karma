@@ -31,6 +31,9 @@ class ApiErrorSummary:
     ended_resets_at: Optional[datetime] = None
     limit_hit_count: int = 0
     ended_turn_uuid: Optional[str] = None
+    # When the ending turn came and what it said, for a banner that names the reason
+    ended_at: Optional[datetime] = None
+    ended_message: Optional[str] = None
 
     EMPTY: ClassVar["ApiErrorSummary"]
 
@@ -71,7 +74,14 @@ class ApiErrorTracker:
             ended_resets_at=err.resets_at if err.kind == "limit" else None,
             limit_hit_count=self._limit_hits,
             ended_turn_uuid=last.uuid,
+            ended_at=last.timestamp,
+            ended_message=_first_line(err.text or last.text_content),
         )
+
+
+def _first_line(text: str) -> Optional[str]:
+    line = next((ln.strip() for ln in (text or "").splitlines() if ln.strip()), "")
+    return line[:300] or None
 
 
 def _str_or_none(value: Any) -> Optional[str]:

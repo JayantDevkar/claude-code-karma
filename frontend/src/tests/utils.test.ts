@@ -9,16 +9,15 @@ import {
 	formatFileSize,
 	formatCharCount,
 	cn,
-	getModelDisplayName,
-	getModelDisplayNameCompact,
-	getModelBadgeLabel,
 	formatDisplayPath,
 	decodeProjectPath,
 	getProjectNameFromEncoded,
 	getProjectName,
 	getSessionDisplayName,
+	cleanSessionTitle,
+	promptTitle,
+	stripPasteTags,
 	sessionHasTitle,
-	getModelColor,
 	cleanSkillName,
 	getSkillPluginNamespace,
 	cleanAgentIdForDisplay,
@@ -370,113 +369,6 @@ describe('cn', () => {
 });
 
 // ============================================================
-// getModelDisplayName
-// ============================================================
-describe('getModelDisplayName', () => {
-	it('returns Sonnet for sonnet model', () => {
-		expect(getModelDisplayName('claude-3-5-sonnet-20241022')).toBe('Sonnet');
-	});
-
-	it('returns Opus for opus model', () => {
-		expect(getModelDisplayName('claude-3-opus')).toBe('Opus');
-	});
-
-	it('returns Sonnet 4.5 for sonnet-4-5 model', () => {
-		expect(getModelDisplayName('claude-sonnet-4-5-xxx')).toBe('Sonnet 4.5');
-	});
-
-	it('returns Haiku for haiku model', () => {
-		expect(getModelDisplayName('claude-3-haiku')).toBe('Haiku');
-	});
-
-	it('returns Fable for fable model', () => {
-		expect(getModelDisplayName('claude-fable-5-1')).toBe('Fable');
-	});
-
-	it('returns Opus 4.5 for opus-4-5 model', () => {
-		expect(getModelDisplayName('claude-opus-4-5-20251101')).toBe('Opus 4.5');
-	});
-
-	it('strips claude- prefix and hyphens for unknown model', () => {
-		expect(getModelDisplayName('claude-unknown-model')).toBe('unknown model');
-	});
-});
-
-// ============================================================
-// getModelDisplayNameCompact
-// ============================================================
-describe('getModelDisplayNameCompact', () => {
-	it('returns S4.5 for sonnet-4-5 model', () => {
-		expect(getModelDisplayNameCompact('claude-sonnet-4-5-xxx')).toBe('S4.5');
-	});
-
-	it('returns O4.5 for opus-4-5 model', () => {
-		expect(getModelDisplayNameCompact('claude-opus-4-5-xxx')).toBe('O4.5');
-	});
-
-	it('returns Sonnet for generic sonnet', () => {
-		expect(getModelDisplayNameCompact('claude-3-5-sonnet-20241022')).toBe('Sonnet');
-	});
-
-	it('returns Opus for generic opus', () => {
-		expect(getModelDisplayNameCompact('claude-3-opus')).toBe('Opus');
-	});
-
-	it('returns Haiku for haiku model', () => {
-		expect(getModelDisplayNameCompact('claude-3-haiku')).toBe('Haiku');
-	});
-
-	it('returns Fable for fable model', () => {
-		expect(getModelDisplayNameCompact('claude-fable-5-1')).toBe('Fable');
-	});
-
-	it('slices first 8 chars for unknown model', () => {
-		expect(getModelDisplayNameCompact('abcdefghijklmnop')).toBe('abcdefgh');
-	});
-});
-
-// ============================================================
-// getModelBadgeLabel
-// ============================================================
-describe('getModelBadgeLabel', () => {
-	it('returns O 4.6 for opus-4-6 model', () => {
-		expect(getModelBadgeLabel('claude-opus-4-6-xxx')).toBe('O 4.6');
-	});
-
-	it('returns S 4.5 for sonnet-4-5 model', () => {
-		expect(getModelBadgeLabel('claude-sonnet-4-5-xxx')).toBe('S 4.5');
-	});
-
-	it('returns Haiku for haiku model', () => {
-		expect(getModelBadgeLabel('claude-3-haiku')).toBe('Haiku');
-	});
-
-	it('returns F for fable model', () => {
-		expect(getModelBadgeLabel('claude-fable-5-1')).toBe('F');
-	});
-
-	it('returns O for generic opus', () => {
-		expect(getModelBadgeLabel('claude-3-opus')).toBe('O');
-	});
-
-	it('returns S for generic sonnet', () => {
-		expect(getModelBadgeLabel('claude-3-5-sonnet-20241022')).toBe('S');
-	});
-
-	it('returns O 4.5 for opus-4-5 model', () => {
-		expect(getModelBadgeLabel('claude-opus-4-5-xxx')).toBe('O 4.5');
-	});
-
-	it('returns S 4.6 for sonnet-4-6 model', () => {
-		expect(getModelBadgeLabel('claude-sonnet-4-6-xxx')).toBe('S 4.6');
-	});
-
-	it('returns non-claude for unrecognized model', () => {
-		expect(getModelBadgeLabel('gpt-4')).toBe('non-claude');
-	});
-});
-
-// ============================================================
 // formatDisplayPath
 // ============================================================
 describe('formatDisplayPath', () => {
@@ -642,6 +534,48 @@ describe('getProjectName', () => {
 // ============================================================
 // getSessionDisplayName
 // ============================================================
+describe('cleanSessionTitle', () => {
+	it('drops a label, bold markers, heading marks and wrapping quotes', () => {
+		expect(cleanSessionTitle('Session title: **Fix the export job**')).toBe(
+			'Fix the export job'
+		);
+		expect(cleanSessionTitle('Title: "Billing export"')).toBe('Billing export');
+		expect(cleanSessionTitle('## Review the queue')).toBe('Review the queue');
+		expect(cleanSessionTitle('  Keep   this  ')).toBe('Keep this');
+	});
+
+	it('keeps an apostrophe and text that merely mentions a title', () => {
+		expect(cleanSessionTitle("Sam's export")).toBe("Sam's export");
+		expect(cleanSessionTitle('Rename the session title field')).toBe(
+			'Rename the session title field'
+		);
+	});
+
+	it('is empty for nothing', () => {
+		expect(cleanSessionTitle(undefined)).toBe('');
+		expect(cleanSessionTitle('**')).toBe('');
+	});
+});
+
+describe('promptTitle', () => {
+	it('takes the first non-empty line', () => {
+		expect(promptTitle('\n  fix the export\nthen test it')).toBe('fix the export');
+	});
+
+	it('cuts a long line at a word', () => {
+		const long =
+			'our live status logic for a session might have a flaw with auto compact and interrupts';
+		expect(promptTitle(long)).toBe(
+			'our live status logic for a session might have a flaw with auto compact and…'
+		);
+	});
+
+	it('has nothing for no prompt', () => {
+		expect(promptTitle('No prompt')).toBe('');
+		expect(promptTitle(undefined)).toBe('');
+	});
+});
+
 describe('getSessionDisplayName', () => {
 	it('returns first title when titles array has items', () => {
 		expect(getSessionDisplayName(['My Title', 'Other'], 'my-slug', 'uuid-123')).toBe('My Title');
@@ -665,6 +599,44 @@ describe('getSessionDisplayName', () => {
 
 	it('prefers titles over chainTitle', () => {
 		expect(getSessionDisplayName(['Real Title'], 'slug', 'uuid', 'Chain')).toBe('Real Title');
+	});
+
+	it('cleans a generated title', () => {
+		expect(getSessionDisplayName(['Session title: **Export**'], 'slug', 'uuid')).toBe('Export');
+	});
+
+	it('falls back to the prompt before the slug when given one', () => {
+		expect(
+			getSessionDisplayName(
+				[],
+				'calm-blue-fox',
+				'uuid-1234',
+				undefined,
+				null,
+				'fix the export\nmore'
+			)
+		).toBe('fix the export');
+	});
+
+	it('drops the own-id tail from a slug', () => {
+		expect(
+			getSessionDisplayName(
+				[],
+				'calm-blue-fox-of-0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
+				'0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
+			)
+		).toBe('calm-blue-fox');
+	});
+
+	it('prefers the name the user gave over every other label', () => {
+		expect(getSessionDisplayName(['Title'], 'slug', 'uuid', 'Chain', 'billing fix')).toBe(
+			'billing fix'
+		);
+	});
+
+	it.each([null, undefined, ''])('keeps the old order when the name is %j', (name) => {
+		expect(getSessionDisplayName(['Title'], 'slug', 'uuid', 'Chain', name)).toBe('Title');
+		expect(getSessionDisplayName([], 'slug', 'uuid', undefined, name)).toBe('slug');
 	});
 });
 
@@ -691,38 +663,10 @@ describe('sessionHasTitle', () => {
 	it('returns false when both are empty/undefined', () => {
 		expect(sessionHasTitle(undefined, undefined)).toBe(false);
 	});
-});
 
-// ============================================================
-// getModelColor
-// ============================================================
-describe('getModelColor', () => {
-	it('returns default for empty array', () => {
-		expect(getModelColor([])).toBe('default');
-	});
-
-	it('returns opus for opus model', () => {
-		expect(getModelColor(['claude-3-opus'])).toBe('opus');
-	});
-
-	it('returns sonnet for sonnet model', () => {
-		expect(getModelColor(['claude-3-5-sonnet-20241022'])).toBe('sonnet');
-	});
-
-	it('returns haiku for haiku model', () => {
-		expect(getModelColor(['claude-3-haiku'])).toBe('haiku');
-	});
-
-	it('returns fable for fable model', () => {
-		expect(getModelColor(['claude-fable-5-1'])).toBe('fable');
-	});
-
-	it('returns default for unrecognized model', () => {
-		expect(getModelColor(['gpt-4'])).toBe('default');
-	});
-
-	it('uses first model in array', () => {
-		expect(getModelColor(['claude-3-opus', 'claude-3-haiku'])).toBe('opus');
+	it('counts a user-given name as a title', () => {
+		expect(sessionHasTitle([], undefined, 'billing fix')).toBe(true);
+		expect(sessionHasTitle([], undefined, null)).toBe(false);
 	});
 });
 
@@ -1081,7 +1025,7 @@ describe('sessionOnlyTools', () => {
 });
 
 describe('toSessionWithContext', () => {
-	it('carries the ended-by fields through to the card shape', () => {
+	it('carries the name and the ended-by fields through to the card shape', () => {
 		const s = toSessionWithContext({
 			uuid: 'abc',
 			slug: 'a-slug',
@@ -1095,6 +1039,7 @@ describe('toSessionWithContext', () => {
 			initial_prompt: null,
 			git_branches: [],
 			session_titles: [],
+			session_name: 'billing fix',
 			ended_by: 'limit',
 			ended_resets_at: '2026-01-10T12:00:00+00:00',
 			limit_hit_count: 2
@@ -1102,5 +1047,15 @@ describe('toSessionWithContext', () => {
 		expect(s.ended_by).toBe('limit');
 		expect(s.ended_resets_at).toBe('2026-01-10T12:00:00+00:00');
 		expect(s.limit_hit_count).toBe(2);
+		expect(s.session_name).toBe('billing fix');
+	});
+});
+
+describe('stripPasteTags', () => {
+	it('drops the wrapper Claude Code puts around a paste, not its text', () => {
+		expect(stripPasteTags('<pasted_content id="ab12">Fix the export</pasted_content> now')).toBe(
+			'Fix the export now'
+		);
+		expect(promptTitle('<pasted_content id="ab12">\nFix the export')).toBe('Fix the export');
 	});
 });

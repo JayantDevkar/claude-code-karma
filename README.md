@@ -235,7 +235,7 @@ Then browse:
 - **Tickets across providers** — Link sessions to Linear, Jira, and GitHub Issues in a unified interface
 - **Plans Browser** — View implementation plans and their execution status
 - **Command Palette** — Quick navigation with `Ctrl+K` / `Cmd+K`
-- **Full-text Search** — Search across session titles, prompts, and slugs
+- **Full-text Search** — Search across session names, titles, prompts, and slugs
 - **Live Sessions** — Real-time monitoring via Claude Code hooks
 - **Open Terminal** — One click brings the terminal running a live session to the front (exact tab for macOS Terminal/iTerm2, exact pane in tmux)
 

@@ -32,18 +32,22 @@ def _skill_plugin_name(skill_name: str) -> str | None:
 
 
 def _enrich_chain_titles_by_slug(summaries: list[SessionSummary]) -> None:
-    """Propagate titles across sessions sharing the same slug+project (O(n))."""
-    # Build slug+project → first title found
+    """Propagate names and titles across sessions sharing the same slug+project (O(n))."""
+    # Build slug+project → first name found, and first title found
+    slug_names: dict[tuple[str, str], str] = {}
     slug_titles: dict[tuple[str, str], str] = {}
     for s in summaries:
-        if s.slug and s.project_encoded_name and s.session_titles:
+        if s.slug and s.project_encoded_name:
             key = (s.project_encoded_name, s.slug)
-            if key not in slug_titles:
-                slug_titles[key] = s.session_titles[0]
-    # Propagate to untitled siblings
+            if s.session_name:
+                slug_names.setdefault(key, s.session_name)
+            if s.session_titles:
+                slug_titles.setdefault(key, s.session_titles[0])
+    # Propagate to siblings with neither
     for s in summaries:
-        if s.slug and s.project_encoded_name and not s.session_titles:
-            title = slug_titles.get((s.project_encoded_name, s.slug))
+        if s.slug and s.project_encoded_name and not s.session_name and not s.session_titles:
+            key = (s.project_encoded_name, s.slug)
+            title = slug_names.get(key) or slug_titles.get(key)
             if title:
                 s.chain_title = title
 
@@ -85,6 +89,7 @@ from models import ApiErrorSummary, Session, ToolUseBlock
 from models.plan import load_plan
 from models.project import get_cached_jsonl_count
 from models.session import active_duration_seconds
+from models.side_entries import cached_session_name
 
 # Phase 4: Parallel processing
 from parallel import process_subagents_parallel
@@ -599,6 +604,7 @@ def _get_all_sessions_sqlite(
                 has_todos=False,
                 initial_prompt=row.get("initial_prompt"),
                 git_branches=row.get("git_branches", []),
+                session_name=row.get("session_name"),
                 session_titles=row.get("session_titles", [])
                 or title_cache.get_titles(row["project_encoded_name"], row["uuid"])
                 or [],
@@ -676,6 +682,8 @@ def _get_all_sessions_jsonl(
 
     Used as fallback when SQLite is unavailable or disabled.
     """
+    from services.session_roots import machine_for_path, session_jsonl_path
+
     all_sessions, project_options = _list_all_projects_with_sessions_optimized()
     project_options.sort(key=lambda p: p.session_count, reverse=True)
 
@@ -693,6 +701,12 @@ def _get_all_sessions_jsonl(
         branch=branch,
     )
     filter_without_status._search_lower = search_lower
+
+    if search and scope != SearchScope.PROMPTS:
+        for meta in all_sessions:
+            meta.session_name = cached_session_name(
+                session_jsonl_path(meta.encoded_name, meta.uuid)
+            )
 
     for meta in all_sessions:
         if filter_without_status.matches_metadata(meta):
@@ -741,8 +755,6 @@ def _get_all_sessions_jsonl(
         # Error fields only when the session is already loaded: no transcript read per row.
         api_errors = ApiErrorSummary.EMPTY
 
-        from services.session_roots import machine_for_path, session_jsonl_path
-
         jsonl_path = session_jsonl_path(meta.encoded_name, meta.uuid)
         project_dir = jsonl_path.parent
         subagent_count = _count_subagents_fast(project_dir, meta.uuid)
@@ -778,6 +790,7 @@ def _get_all_sessions_jsonl(
             has_todos=False,
             initial_prompt=meta.initial_prompt,
             git_branches=[meta.git_branch] if meta.git_branch else [],
+            session_name=meta.session_name or cached_session_name(jsonl_path),
             session_titles=session_titles,
             session_source=get_session_source(meta.uuid),
             machine=machine_for_path(jsonl_path),
@@ -1035,6 +1048,31 @@ def extract_file_activity_from_tool(
     )
 
 
+def _project_display_name(session: Session, project_encoded_name: str) -> Optional[str]:
+    """Name a session's project after its project folder, as the session lists do."""
+    project_path = None
+    try:
+        from db.connection import sqlite_read
+
+        with sqlite_read() as conn:
+            if conn is not None:
+                row = conn.execute(
+                    "SELECT project_path FROM sessions WHERE uuid = ?", (session.uuid,)
+                ).fetchone()
+                if row:
+                    project_path = row["project_path"]
+    except sqlite3.Error as e:
+        logger.warning("Could not read project path for %s: %s", session.uuid, e)
+
+    if not project_path:
+        # Not indexed yet: apply the indexer's own rule
+        from db.indexer import _detect_project_path
+
+        project_path = _detect_project_path(session, project_encoded_name)
+
+    return path_basename(project_path) if project_path else None
+
+
 @router.get("/{uuid}")
 def get_session(uuid: str, request: Request, fresh: bool = False):
     """
@@ -1055,11 +1093,7 @@ def get_session(uuid: str, request: Request, fresh: bool = False):
     session = result.session
     project_encoded_name = result.project_encoded_name
 
-    # Compute display name from session's working directory
-    project_display_name = None
-    working_dirs = list(session.get_working_directories())
-    if working_dirs:
-        project_display_name = path_basename(working_dirs[0])
+    project_display_name = _project_display_name(session, project_encoded_name)
 
     # Clear session cache for fresh requests (live session polling)
     # This ensures message_count, duration, tokens, etc. are recomputed
@@ -1146,6 +1180,8 @@ def get_session(uuid: str, request: Request, fresh: bool = False):
     response_data = SessionDetail(
         ended_by=api_errors.ended_by,
         ended_resets_at=api_errors.ended_resets_at,
+        ended_at=api_errors.ended_at,
+        ended_message=api_errors.ended_message,
         limit_hit_count=api_errors.limit_hit_count,
         uuid=session.uuid,
         slug=session.slug,
@@ -1185,6 +1221,7 @@ def get_session(uuid: str, request: Request, fresh: bool = False):
         # Project context (summaries from PREVIOUS sessions)
         project_context_summaries=session.project_context_summaries or [],
         project_context_leaf_uuids=session.project_context_leaf_uuids or [],
+        session_name=cached_session_name(session.jsonl_path),
         # Session titles (generated names, NOT compaction)
         session_titles=session.session_titles
         or title_cache.get_titles(project_encoded_name, uuid)
@@ -1425,6 +1462,7 @@ def _subagent_summary(info) -> SubagentSummary:
         color=info.color,
         team_name=info.team_name,
         model=info.model,
+        models_used=info.models_used,
         description=info.description,
         tools_used=dict(info.tool_counts),
         message_count=info.message_count,
@@ -1432,6 +1470,13 @@ def _subagent_summary(info) -> SubagentSummary:
         ended_by=info.api_error_summary.ended_by,
         ended_resets_at=info.api_error_summary.ended_resets_at,
         limit_hit_count=info.api_error_summary.limit_hit_count,
+        result=info.result,
+        total_cost=info.total_cost,
+        input_tokens=info.input_tokens,
+        output_tokens=info.output_tokens,
+        start_time=info.start_time,
+        end_time=info.end_time,
+        duration_seconds=info.duration_seconds,
     )
 
 
@@ -1555,6 +1600,7 @@ async def get_subagents_parallel(uuid: str, request: Request):
                 color=identity.color if identity else None,
                 team_name=identity.team_name if identity else None,
                 model=identity.model if identity else None,
+                models_used=data.get("models_used", []),
                 description=identity.description if identity else None,
                 tools_used=data.get("tool_counts", {}),
                 message_count=data.get("message_count", 0),
@@ -1562,10 +1608,47 @@ async def get_subagents_parallel(uuid: str, request: Request):
                 ended_by=data["api_error_summary"].ended_by,
                 ended_resets_at=data["api_error_summary"].ended_resets_at,
                 limit_hit_count=data["api_error_summary"].limit_hit_count,
+                result=data.get("result"),
+                total_cost=data.get("total_cost", 0.0),
+                input_tokens=data.get("input_tokens", 0),
+                output_tokens=data.get("output_tokens", 0),
+                start_time=data.get("start_time"),
+                end_time=data.get("end_time"),
+                duration_seconds=data.get("duration_seconds"),
             )
         )
 
     return summaries
+
+
+# The most of one tool result the endpoint below returns
+TOOL_RESULT_LIMIT = 512 * 1024
+
+
+@router.get("/{uuid}/tool-results/{tool_use_id}")
+def get_tool_result(uuid: str, tool_use_id: str):
+    """The full text of one tool result; the timeline sends only its first 500 characters."""
+    from models import UserMessage
+
+    session = find_session(uuid)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    # A subagent's tool calls are answered in its own file
+    for source in (session, *session.list_subagents()):
+        for msg in source.iter_messages():
+            if (
+                isinstance(msg, UserMessage)
+                and msg.is_tool_result
+                and msg.tool_result_id == tool_use_id
+            ):
+                text = msg.content or ""
+                return {
+                    "tool_use_id": tool_use_id,
+                    "content": text[:TOOL_RESULT_LIMIT],
+                    "length": len(text),
+                    "truncated": len(text) > TOOL_RESULT_LIMIT,
+                }
+    raise HTTPException(status_code=404, detail="Tool result not found")
 
 
 @router.get("/{uuid}/tools")

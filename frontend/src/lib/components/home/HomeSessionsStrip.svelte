@@ -2,8 +2,13 @@
 	import { onMount, onDestroy } from 'svelte';
 	import type { LiveSessionSummary } from '$lib/api-types';
 	import { projectHrefFromSession } from '$lib/utils/project-url';
-	import { getProjectDisplayName as projectName } from '$lib/utils/live-session-display';
-	import { getSessionDisplayLabel } from '$lib/utils/sessionIdentifier';
+	import {
+		getDisplayName,
+		getProjectDisplayName as projectName,
+		liveBreakdown,
+		visibleLiveSessions
+	} from '$lib/utils/live-session-display';
+	import { getSessionPathSegment } from '$lib/utils/sessionIdentifier';
 	import { statusConfig, liveStatusTitle } from '$lib/live-session-config';
 	import TerminalFocusButton from '$lib/components/TerminalFocusButton.svelte';
 	import { API_BASE } from '$lib/config';
@@ -30,12 +35,8 @@
 			.slice(0, MAX_ROWS)
 	);
 
-	const counts = $derived({
-		active: sessions.filter(
-			(s) => s.status === 'active' || s.status === 'waiting' || s.status === 'starting'
-		).length,
-		stale: sessions.filter((s) => s.status === 'stale').length
-	});
+	// The same count and words as the header's live pill and the sessions page
+	const live = $derived(visibleLiveSessions(sessions));
 
 	async function fetchSessions() {
 		if (isFetching) return;
@@ -79,7 +80,7 @@
 
 	function sessionUrl(session: LiveSessionSummary): string {
 		if (!session.project_encoded_name) return '#';
-		const identifier = getSessionDisplayLabel(session.session_id, session.slug);
+		const identifier = getSessionPathSegment(session.session_id, session.slug);
 		return projectHrefFromSession(session, `/${identifier}`);
 	}
 
@@ -127,7 +128,7 @@
 					{:else if error}
 						[error]
 					{:else}
-						[{counts.active} active, {counts.stale} stale]
+						[{live.length} live{live.length ? `: ${liveBreakdown(live)}` : ''}]
 					{/if}
 				</span>
 				<a href="/sessions" class="view-all">view all →</a>
@@ -149,7 +150,7 @@
 							<a
 								class="row-link"
 								href={sessionUrl(session)}
-								aria-label={`Open session ${getSessionDisplayLabel(session.session_id, session.slug)}`}
+								aria-label={`Open session ${getDisplayName(session)}`}
 							></a>
 						{/if}
 						<span class="left">
@@ -159,9 +160,7 @@
 								class:pulse={config.pulse}
 								style="background: {config.color}"
 							></span>
-							<span class="id"
-								>{getSessionDisplayLabel(session.session_id, session.slug)}</span
-							>
+							<span class="id">{getDisplayName(session)}</span>
 							<span class="project" title={session.cwd}>{projectName(session)}</span>
 						</span>
 						<span class="right">
@@ -310,7 +309,13 @@
 		font-family: var(--font-mono);
 		font-size: 11px;
 		color: var(--accent);
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		white-space: nowrap;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	.project {

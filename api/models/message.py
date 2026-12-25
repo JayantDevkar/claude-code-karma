@@ -188,6 +188,8 @@ class UserMessage(MessageBase):
                     text = part.get("text") or part.get("content")
                     if isinstance(text, str):
                         parts.append(text)
+                    elif part.get("type") == "tool_result":
+                        parts.append(_tool_result_text(part.get("content")))
                     else:
                         parts.append(str(part))
                 elif isinstance(part, str):
@@ -248,6 +250,26 @@ _LEGACY_TEXT_SOURCES: tuple[tuple[tuple[str, ...], UserSource], ...] = (
         "meta",
     ),
 )
+
+
+def _tool_result_text(value: Any) -> str:
+    """A tool_result's content as text: a string, or a list of text, image and tool_reference blocks."""
+    if isinstance(value, str):
+        return value
+    if not isinstance(value, list):
+        return ""
+    out: list[str] = []
+    for block in value:
+        if isinstance(block, str):
+            out.append(block)
+        elif isinstance(block, dict):
+            if isinstance(block.get("text"), str):
+                out.append(block["text"])
+            elif block.get("type") == "image":
+                out.append("[image]")
+            elif block.get("type") == "tool_reference" and block.get("tool_name"):
+                out.append(str(block["tool_name"]))
+    return "\n".join(out)
 
 
 def _extract_sender_fields(data: dict) -> dict:

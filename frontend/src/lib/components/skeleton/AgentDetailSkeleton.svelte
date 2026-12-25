@@ -1,7 +1,7 @@
 <script lang="ts">
 	import SkeletonBox from './SkeletonBox.svelte';
 	import SkeletonText from './SkeletonText.svelte';
-	import SkeletonStatsCard from './SkeletonStatsCard.svelte';
+	import SkeletonStatsGrid from './SkeletonStatsGrid.svelte';
 </script>
 
 <div class="space-y-8">
@@ -26,13 +26,7 @@
 	</div>
 
 	<!-- Hero Stats Row -->
-	<div class="rounded-2xl p-8 border border-[var(--border)] bg-[var(--bg-subtle)]">
-		<div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
-			{#each Array(4) as _}
-				<SkeletonStatsCard />
-			{/each}
-		</div>
-	</div>
+	<SkeletonStatsGrid count={5} />
 
 	<!-- Tab Navigation -->
 	<div class="flex items-center justify-between">

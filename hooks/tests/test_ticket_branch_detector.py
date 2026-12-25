@@ -9,6 +9,7 @@ user's machine.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
@@ -297,3 +298,30 @@ def test_load_config_uses_defaults_when_missing(home):
     cfg = mod.load_config()
     assert cfg["branch_detect_enabled"] is False
     assert cfg["ticket_branch_patterns"] == []
+
+
+def test_git_current_branch_keeps_non_ascii(monkeypatch):
+    mod = _import_hook_module()
+
+    def run(cmd, **kwargs):
+        text = "feat/café-LINEAR-1\n".encode("utf-8").decode(
+            kwargs.get("encoding") or "cp1252", errors=kwargs.get("errors") or "strict"
+        )
+        return subprocess.CompletedProcess(cmd, 0, stdout=text, stderr="")
+
+    monkeypatch.setattr(mod.subprocess, "run", run)
+    assert mod.git_current_branch("/tmp") == "feat/café-LINEAR-1"
+
+
+def test_main_reads_non_ascii_hook_input_as_utf8(monkeypatch):
+    mod = _import_hook_module()
+    cwd = "/Users/José/Ásia"
+    raw = json.dumps({"session_id": "s1", "cwd": cwd}, ensure_ascii=False).encode("utf-8")
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(raw), encoding="cp1252"))
+    monkeypatch.setattr(
+        mod, "load_config", lambda: {"branch_detect_enabled": True, "ticket_branch_patterns": ["x"]}
+    )
+    seen = []
+    monkeypatch.setattr(mod, "git_current_branch", lambda c: seen.append(c))
+    mod.main()
+    assert seen == [cwd]

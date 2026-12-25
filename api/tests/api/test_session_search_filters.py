@@ -841,6 +841,40 @@ class TestSessionFilterClass:
         assert sf.matches_metadata(sample_meta) is False
 
 
+class TestSessionNameSearch:
+    """The name a user gave a session is searched beside its titles."""
+
+    @staticmethod
+    def _meta(**fields) -> SessionMetadata:
+        now = datetime.now(timezone.utc)
+        base = {
+            "uuid": "test-uuid",
+            "encoded_name": "-Users-test",
+            "project_path": "/Users/test",
+            "message_count": 10,
+            "start_time": now,
+            "end_time": now,
+            "slug": "calm-river",
+            "initial_prompt": "hello",
+            "git_branch": "main",
+        }
+        return SessionMetadata(**{**base, **fields})
+
+    @pytest.mark.parametrize(
+        "titles",
+        [{}, {"title": "Index title"}, {"session_titles": ["Cached title"]}],
+        ids=["no title", "index title", "cached titles"],
+    )
+    def test_metadata_name_matches_beside_any_title(self, titles):
+        name = "billing export"
+        meta = self._meta(session_name=name, **titles)
+        for scope in (SearchScope.BOTH, SearchScope.TITLES):
+            assert SessionFilter(search=name, search_scope=scope).matches_metadata(meta)
+        assert not SessionFilter(search=name, search_scope=SearchScope.PROMPTS).matches_metadata(
+            meta
+        )
+
+
 class TestDetermineSessionStatusFunction:
     """Tests for the determine_session_status function."""
 

@@ -238,7 +238,7 @@
 	/* Text (soft off-white, easier on eyes) */
 	--text-primary: #e2e8f0;
 	--text-secondary: #a1a1aa;
-	--text-muted: #71717a;
+	--text-muted: #91919b;
 	--text-faint: #52525b;
 
 	/* Borders (white-based for dark bg) */
@@ -404,7 +404,7 @@
 		--bg-muted: #242b35;
 		--text-primary: #e2e8f0;
 		--text-secondary: #a1a1aa;
-		--text-muted: #71717a;
+		--text-muted: #91919b;
 		--text-faint: #52525b;
 		--border: rgba(255, 255, 255, 0.08);
 		--border-subtle: rgba(255, 255, 255, 0.05);

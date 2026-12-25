@@ -1,7 +1,7 @@
 <script lang="ts">
 	import SkeletonBox from './SkeletonBox.svelte';
 	import SkeletonText from './SkeletonText.svelte';
-	import SkeletonStatsCard from './SkeletonStatsCard.svelte';
+	import SkeletonStatsGrid from './SkeletonStatsGrid.svelte';
 	import SkeletonSessionCard from './SkeletonSessionCard.svelte';
 </script>
 
@@ -14,26 +14,20 @@
 	<!-- Header -->
 	<div class="mb-6">
 		<SkeletonText width="250px" size="xl" class="mb-2" />
-		<SkeletonText width="350px" size="sm" />
-	</div>
-
-	<!-- Stats Grid -->
-	<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-6">
-		{#each Array(5) as _}
-			<SkeletonStatsCard />
-		{/each}
+		<SkeletonText width="min(350px, 100%)" size="sm" />
 	</div>
 
 	<!-- Tabs -->
-	<div class="flex items-center gap-2 mb-6 border-b border-[var(--border)]">
-		{#each Array(5) as _, i}
-			<SkeletonBox
-				width={i === 0 ? '90px' : '80px'}
-				height="36px"
-				rounded="sm"
-				class="mb-[-1px]"
-			/>
+	<div
+		class="mx-auto mb-6 flex w-fit max-w-full items-center gap-1 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] p-1"
+	>
+		{#each Array(5) as _, i (i)}
+			<SkeletonBox width="100px" height="36px" rounded="md" />
 		{/each}
+	</div>
+
+	<div class="mb-6">
+		<SkeletonStatsGrid count={5} />
 	</div>
 
 	<!-- Session Cards Grid -->

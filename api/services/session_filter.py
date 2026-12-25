@@ -59,6 +59,7 @@ class SessionMetadata:
     # Session title/summary for display (from sessions-index.json summary field)
     title: Optional[str] = None
     session_titles: Optional[list] = None  # All session titles (from title cache)
+    session_name: Optional[str] = None  # Name the user gave it; filled when a search needs it
     # Lazy session loader - only called when we need the full Session
     _session: Optional["Session"] = None
 
@@ -79,7 +80,7 @@ class SessionMetadata:
         if self.git_branch:
             return {self.git_branch}
         if self._session:
-            return self._session.get_git_branches()
+            return set(self._session.get_git_branches())
         # For index-loaded metadata without full session, return single branch
         return set()
 
@@ -274,6 +275,8 @@ class SessionFilter:
                         searchable_parts.append(title)
                 elif meta.title:
                     searchable_parts.append(meta.title)
+                if meta.session_name:
+                    searchable_parts.append(meta.session_name)
 
             # Combine all searchable text and check ALL tokens match
             combined_text = " ".join(searchable_parts)

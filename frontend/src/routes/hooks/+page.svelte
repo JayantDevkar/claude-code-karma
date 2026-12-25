@@ -2,7 +2,6 @@
 	import {
 		Webhook,
 		FolderOpen,
-		ShieldAlert,
 		ChevronsUpDown,
 		ChevronsDownUp,
 		Puzzle
@@ -25,21 +24,15 @@
 	let stats = $derived<StatItem[]>([
 		{
 			title: 'Sources',
-			value: data.hooks.stats.total_sources.toLocaleString(),
-			icon: FolderOpen,
-			color: 'orange'
+			value: data.hooks.stats.total_sources.toLocaleString()
 		},
 		{
 			title: 'Registrations',
-			value: data.hooks.stats.total_registrations.toLocaleString(),
-			icon: Webhook,
-			color: 'blue'
+			value: data.hooks.stats.total_registrations.toLocaleString()
 		},
 		{
 			title: 'Can Block',
-			value: data.hooks.stats.blocking_hooks.toLocaleString(),
-			icon: ShieldAlert,
-			color: 'orange'
+			value: data.hooks.stats.blocking_hooks.toLocaleString()
 		}
 	]);
 
@@ -148,25 +141,12 @@
 
 	<!-- Hero Stats -->
 	{#if hasHooks}
-		<div
-			class="relative overflow-hidden rounded-2xl p-8 border border-[var(--border)]"
-			style="background: linear-gradient(135deg, rgba(217, 119, 6, 0.02) 0%, rgba(217, 119, 6, 0.06) 100%);"
-		>
-			<div
-				class="absolute -top-24 -right-24 w-96 h-96 bg-orange-500/5 rounded-full blur-3xl pointer-events-none"
-			></div>
-			<div
-				class="absolute -bottom-24 -left-24 w-64 h-64 bg-amber-500/3 rounded-full blur-3xl pointer-events-none"
-			></div>
-			<div class="relative">
-				<StatsGrid {stats} columns={3} />
-			</div>
-		</div>
+		<StatsGrid {stats} />
 	{/if}
 
 	<!-- View Switcher -->
 	{#if hasHooks}
-		<div class="flex items-center justify-between">
+		<div class="flex flex-wrap items-center justify-between gap-3">
 			<SegmentedControl
 				options={[
 					{ label: 'Event Timeline', value: 'timeline' },
@@ -188,6 +168,7 @@
 						rounded-lg
 						transition-all
 						hover:bg-[var(--bg-subtle)]
+						whitespace-nowrap
 					"
 					title={allEventsExpanded ? 'Collapse all events' : 'Expand all events'}
 				>
@@ -283,7 +264,7 @@
 								<span
 									class="
 										px-2 py-0.5
-										text-[10px] font-semibold uppercase tracking-wider
+										text-[11px] font-semibold uppercase tracking-wider
 										bg-[var(--error-subtle)] text-[var(--error)]
 										rounded-full
 									"

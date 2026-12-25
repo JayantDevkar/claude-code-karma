@@ -3,7 +3,7 @@
 	import { scale } from 'svelte/transition';
 	import { page } from '$app/stores';
 	import { afterNavigate } from '$app/navigation';
-	import { ChevronUp, FolderOpen, Radio, X } from 'lucide-svelte';
+	import { ChevronDown, FolderOpen, Radio, X } from 'lucide-svelte';
 	import { liveSessionsFeed } from '$lib/stores/liveSessionsFeed';
 	import { statusConfig } from '$lib/live-session-config';
 	import TerminalFocusButton from '$lib/components/TerminalFocusButton.svelte';
@@ -14,6 +14,7 @@
 		canNavigate,
 		getDisplayName,
 		matchesRoute,
+		liveBreakdown,
 		visibleLiveSessions
 	} from '$lib/utils/live-session-display';
 
@@ -37,14 +38,6 @@
 	);
 
 	const shown = $derived(!hidden && sessions.length > 0);
-
-	// app.css pads the footer clear of the pill while this is set; client-only, so SSR renders without it.
-	$effect(() => {
-		if (!shown) return;
-		const root = document.documentElement;
-		root.dataset.liveDock = 'true';
-		return () => delete root.dataset.liveDock;
-	});
 
 	let expanded = $state(false);
 	let container: HTMLDivElement | undefined = $state();
@@ -90,7 +83,7 @@
 <svelte:window onkeydown={handleKeydown} />
 
 {#if shown}
-	<!-- Pill before panel in the DOM so Tab after opening reaches the panel; column-reverse keeps the panel above. -->
+	<!-- Pill before panel in the DOM so Tab after opening reaches the panel, which drops down under the header. -->
 	<div class="dock" bind:this={container} transition:scale={{ duration: 150, start: 0.9 }}>
 		<button
 			bind:this={pill}
@@ -115,7 +108,7 @@
 				></span
 			>
 			<span class="dock-chevron" aria-hidden="true"
-				><ChevronUp size={16} strokeWidth={2} /></span
+				><ChevronDown size={15} strokeWidth={2} /></span
 			>
 		</button>
 
@@ -129,6 +122,7 @@
 					<span class="dock-panel-title">
 						<Radio size={15} strokeWidth={2} class="text-[var(--success)]" />
 						Live sessions
+						<span class="dock-panel-breakdown">{liveBreakdown(sessions)}</span>
 					</span>
 					<button class="dock-close" onclick={collapse} aria-label="Close live sessions">
 						<X size={17} strokeWidth={2} />
@@ -201,25 +195,12 @@
 <span class="sr-only" role="status">{waitingAnnouncement}</span>
 
 <style>
+	/* Not positioned: the panel places itself against the sticky header, so it lines up with the page column. */
 	.dock {
-		position: fixed;
-		right: var(--spacing-5);
-		bottom: var(--spacing-5);
-		/* Below modal scrims (50) so dialogs dim it; the header (50) never overlaps it. */
-		z-index: 40;
 		display: flex;
-		flex-direction: column-reverse;
-		align-items: flex-end;
-		gap: var(--spacing-2);
-		/* Grows from its bottom-right anchor — centre scaling reads as diagonal drift. */
-		transform-origin: bottom right;
-	}
-
-	@media (max-width: 480px) {
-		.dock {
-			right: var(--spacing-4);
-			bottom: var(--spacing-4);
-		}
+		align-items: center;
+		margin-right: var(--spacing-1);
+		transform-origin: center right;
 	}
 
 	/* Quiet while sessions just run; the whole pill escalates only when one is blocked on you. */
@@ -228,21 +209,19 @@
 		display: inline-flex;
 		align-items: center;
 		gap: var(--spacing-2);
-		min-height: 44px;
-		padding: 0 var(--spacing-3) 0 var(--spacing-4);
+		min-height: 34px;
+		padding: 0 var(--spacing-2) 0 var(--spacing-3);
 		/* A real border, even when transparent, keeps the edge in forced-colors mode. */
-		border: 1px solid var(--border-hover);
+		border: 1px solid var(--border);
 		border-radius: 999px;
 		background: var(--bg-base);
 		color: var(--text-primary);
-		box-shadow: var(--shadow-elevated), var(--shadow-lg);
-		font-size: 14px;
+		font-size: 13px;
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 		cursor: pointer;
 		transition:
-			transform var(--duration-fast),
 			border-color var(--duration-fast),
 			background-color var(--duration-fast),
 			color var(--duration-fast),
@@ -251,11 +230,6 @@
 
 	.dock-pill:hover {
 		border-color: var(--accent);
-		transform: translateY(-1px);
-	}
-
-	.dock-pill:active {
-		transform: translateY(0);
 	}
 
 	.dock-pill:focus-visible {
@@ -271,10 +245,7 @@
 
 	.dock-pill.attention:hover {
 		border-color: transparent;
-		box-shadow:
-			0 0 0 3px var(--info-subtle),
-			var(--shadow-elevated),
-			var(--shadow-lg);
+		box-shadow: 0 0 0 3px var(--info-subtle);
 	}
 
 	.dock-icon {
@@ -340,17 +311,27 @@
 		}
 	}
 
+	/* Against the header's right content edge: its column is 1200px wide with 16px (24px from md) padding. */
 	.dock-panel {
+		position: absolute;
+		top: calc(100% + var(--spacing-2));
+		right: calc(max(0px, (100% - 1200px) / 2) + var(--spacing-4));
 		width: min(400px, calc(100vw - 2 * var(--spacing-4)));
-		max-height: 75vh;
+		max-height: min(75vh, calc(100vh - 80px));
 		display: flex;
 		flex-direction: column;
 		background: var(--bg-base);
 		border: 1px solid var(--border);
 		border-radius: var(--radius-lg);
-		box-shadow: var(--shadow-elevated);
+		box-shadow: var(--shadow-elevated), var(--shadow-lg);
 		overflow: hidden;
-		transform-origin: bottom right;
+		transform-origin: top right;
+	}
+
+	@media (min-width: 768px) {
+		.dock-panel {
+			right: calc(max(0px, (100% - 1200px) / 2) + var(--spacing-6));
+		}
 	}
 
 	.dock-panel-header {
@@ -371,6 +352,15 @@
 		letter-spacing: 0.5px;
 		color: var(--text-secondary);
 		text-transform: uppercase;
+	}
+
+	/* The same words the sessions page and Home use for these states */
+	.dock-panel-breakdown {
+		font-size: 12px;
+		font-weight: 500;
+		letter-spacing: 0;
+		text-transform: none;
+		color: var(--text-muted);
 	}
 
 	.dock-close {
@@ -544,10 +534,6 @@
 		.dock-pill,
 		.dock-chevron {
 			transition: none;
-		}
-
-		.dock-pill:hover {
-			transform: none;
 		}
 	}
 </style>

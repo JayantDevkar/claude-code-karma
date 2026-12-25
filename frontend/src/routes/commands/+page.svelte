@@ -7,7 +7,6 @@
 		Terminal,
 		Search,
 		Zap,
-		Play,
 		Sparkles,
 		FileText,
 		Puzzle,
@@ -25,6 +24,7 @@
 	import UsageAnalytics from '$lib/components/charts/UsageAnalytics.svelte';
 	import SkeletonBox from '$lib/components/skeleton/SkeletonBox.svelte';
 	import SkeletonText from '$lib/components/skeleton/SkeletonText.svelte';
+	import SkeletonStatsGrid from '$lib/components/skeleton/SkeletonStatsGrid.svelte';
 	import { getCommandCategoryColorVars, getCommandCategoryLabel, getCommandChartHex, getPluginColorVars } from '$lib/utils';
 	import type { CommandUsage, CommandCategory, StatItem } from '$lib/api-types';
 
@@ -102,33 +102,23 @@
 		return [
 			{
 				title: 'Total Commands',
-				value: totalCommands,
-				icon: Terminal,
-				color: 'blue'
+				value: totalCommands
 			},
 			{
 				title: 'Total Uses',
-				value: totalUses.toLocaleString(),
-				icon: Play,
-				color: 'purple'
+				value: totalUses.toLocaleString()
 			},
 			{
 				title: 'Built-in',
-				value: builtinCount,
-				icon: Zap,
-				color: 'teal'
+				value: builtinCount
 			},
 			{
 				title: 'Plugin',
-				value: pluginCount,
-				icon: Puzzle,
-				color: 'green'
+				value: pluginCount
 			},
 			{
 				title: 'User',
-				value: userCount,
-				icon: FileText,
-				color: 'orange'
+				value: userCount
 			}
 		];
 	});
@@ -378,16 +368,7 @@
 			</div>
 
 			<!-- Stats skeleton -->
-			<div class="rounded-2xl p-8 border border-[var(--border)] bg-[var(--bg-subtle)]">
-				<div class="grid grid-cols-5 gap-6">
-					{#each Array(5) as _}
-						<div class="space-y-2">
-							<SkeletonText width="80px" size="xs" />
-							<SkeletonText width="50px" size="lg" />
-						</div>
-					{/each}
-				</div>
-			</div>
+			<SkeletonStatsGrid count={5} />
 
 			<!-- Filter bar skeleton -->
 			<div class="flex items-center justify-between">
@@ -439,35 +420,22 @@
 
 	<!-- Hero Stats -->
 	{#if hasCommands}
-		<div
-			class="relative overflow-hidden rounded-2xl p-8 border border-[var(--border)]"
-			style="background: linear-gradient(135deg, rgba(59, 130, 246, 0.02) 0%, rgba(59, 130, 246, 0.06) 100%);"
-		>
-			<div
-				class="absolute -top-24 -right-24 w-96 h-96 bg-blue-500/5 rounded-full blur-3xl pointer-events-none"
-			></div>
-			<div
-				class="absolute -bottom-24 -left-24 w-64 h-64 bg-teal-500/3 rounded-full blur-3xl pointer-events-none"
-			></div>
-			<div class="relative">
-				<StatsGrid {stats} columns={5} />
-			</div>
-		</div>
+		<StatsGrid {stats} />
 	{/if}
 
 	<!-- Filters Row -->
 	<div
-		class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+		class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3"
 		use:listNavigation
 	>
-		<div class="flex items-center gap-3 flex-wrap">
+		<div class="flex min-w-0 max-w-full flex-wrap items-center gap-3">
 			<SegmentedControl options={viewTabs} bind:value={activeView} />
 			<SegmentedControl options={filterOptions} bind:value={selectedFilter} size="sm" />
 		</div>
 
 		{#if activeView !== 'analytics'}
 			<div class="flex items-center gap-3 w-full sm:w-auto">
-				<div class="relative flex-1 sm:flex-initial">
+				<div class="relative min-w-0 flex-1 sm:flex-initial">
 					<Search
 						class="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
 						size={16}
@@ -511,10 +479,10 @@
 					>
 						{#if allExpanded}
 							<ChevronsDownUp size={16} />
-							<span class="hidden sm:inline">Collapse All</span>
+							<span>Collapse All</span>
 						{:else}
 							<ChevronsUpDown size={16} />
-							<span class="hidden sm:inline">Expand All</span>
+							<span>Expand All</span>
 						{/if}
 					</button>
 				{/if}

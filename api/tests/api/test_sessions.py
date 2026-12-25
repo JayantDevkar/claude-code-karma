@@ -399,7 +399,7 @@ def mock_session() -> MagicMock:
     session.get_tools_used.return_value = Counter({"Read": 5, "Write": 2})
 
     # Mock models used
-    session.get_models_used.return_value = {"claude-opus-4-5-20251101"}
+    session.get_models_used.return_value = ["claude-opus-4-5-20251101"]
 
     # Mock git branches and working directories
     session.get_git_branches.return_value = {"main", "feature/test"}

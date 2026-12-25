@@ -17,7 +17,7 @@
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import SkeletonBox from '$lib/components/skeleton/SkeletonBox.svelte';
 	import SkeletonText from '$lib/components/skeleton/SkeletonText.svelte';
-	import SkeletonStatsCard from '$lib/components/skeleton/SkeletonStatsCard.svelte';
+	import SkeletonStatsGrid from '$lib/components/skeleton/SkeletonStatsGrid.svelte';
 	import SkeletonAgentCard from '$lib/components/skeleton/SkeletonAgentCard.svelte';
 	import StatsGrid from '$lib/components/StatsGrid.svelte';
 	import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
@@ -67,31 +67,23 @@
 	let stats = $derived<StatItem[]>([
 		{
 			title: 'Total Agents',
-			value: data.usage.total,
-			icon: Bot,
-			color: 'purple'
+			value: data.usage.total
 		},
 		{
 			title: 'Total Runs',
-			value: data.usage.total_runs.toLocaleString(),
-			icon: Play,
-			color: 'blue'
+			value: data.usage.total_runs.toLocaleString()
 		},
 		{
 			title: 'Tokens In',
 			value: formatTokens(
 				data.usage.agents.reduce((sum, a) => sum + a.total_input_tokens, 0)
-			),
-			icon: Cpu,
-			color: 'green'
+			)
 		},
 		{
 			title: 'Tokens Out',
 			value: formatTokens(
 				data.usage.agents.reduce((sum, a) => sum + a.total_output_tokens, 0)
-			),
-			icon: Cpu,
-			color: 'orange'
+			)
 		}
 	]);
 
@@ -296,16 +288,7 @@
 			</div>
 
 			<!-- Hero Stats skeleton -->
-			<div
-				class="relative overflow-hidden rounded-2xl p-8 border border-[var(--border)]"
-				style="background: linear-gradient(135deg, rgba(124, 58, 237, 0.02) 0%, rgba(124, 58, 237, 0.06) 100%);"
-			>
-				<div class="relative grid grid-cols-1 sm:grid-cols-4 gap-4">
-					{#each Array(4) as _}
-						<SkeletonStatsCard />
-					{/each}
-				</div>
-			</div>
+			<SkeletonStatsGrid count={4} />
 
 			<!-- Filters row skeleton -->
 			<div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -363,35 +346,22 @@
 
 	<!-- Hero Stats -->
 	{#if hasAgents}
-		<div
-			class="relative overflow-hidden rounded-2xl p-8 border border-[var(--border)]"
-			style="background: linear-gradient(135deg, rgba(124, 58, 237, 0.02) 0%, rgba(124, 58, 237, 0.06) 100%);"
-		>
-			<div
-				class="absolute -top-24 -right-24 w-96 h-96 bg-violet-500/5 rounded-full blur-3xl pointer-events-none"
-			></div>
-			<div
-				class="absolute -bottom-24 -left-24 w-64 h-64 bg-blue-500/3 rounded-full blur-3xl pointer-events-none"
-			></div>
-			<div class="relative">
-				<StatsGrid {stats} columns={4} />
-			</div>
-		</div>
+		<StatsGrid {stats} />
 	{/if}
 
 	<!-- Filters Row -->
 	<div
-		class="flex flex-col sm:flex-row sm:flex-wrap lg:flex-nowrap items-start sm:items-center justify-between gap-4"
+		class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3"
 		use:listNavigation
 	>
-		<div class="flex items-center gap-3 flex-wrap max-w-full">
+		<div class="flex min-w-0 max-w-full flex-wrap items-center gap-3">
 			<SegmentedControl options={viewOptions} bind:value={viewMode} />
 			<SegmentedControl options={categoryOptions} bind:value={selectedCategory} size="sm" />
 		</div>
 
 		{#if viewMode !== 'analytics'}
 			<div class="flex items-center gap-3 w-full sm:w-auto">
-				<div class="relative flex-1 sm:flex-initial">
+				<div class="relative min-w-0 flex-1 sm:flex-initial">
 					<Search
 						class="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
 						size={16}
@@ -435,10 +405,10 @@
 					>
 						{#if allExpanded}
 							<ChevronsDownUp size={16} />
-							<span class="hidden sm:inline">Collapse All</span>
+							<span>Collapse All</span>
 						{:else}
 							<ChevronsUpDown size={16} />
-							<span class="hidden sm:inline">Expand All</span>
+							<span>Expand All</span>
 						{/if}
 					</button>
 				{/if}

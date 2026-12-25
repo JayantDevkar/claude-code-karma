@@ -5,7 +5,8 @@
 		CheckCircle2,
 		AlertCircle,
 		CirclePause,
-		Hand
+		Hand,
+		EyeOff
 	} from 'lucide-svelte';
 	import type { TimelineEvent, EventImportance, TodoItem } from '$lib/api-types';
 	import { formatElapsedTime, formatDate, truncate } from '$lib/utils';
@@ -232,6 +233,22 @@
 				title="Search match found in expanded content"
 			></span>
 		{/if}
+		{#if onToggleHide && hasExpandableContent}
+			<!-- Out of the tab order: the keyboard hides with Delete on the card's control -->
+			<button
+				type="button"
+				tabindex="-1"
+				class="rounded p-0.5 text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
+				title="Hide this event"
+				aria-label="Hide event: {displayTitle}"
+				onclick={(e) => {
+					e.stopPropagation();
+					onToggleHide?.();
+				}}
+			>
+				<EyeOff class="h-3.5 w-3.5" />
+			</button>
+		{/if}
 		<span
 			class="whitespace-nowrap font-mono text-xs tabular-nums {dim
 				? 'text-[var(--text-muted)]/50'
@@ -297,26 +314,35 @@
 				{isPlanEvent ? 'bg-[var(--event-plan-subtle)]' : config.bgColor}
 				{isPlanEvent ? 'border-[var(--event-plan)]/60' : config.borderColor}
 				{variant === 'boundary' ? 'border-dashed' : ''}
-				group-hover:scale-110 group-hover:shadow-lg
 				{importance === 'high'
 				? 'ring-2 ring-offset-2 ring-offset-[var(--bg-base)] ring-[var(--accent)]/20'
 				: ''}
-				cursor-pointer hover:opacity-80
+				group/node cursor-pointer
+				{hasExpandableContent ? 'group-hover:scale-110 group-hover:shadow-lg' : ''}
 			"
 			onclick={(e) => {
+				// With something to open, the icon opens it like the card does; hiding has its own control
 				e.stopPropagation();
-				onToggleHide?.();
+				if (hasExpandableContent) open();
+				else onToggleHide?.();
 			}}
 			onkeydown={hasExpandableContent ? undefined : hideOnDelete}
 			aria-keyshortcuts={hasExpandableContent ? undefined : 'Delete Backspace'}
 			tabindex={hasExpandableContent ? -1 : 0}
 			data-timeline-primary={hasExpandableContent ? undefined : ''}
-			title="Hide event"
-			aria-label="Hide event: {displayTitle}"
+			title={hasExpandableContent ? 'Show details' : 'Hide event'}
+			aria-label={hasExpandableContent
+				? `Open ${displayTitle}`
+				: `Hide event: ${displayTitle}`}
 		>
 			<IconComponent
-				class="h-4 w-4 {isPlanEvent ? 'text-[var(--event-plan)]' : config.color}"
+				class="h-4 w-4 {isPlanEvent
+					? 'text-[var(--event-plan)]'
+					: config.color} {hasExpandableContent ? '' : 'group-hover/node:hidden'}"
 			/>
+			{#if !hasExpandableContent}
+				<EyeOff class="hidden h-4 w-4 text-[var(--text-muted)] group-hover/node:block" />
+			{/if}
 		</button>
 
 		{#if !isLast}

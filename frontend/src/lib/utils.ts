@@ -12,6 +12,8 @@ import type {
 	SessionWithContext
 } from './api-types';
 import { marked } from 'marked';
+import type { ModelColor } from './utils/model-names';
+import { displaySlug } from '$lib/utils/sessionIdentifier';
 import DOMPurify from 'isomorphic-dompurify';
 
 // ============================================
@@ -59,6 +61,12 @@ export function activeTimeWasCapped(
 	if (!startTime || !endTime || activeSeconds == null) return false;
 	const wallSeconds = (Date.parse(endTime) - Date.parse(startTime)) / 1000;
 	return wallSeconds - activeSeconds > thresholdSeconds;
+}
+
+/** First-to-last message span, in days once it passes 24h. */
+export function formatWallClock(startTime: string, endTime: string): string {
+	const seconds = (Date.parse(endTime) - Date.parse(startTime)) / 1000;
+	return seconds >= 86400 ? `${(seconds / 86400).toFixed(1)} days` : formatDuration(seconds);
 }
 
 export function formatDurationCompact(seconds?: number | null): string {
@@ -154,6 +162,23 @@ export function formatDateFull(timestamp: string): string {
 		second: '2-digit',
 		hour12: true
 	});
+}
+
+/** "Nov 23, 11:08 AM → 11:29 AM", or both dates when the span crosses a day; the year only when it isn't this year. */
+export function formatTimeRange(start: string, end?: string | null): string {
+	const s = new Date(start);
+	const day = (d: Date, withYear: boolean) =>
+		d.toLocaleDateString('en-US', {
+			month: 'short',
+			day: 'numeric',
+			...(withYear ? { year: 'numeric' } : {})
+		});
+	const time = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+	const from = `${day(s, s.getFullYear() !== new Date().getFullYear())}, ${time(s)}`;
+	if (!end) return from;
+	const e = new Date(end);
+	if (s.toDateString() === e.toDateString()) return `${from} → ${time(e)}`;
+	return `${from} → ${day(e, e.getFullYear() !== s.getFullYear())}, ${time(e)}`;
 }
 
 /**
@@ -421,23 +446,86 @@ export function decodeProjectPath(encodedName: string): string {
 // Session Display Helpers (shared across all session card components)
 // ============================================================================
 
+const QUOTE_PAIRS: Record<string, string> = { '"': '"', "'": "'", '`': '`', '“': '”', '‘': '’' };
+
 /**
- * Get session display name with consistent hierarchy: title → slug → uuid prefix.
+ * A title as people read it. Generated titles sometimes arrive as `Session title: **Fix the export**`:
+ * the label, heading marks, bold markers and wrapping quotes go.
+ */
+export function cleanSessionTitle(title?: string | null): string {
+	let t = (title ?? '').replace(/\s+/g, ' ').trim();
+	t = t.replace(/^(?:session\s+)?title\s*:\s*/i, '').replace(/^#+\s+/, '');
+	t = t.replace(/\*\*|__/g, '').trim();
+	const close = QUOTE_PAIRS[t[0]];
+	if (close && t.length > 2 && t.endsWith(close)) t = t.slice(1, -1).trim();
+	return t;
+}
+
+/** The first line of a prompt, cut at a word near 80 characters: a title for a session that has none */
+export function promptTitle(prompt?: string | null, max = 80): string {
+	const line =
+		stripPasteTags(prompt ?? '')
+			.split('\n')
+			.map((l) => l.trim())
+			.find(Boolean) ?? '';
+	if (!line || line === 'No prompt') return '';
+	if (line.length <= max) return line;
+	const cut = line.slice(0, max - 1);
+	const atWord = cut.replace(/\s+\S*$/, '');
+	return `${atWord.length > max / 2 ? atWord : cut}…`;
+}
+
+/**
+ * Get session display name: user-given name → title → chain title → the prompt's first line (when given) → slug → uuid prefix.
+ * Card lists leave the prompt out because they already show it beneath the name.
  */
 export function getSessionDisplayName(
 	sessionTitles?: string[],
 	slug?: string,
 	uuid?: string,
-	chainTitle?: string
+	chainTitle?: string,
+	sessionName?: string | null,
+	initialPrompt?: string | null
 ): string {
-	return sessionTitles?.[0] || chainTitle || slug || uuid?.slice(0, 8) || 'Session';
+	return (
+		sessionName ||
+		cleanSessionTitle(sessionTitles?.[0]) ||
+		cleanSessionTitle(chainTitle) ||
+		promptTitle(initialPrompt) ||
+		(slug ? displaySlug(slug) : '') ||
+		uuid?.slice(0, 8) ||
+		'Session'
+	);
 }
 
 /**
- * Check if a session has a real title (not slug/uuid fallback).
+ * The user-given name; a live name counts only for the same session, since siblings can share a slug.
  */
-export function sessionHasTitle(sessionTitles?: string[], chainTitle?: string): boolean {
-	return !!sessionTitles?.[0] || !!chainTitle;
+export function currentSessionName(
+	session: { uuid: string; session_name?: string | null },
+	live?: { session_id: string; session_name?: string | null } | null
+): string | null | undefined {
+	return (live?.session_id === session.uuid && live.session_name) || session.session_name;
+}
+
+/**
+ * Check if a session has a real name or title (not slug/uuid fallback).
+ */
+export function sessionHasTitle(
+	sessionTitles?: string[],
+	chainTitle?: string,
+	sessionName?: string | null
+): boolean {
+	return (
+		!!sessionName ||
+		!!cleanSessionTitle(sessionTitles?.[0]) ||
+		!!cleanSessionTitle(chainTitle)
+	);
+}
+
+/** Text without the wrapper tags Claude Code puts around a paste (`<pasted_content id="…">`) */
+export function stripPasteTags(text: string): string {
+	return text.replace(/<\/?pasted_content\b[^>]*>/gi, '').trim();
 }
 
 /**
@@ -448,7 +536,7 @@ export function getSessionDisplayPrompt(
 	initialPrompt?: string,
 	sessionTitles?: string[]
 ): string | null {
-	if (initialPrompt && initialPrompt !== 'No prompt') return initialPrompt;
+	if (initialPrompt && initialPrompt !== 'No prompt') return stripPasteTags(initialPrompt);
 	return sessionTitles?.[0] || null;
 }
 
@@ -479,47 +567,6 @@ export function getProjectNameFromEncoded(encodedName: string): string {
 
 	// Fallback: return as-is (strip leading dash if present)
 	return encodedName.replace(/^-/, '') || encodedName;
-}
-
-/**
- * Get short model display name
- */
-export function getModelDisplayName(modelName: string): string {
-	if (modelName.includes('sonnet-4-5') || modelName.includes('sonnet-4.5')) return 'Sonnet 4.5';
-	if (modelName.includes('opus-4-5') || modelName.includes('opus-4.5')) return 'Opus 4.5';
-	if (modelName.includes('sonnet')) return 'Sonnet';
-	if (modelName.includes('opus')) return 'Opus';
-	if (modelName.includes('haiku')) return 'Haiku';
-	if (modelName.includes('fable')) return 'Fable';
-	return modelName.replace('claude-', '').replace(/-/g, ' ');
-}
-
-/**
- * Get compact model display name
- */
-export function getModelDisplayNameCompact(modelName: string): string {
-	if (modelName.includes('sonnet-4-5') || modelName.includes('sonnet-4.5')) return 'S4.5';
-	if (modelName.includes('opus-4-5') || modelName.includes('opus-4.5')) return 'O4.5';
-	if (modelName.includes('sonnet')) return 'Sonnet';
-	if (modelName.includes('opus')) return 'Opus';
-	if (modelName.includes('haiku')) return 'Haiku';
-	if (modelName.includes('fable')) return 'Fable';
-	return modelName.slice(0, 8);
-}
-
-/**
- * Get single-letter model badge label for compact card badges
- */
-export function getModelBadgeLabel(modelName: string): string {
-	if (modelName.includes('opus-4-6') || modelName.includes('opus-4.6')) return 'O 4.6';
-	if (modelName.includes('opus-4-5') || modelName.includes('opus-4.5')) return 'O 4.5';
-	if (modelName.includes('opus')) return 'O';
-	if (modelName.includes('sonnet-4-6') || modelName.includes('sonnet-4.6')) return 'S 4.6';
-	if (modelName.includes('sonnet-4-5') || modelName.includes('sonnet-4.5')) return 'S 4.5';
-	if (modelName.includes('sonnet')) return 'S';
-	if (modelName.includes('haiku')) return 'Haiku';
-	if (modelName.includes('fable')) return 'F';
-	return 'non-claude';
 }
 
 // ============================================
@@ -701,57 +748,38 @@ export function getTimestampRangeForFilter(
 // Model Color Utilities
 // ============================================
 
-export type ModelColor = 'opus' | 'sonnet' | 'haiku' | 'fable' | 'default';
-
-/**
- * Detect model color from model names array
- */
-export function getModelColor(models: string[]): ModelColor {
-	if (models.length === 0) return 'default';
-	const primary = models[0];
-	if (primary.includes('opus')) return 'opus';
-	if (primary.includes('sonnet')) return 'sonnet';
-	if (primary.includes('haiku')) return 'haiku';
-	if (primary.includes('fable')) return 'fable';
-	return 'default';
-}
 
 /**
  * Model color configuration for styling
  */
 export const modelColorConfig: Record<
 	ModelColor,
-	{ border: string; badge: string; sparkle: string; iconBg: string }
+	{ border: string; badge: string; text: string }
 > = {
 	opus: {
 		border: 'var(--model-opus)',
 		badge: 'bg-[var(--model-opus-subtle)] border-[var(--model-opus)]/20',
-		sparkle: 'text-[var(--model-opus)]',
-		iconBg: 'var(--model-opus-subtle)'
+		text: 'var(--model-opus)'
 	},
 	sonnet: {
 		border: 'var(--model-sonnet)',
 		badge: 'bg-[var(--model-sonnet-subtle)] border-[var(--model-sonnet)]/20',
-		sparkle: 'text-[var(--model-sonnet)]',
-		iconBg: 'var(--model-sonnet-subtle)'
+		text: 'var(--model-sonnet)'
 	},
 	haiku: {
 		border: 'var(--model-haiku)',
 		badge: 'bg-[var(--model-haiku-subtle)] border-[var(--model-haiku)]/20',
-		sparkle: 'text-[var(--model-haiku)]',
-		iconBg: 'var(--model-haiku-subtle)'
+		text: 'var(--model-haiku)'
 	},
 	fable: {
 		border: 'var(--model-fable)',
 		badge: 'bg-[var(--model-fable-subtle)] border-[var(--model-fable)]/20',
-		sparkle: 'text-[var(--model-fable)]',
-		iconBg: 'var(--model-fable-subtle)'
+		text: 'var(--model-fable)'
 	},
 	default: {
 		border: 'var(--accent)',
 		badge: 'bg-[var(--bg-muted)] border-[var(--border)]',
-		sparkle: 'text-[var(--accent)]',
-		iconBg: 'var(--accent-subtle)'
+		text: 'var(--text-secondary)'
 	}
 };
 
@@ -1585,6 +1613,7 @@ export function toSessionWithContext(s: McpSessionSummary | SessionSummary): Ses
 		initial_prompt: s.initial_prompt ?? undefined,
 		git_branches: s.git_branches,
 		session_titles: s.session_titles,
+		session_name: s.session_name,
 		project_encoded_name: encoded,
 		project_path: encoded ?? '',
 		project_name: displayName || getProjectNameFromEncoded(encoded ?? ''),

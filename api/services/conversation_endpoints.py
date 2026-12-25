@@ -1288,6 +1288,8 @@ def _build_tool_call_metadata(
     metadata["has_result"] = True
     metadata["result_timestamp"] = result_data.timestamp.isoformat()
     metadata["result_content"] = result_data.content
+    if result_data.full_length > len(result_data.content):
+        metadata["result_length"] = result_data.full_length
 
     if result_data.parsed:
         metadata["result_parsed"] = result_data.parsed

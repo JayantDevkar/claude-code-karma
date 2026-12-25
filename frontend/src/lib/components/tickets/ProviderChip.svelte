@@ -29,7 +29,7 @@
 
 <span class="inline-flex items-center gap-1 shrink-0">
 	<span
-		class="inline-flex items-center font-mono font-bold px-1 py-[1px] rounded-sm text-[10px] tracking-wider leading-snug"
+		class="inline-flex items-center font-mono font-bold px-1 py-[1px] rounded-sm text-[11px] tracking-wider leading-snug"
 		style="background: var({meta.colorVar}); color: var({meta.fgVar})"
 		title={meta.label}
 		aria-label={meta.label}
@@ -40,7 +40,7 @@
 		<!-- Pull-request indicator. The icon is GitHub's own glyph; the
 			 monospace " PR " is for skim-readers who don't recognize it. -->
 		<span
-			class="inline-flex items-center gap-0.5 font-mono text-[9.5px] tracking-wider font-semibold uppercase text-[var(--text-muted)] leading-snug"
+			class="inline-flex items-center gap-0.5 font-mono text-[11px] tracking-wider font-semibold uppercase text-[var(--text-muted)] leading-snug"
 			title="Pull request"
 			aria-label="Pull request"
 		>

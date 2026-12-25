@@ -10,7 +10,7 @@ import sqlite3
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 33
+SCHEMA_VERSION = 35
 
 SCHEMA_SQL = """
 -- Schema versioning
@@ -421,6 +421,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS sessions_fts USING fts5(
     slug,
     initial_prompt,
     session_titles,
+    session_name,
     project_path,
     content=sessions,
     content_rowid=rowid
@@ -428,20 +429,20 @@ CREATE VIRTUAL TABLE IF NOT EXISTS sessions_fts USING fts5(
 
 -- Triggers to keep FTS in sync with sessions table
 CREATE TRIGGER IF NOT EXISTS sessions_fts_insert AFTER INSERT ON sessions BEGIN
-    INSERT INTO sessions_fts(rowid, uuid, slug, initial_prompt, session_titles, project_path)
-    VALUES (new.rowid, new.uuid, new.slug, new.initial_prompt, new.session_titles, new.project_path);
+    INSERT INTO sessions_fts(rowid, uuid, slug, initial_prompt, session_titles, session_name, project_path)
+    VALUES (new.rowid, new.uuid, new.slug, new.initial_prompt, new.session_titles, new.session_name, new.project_path);
 END;
 
 CREATE TRIGGER IF NOT EXISTS sessions_fts_delete AFTER DELETE ON sessions BEGIN
-    INSERT INTO sessions_fts(sessions_fts, rowid, uuid, slug, initial_prompt, session_titles, project_path)
-    VALUES ('delete', old.rowid, old.uuid, old.slug, old.initial_prompt, old.session_titles, old.project_path);
+    INSERT INTO sessions_fts(sessions_fts, rowid, uuid, slug, initial_prompt, session_titles, session_name, project_path)
+    VALUES ('delete', old.rowid, old.uuid, old.slug, old.initial_prompt, old.session_titles, old.session_name, old.project_path);
 END;
 
 CREATE TRIGGER IF NOT EXISTS sessions_fts_update AFTER UPDATE ON sessions BEGIN
-    INSERT INTO sessions_fts(sessions_fts, rowid, uuid, slug, initial_prompt, session_titles, project_path)
-    VALUES ('delete', old.rowid, old.uuid, old.slug, old.initial_prompt, old.session_titles, old.project_path);
-    INSERT INTO sessions_fts(rowid, uuid, slug, initial_prompt, session_titles, project_path)
-    VALUES (new.rowid, new.uuid, new.slug, new.initial_prompt, new.session_titles, new.project_path);
+    INSERT INTO sessions_fts(sessions_fts, rowid, uuid, slug, initial_prompt, session_titles, session_name, project_path)
+    VALUES ('delete', old.rowid, old.uuid, old.slug, old.initial_prompt, old.session_titles, old.session_name, old.project_path);
+    INSERT INTO sessions_fts(rowid, uuid, slug, initial_prompt, session_titles, session_name, project_path)
+    VALUES (new.rowid, new.uuid, new.slug, new.initial_prompt, new.session_titles, new.session_name, new.project_path);
 END;
 """
 
@@ -998,6 +999,23 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
                 conn.execute("UPDATE sessions SET jsonl_mtime = jsonl_mtime - 1")
                 reindex_forced = True
 
+        # v34: sessions_fts gets session_name from _ensure_sessions_fts above
+
+        if current_version < 35:
+            logger.info(
+                "Migrating → v35: re-index sessions with several models (now ordered by use)"
+            )
+            has_sessions = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'"
+            ).fetchone()
+            if has_sessions and not columns_added and not reindex_forced:
+                # CASE keeps json_array_length away from values that are not JSON
+                conn.execute(
+                    "UPDATE sessions SET jsonl_mtime = jsonl_mtime - 1 "
+                    "WHERE CASE WHEN json_valid(models_used) "
+                    "THEN json_array_length(models_used) > 1 ELSE 0 END"
+                )
+
     # Record version
     conn.execute(
         "INSERT OR REPLACE INTO schema_version (version) VALUES (?)",
@@ -1067,40 +1085,43 @@ def _ensure_session_columns(conn: sqlite3.Connection) -> bool:
     return bool(needs_reindex)
 
 
-_SESSIONS_FTS_OBJECTS = {
-    "sessions_fts",
-    "sessions_fts_insert",
-    "sessions_fts_delete",
-    "sessions_fts_update",
-}
+_SESSIONS_FTS_TRIGGERS = ("sessions_fts_insert", "sessions_fts_delete", "sessions_fts_update")
+_SESSIONS_FTS_OBJECTS = {"sessions_fts", *_SESSIONS_FTS_TRIGGERS}
 
 
 def _ensure_sessions_fts(conn: sqlite3.Connection) -> bool:
-    """Recreate missing sessions_fts objects and rebuild a stale index; True if rebuilt."""
-    names = {
-        r[0]
-        for r in conn.execute(
-            "SELECT name FROM sqlite_master WHERE name IN (?, ?, ?, ?, ?)",
+    """Recreate missing or outdated sessions_fts objects, rebuild a stale index; True if rebuilt."""
+    objects = dict(
+        conn.execute(
+            "SELECT name, sql FROM sqlite_master WHERE name IN (?, ?, ?, ?, ?)",
             ("sessions", *sorted(_SESSIONS_FTS_OBJECTS)),
         ).fetchall()
-    }
-    if "sessions" not in names:
+    )
+    if "sessions" not in objects:
         return False
-    missing = sorted(_SESSIONS_FTS_OBJECTS - names)
-    if missing:
-        logger.warning("Recreating missing sessions FTS objects %s", missing)
-        conn.executescript(_SESSIONS_FTS_SQL)
-    else:
+    # An older Karma can put back triggers without session_name, so each object's SQL is checked.
+    stale = sorted(n for n in _SESSIONS_FTS_OBJECTS if "session_name" not in (objects.get(n) or ""))
+    if stale:
+        logger.warning("Recreating missing or outdated sessions FTS objects %s", stale)
+        drops = "".join(f"DROP TRIGGER IF EXISTS {n};\n" for n in _SESSIONS_FTS_TRIGGERS)
         try:
-            # rank=1 also checks the index against the sessions rows
-            conn.execute(
-                "INSERT INTO sessions_fts(sessions_fts, rank) VALUES('integrity-check', 1)"
+            conn.executescript(
+                f"BEGIN IMMEDIATE;\n{drops}DROP TABLE IF EXISTS sessions_fts;\n{_SESSIONS_FTS_SQL}"
+                "INSERT INTO sessions_fts(sessions_fts) VALUES('rebuild');\nCOMMIT;"
             )
-            conn.commit()
-            return False
-        except sqlite3.DatabaseError:
+        except sqlite3.Error:
             conn.rollback()
-            logger.warning("sessions_fts is out of sync with sessions")
+            raise
+        logger.info("Rebuilt the sessions_fts index")
+        return True
+    try:
+        # rank=1 also checks the index against the sessions rows
+        conn.execute("INSERT INTO sessions_fts(sessions_fts, rank) VALUES('integrity-check', 1)")
+        conn.commit()
+        return False
+    except sqlite3.DatabaseError:
+        conn.rollback()
+        logger.warning("sessions_fts is out of sync with sessions")
     conn.execute("INSERT INTO sessions_fts(sessions_fts) VALUES('rebuild')")
     conn.commit()
     logger.info("Rebuilt the sessions_fts index")

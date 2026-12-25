@@ -425,7 +425,7 @@ def _index_session(
     skills_used = session.get_skills_used()
     skills_mentioned = session.get_skills_mentioned()
     commands_used = session.get_commands_used()
-    models_used = list(session.get_models_used())
+    models_used = session.get_models_used()
     git_branches = list(session.get_git_branches())
     session_titles = session.session_titles or []
     initial_prompt = get_initial_prompt(session, max_length=500)
@@ -894,11 +894,15 @@ _SESSION_UPSERT_SET = ", ".join(
         "duration_seconds input_tokens output_tokens cache_creation_tokens cache_read_tokens "
         "total_cost subagent_cost subagent_input_tokens subagent_output_tokens "
         "subagent_cache_read_tokens subagent_cache_creation_tokens "
-        "initial_prompt git_branch models_used session_titles is_continuation_marker "
+        "initial_prompt git_branch models_used is_continuation_marker "
         "was_compacted compaction_count file_snapshot_count subagent_count jsonl_mtime jsonl_size "
         "session_source source_encoded_name source_root ended_by ended_resets_at "
         "limit_hit_count session_name indexed_at"
     ).split()
+)
+# A title written by the SessionEnd hook is not in the transcript: a re-index must not clear it
+_SESSION_UPSERT_SET += (
+    ", session_titles = COALESCE(excluded.session_titles, sessions.session_titles)"
 )
 
 # Session-scoped tables deleted when a session leaves the index (children before parents).

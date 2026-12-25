@@ -3,8 +3,8 @@
 	import { FolderOpen, Bot, Trash2 } from 'lucide-svelte';
 	import type { LiveSessionSummary } from '$lib/api-types';
 	import { projectHrefFromSession } from '$lib/utils/project-url';
-	import { getProjectDisplayName } from '$lib/utils/live-session-display';
-	import { getSessionDisplayLabel } from '$lib/utils/sessionIdentifier';
+	import { getDisplayName, getProjectDisplayName } from '$lib/utils/live-session-display';
+	import { getSessionPathSegment } from '$lib/utils/sessionIdentifier';
 	import { statusConfig, liveStatusTitle } from '$lib/live-session-config';
 	import { API_BASE } from '$lib/config';
 
@@ -90,7 +90,7 @@
 		if (!session.project_encoded_name) {
 			return '#'; // Can't link without project
 		}
-		const identifier = getSessionDisplayLabel(session.session_id, session.slug);
+		const identifier = getSessionPathSegment(session.session_id, session.slug);
 		return projectHrefFromSession(session, `/${identifier}`);
 	}
 
@@ -221,9 +221,7 @@
 					<div class="session-info">
 						<!-- Row 1: Session ID + Status + Agents -->
 						<div class="session-primary">
-							<span class="session-id"
-								>{getSessionDisplayLabel(session.session_id, session.slug)}</span
-							>
+							<span class="session-id">{getDisplayName(session)}</span>
 							<span
 								class="status-badge"
 								style="color: {config.textColor ?? config.color}"
@@ -429,6 +427,10 @@
 		color: var(--accent);
 		font-weight: 500;
 		font-size: 13px;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.status-badge {

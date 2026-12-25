@@ -126,6 +126,8 @@ def resolve_git_root(cwd: str) -> Optional[str]:
             cwd=cwd,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
         )
         if result.returncode != 0:
@@ -158,6 +160,8 @@ def _tty_of_pid(pid: Optional[int]) -> Optional[str]:
             ["ps", "-o", "tty=", "-p", str(pid)],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
         )
         tty = result.stdout.strip()
@@ -886,7 +890,7 @@ def main() -> None:
     """
     try:
         try:
-            data = json.loads(sys.stdin.read())
+            data = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
         except json.JSONDecodeError:
             return
         _handle_event(data)

@@ -142,7 +142,7 @@ def query_all_sessions(
         tokens = [t for t in tokens if t]  # Remove empty after sanitization
         if tokens:
             if scope == "titles":
-                fts_terms = " AND ".join(f"session_titles:{t}" for t in tokens)
+                fts_terms = " AND ".join(f"{{session_titles session_name}} : {t}" for t in tokens)
             elif scope == "prompts":
                 fts_terms = " AND ".join(
                     f"(slug:{t} OR initial_prompt:{t} OR project_path:{t})" for t in tokens
@@ -223,7 +223,7 @@ def query_all_sessions(
             s.input_tokens, s.output_tokens, s.total_cost,
             s.initial_prompt, s.git_branch, s.models_used,
             s.ended_by, s.ended_resets_at, s.limit_hit_count,
-            s.session_titles, s.is_continuation_marker, s.was_compacted,
+            s.session_titles, s.session_name, s.is_continuation_marker, s.was_compacted,
             s.subagent_count, s.session_source, s.source_root,
             {SESSION_USAGE_SELECT}
         FROM sessions s
@@ -271,17 +271,18 @@ def _sanitize_fts_token(token: str) -> str:
     """
     Sanitize a search token for FTS5 MATCH queries.
 
-    Strips special characters that cause sqlite3.OperationalError:
+    Replaces special characters that cause sqlite3.OperationalError with a space:
     parentheses, asterisks, unbalanced quotes, and standalone colons.
     """
-    # Strip FTS5 special characters (quotes, parens, asterisks)
-    sanitized = re.sub(r'[()"\*]', "", token)
+    # The index splits words there too, so "fix(auth)" is searched as "fix auth"
+    sanitized = re.sub(r'[()"\*]', " ", token)
     # Remove standalone colons (but keep column-prefixed like "title:foo")
     if ":" in sanitized and not re.match(r"^[a-zA-Z_]+:", sanitized):
-        sanitized = sanitized.replace(":", "")
+        sanitized = sanitized.replace(":", " ")
     sanitized = sanitized.strip()
-    if not sanitized:
-        return sanitized
+    # A token without a word, like the dash in "invoices - import", matches nothing in FTS5
+    if not any(c.isalnum() for c in sanitized):
+        return ""
     # Wrap in double quotes and append * for prefix matching
     # e.g. "ecomode" -> '"ecomode"*'
     # This prevents FTS5 interpreting hyphens as operators and enables "search as you type"
@@ -665,7 +666,7 @@ def query_sessions_by_skill(
             s.message_count, s.start_time, s.end_time, s.duration_seconds,
             s.models_used, s.subagent_count, s.initial_prompt,
             s.ended_by, s.ended_resets_at, s.limit_hit_count,
-            s.git_branch, s.session_titles, s.source_root,
+            s.git_branch, s.session_titles, s.session_name, s.source_root,
             {SESSION_USAGE_SELECT}
         FROM sessions s
         JOIN session_skills sk ON s.uuid = sk.session_uuid
@@ -843,7 +844,7 @@ def _query_item_detail(
             s.message_count, s.start_time, s.end_time, s.duration_seconds,
             s.models_used, s.subagent_count, s.initial_prompt,
             s.ended_by, s.ended_resets_at, s.limit_hit_count,
-            s.git_branch, s.session_titles, s.source_root AS machine,
+            s.git_branch, s.session_titles, s.session_name, s.source_root AS machine,
             agg.has_main, agg.has_sub, agg.agent_ids,
             ss.invocation_sources, {SESSION_USAGE_SELECT}
         FROM sessions s
@@ -1204,7 +1205,7 @@ def query_project_sessions(
             s.uuid, s.slug, s.message_count, s.start_time, s.end_time,
             s.duration_seconds, s.models_used, s.subagent_count,
             s.ended_by, s.ended_resets_at, s.limit_hit_count,
-            s.initial_prompt, s.git_branch, s.session_titles,
+            s.initial_prompt, s.git_branch, s.session_titles, s.session_name,
             s.is_continuation_marker, s.was_compacted, s.input_tokens,
             s.output_tokens, s.total_cost, s.compaction_count,
             s.session_source, s.source_root, {SESSION_USAGE_SELECT}
@@ -1323,7 +1324,8 @@ def query_project_chains(
 _LOOKUP_SELECT = """SELECT uuid, slug, project_encoded_name,
        COALESCE((SELECT p.project_path FROM projects p
                  WHERE p.encoded_name = sessions.project_encoded_name), project_path) AS project_path,
-       message_count, start_time, end_time, initial_prompt
+       message_count, start_time, end_time, initial_prompt, session_name,
+       CASE WHEN json_valid(session_titles) THEN json_extract(session_titles, '$[0]') END AS title
     FROM sessions"""
 
 
@@ -2139,7 +2141,7 @@ def query_sessions_by_agent(
             s.message_count, s.start_time, s.end_time, s.duration_seconds,
             s.models_used, s.subagent_count, s.initial_prompt,
             s.ended_by, s.ended_resets_at, s.limit_hit_count,
-            s.git_branch, s.session_titles, s.source_root,
+            s.git_branch, s.session_titles, s.session_name, s.source_root,
             {SESSION_USAGE_SELECT}
         FROM sessions s
         JOIN (SELECT DISTINCT session_uuid FROM subagent_invocations WHERE subagent_type = :type) si
@@ -2915,7 +2917,7 @@ def query_sessions_by_mcp_server(
             s.message_count, s.start_time, s.end_time, s.duration_seconds,
             s.models_used, s.subagent_count, s.initial_prompt,
             s.ended_by, s.ended_resets_at, s.limit_hit_count,
-            s.git_branch, s.session_titles, s.source_root,
+            s.git_branch, s.session_titles, s.session_name, s.source_root,
             agg.has_main, agg.has_sub, agg.agent_ids, {SESSION_USAGE_SELECT}
         FROM sessions s
         JOIN aggregated_sessions agg ON s.uuid = agg.session_uuid
@@ -3401,7 +3403,7 @@ def query_sessions_by_mcp_tool(
             s.message_count, s.start_time, s.end_time, s.duration_seconds,
             s.models_used, s.subagent_count, s.initial_prompt,
             s.ended_by, s.ended_resets_at, s.limit_hit_count,
-            s.git_branch, s.session_titles, s.source_root,
+            s.git_branch, s.session_titles, s.session_name, s.source_root,
             agg.has_main, agg.has_sub, agg.agent_ids, {SESSION_USAGE_SELECT}
         FROM sessions s
         JOIN aggregated_sessions agg ON s.uuid = agg.session_uuid
@@ -3880,7 +3882,7 @@ def query_sessions_by_builtin_server(
             s.message_count, s.start_time, s.end_time, s.duration_seconds,
             s.models_used, s.subagent_count, s.initial_prompt,
             s.ended_by, s.ended_resets_at, s.limit_hit_count,
-            s.git_branch, s.session_titles, s.source_root,
+            s.git_branch, s.session_titles, s.session_name, s.source_root,
             agg.has_main, agg.has_sub, agg.agent_ids, {SESSION_USAGE_SELECT}
         FROM sessions s
         JOIN aggregated_sessions agg ON s.uuid = agg.session_uuid
@@ -3956,7 +3958,7 @@ def query_sessions_by_builtin_tool(
             s.message_count, s.start_time, s.end_time, s.duration_seconds,
             s.models_used, s.subagent_count, s.initial_prompt,
             s.ended_by, s.ended_resets_at, s.limit_hit_count,
-            s.git_branch, s.session_titles, s.source_root,
+            s.git_branch, s.session_titles, s.session_name, s.source_root,
             agg.has_main, agg.has_sub, agg.agent_ids, {SESSION_USAGE_SELECT}
         FROM sessions s
         JOIN aggregated_sessions agg ON s.uuid = agg.session_uuid

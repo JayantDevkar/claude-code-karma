@@ -1219,9 +1219,14 @@ def test_each_event_that_ends_the_wait_clears_the_call(live_dir, no_terminal, la
     assert _call_of(live_dir, sid) is None
 
 
+def _utf8_stdin(text: str) -> io.TextIOWrapper:
+    """A stdin with the byte buffer the hook reads."""
+    return io.TextIOWrapper(io.BytesIO(text.encode("utf-8")), encoding="utf-8")
+
+
 def test_a_permission_request_prints_nothing(live_dir, no_terminal, capsys, monkeypatch):
     tracker._handle_event(_ask_request("s-pr-quiet"))
-    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(_ask_request("s-pr-quiet-2"))))
+    monkeypatch.setattr(sys, "stdin", _utf8_stdin(json.dumps(_ask_request("s-pr-quiet-2"))))
     tracker.main()
 
     out = capsys.readouterr()
@@ -1241,7 +1246,7 @@ def test_a_permission_request_prints_nothing(live_dir, no_terminal, capsys, monk
     ],
 )
 def test_a_broken_event_returns_and_prints_nothing(live_dir, no_terminal, capsys, monkeypatch, raw):
-    monkeypatch.setattr(sys, "stdin", io.StringIO(raw))
+    monkeypatch.setattr(sys, "stdin", _utf8_stdin(raw))
     tracker.main()
 
     out = capsys.readouterr()
@@ -1253,7 +1258,7 @@ def test_a_write_that_fails_returns_and_prints_nothing(live_dir, no_terminal, ca
         raise OSError("disk full")
 
     monkeypatch.setattr(tracker, "write_state", fail)
-    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(_ask_request("s-pr-full"))))
+    monkeypatch.setattr(sys, "stdin", _utf8_stdin(json.dumps(_ask_request("s-pr-full"))))
     tracker.main()
 
     out = capsys.readouterr()
@@ -1274,3 +1279,33 @@ def test_the_script_exits_zero_and_prints_nothing_on_a_permission_request(tmp_pa
     assert done.stdout == ""
     stored = tmp_path / ".claude_karma" / "live-sessions" / "s-pr-proc.json"
     assert json.loads(stored.read_text())["pending_call"]["name"] == "AskUserQuestion"
+
+
+# UTF-8 input and git output (Windows locale is cp1252)
+# ---------------------------------------------------------------------------
+
+
+def _cp1252_stdin(payload: dict) -> io.TextIOWrapper:
+    """Hook JSON as Claude Code sends it (UTF-8), read through a cp1252 text stream."""
+    raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    return io.TextIOWrapper(io.BytesIO(raw), encoding="cp1252")
+
+
+def test_main_reads_non_ascii_hook_input_as_utf8(live_dir, monkeypatch):
+    cwd = "/Users/José/Ásia"
+    payload = {"hook_event_name": "UserPromptSubmit", "session_id": "s1", "cwd": cwd}
+    monkeypatch.setattr(sys, "stdin", _cp1252_stdin(payload))
+    tracker.main()
+    assert _read_state(live_dir, "s1")["cwd"] == cwd
+
+
+def test_resolve_git_root_keeps_non_ascii(monkeypatch):
+    def run(cmd, **kwargs):
+        raw = "/Users/José/Ásia\n/Users/José/Ásia/.git\n".encode("utf-8")
+        text = raw.decode(
+            kwargs.get("encoding") or "cp1252", errors=kwargs.get("errors") or "strict"
+        )
+        return subprocess.CompletedProcess(cmd, 0, stdout=text, stderr="")
+
+    monkeypatch.setattr(tracker.subprocess, "run", run)
+    assert tracker.resolve_git_root("/Users/José/Ásia") == "/Users/José/Ásia"

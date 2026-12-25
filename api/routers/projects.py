@@ -34,6 +34,7 @@ class _FallbackToFilesystem(Exception):
 
 
 from models import Project, Session, SessionIndexEntry
+from models.side_entries import cached_session_name
 
 # Import analytics calculation function
 from routers.analytics import _calculate_analytics_from_sessions
@@ -60,7 +61,7 @@ from services.session_title_cache import title_cache
 
 
 def _enrich_chain_titles(summaries: list[SessionSummary]) -> None:
-    """Propagate titles across session chains for untitled sessions."""
+    """Propagate names and titles across session chains to sessions with neither."""
     chains: dict[str, list[SessionSummary]] = {}
     for s in summaries:
         if s.chain_info:
@@ -68,11 +69,14 @@ def _enrich_chain_titles(summaries: list[SessionSummary]) -> None:
     for chain_sessions in chains.values():
         if len(chain_sessions) < 2:
             continue
-        donor_title = next((s.session_titles[0] for s in chain_sessions if s.session_titles), None)
+        donor_name = next((s.session_name for s in chain_sessions if s.session_name), None)
+        donor_title = donor_name or next(
+            (s.session_titles[0] for s in chain_sessions if s.session_titles), None
+        )
         if not donor_title:
             continue
         for s in chain_sessions:
-            if not s.session_titles:
+            if not s.session_name and not s.session_titles:
                 s.chain_title = donor_title
 
 
@@ -314,6 +318,7 @@ def session_to_summary(
         summary=None,
         git_branches=list(session.get_git_branches()),
         chain_info=chain_info,
+        session_name=cached_session_name(session.jsonl_path),
         session_titles=list(session.session_titles or []),
         session_source=session_source,
         machine=machine_for_path(session.jsonl_path),
@@ -351,6 +356,7 @@ def session_index_to_summary(
         summary=entry.summary,  # NEW: Claude's auto-summary
         git_branches=[entry.git_branch] if entry.git_branch else [],
         chain_info=chain_info,
+        session_name=cached_session_name(entry.full_path),
         session_titles=title_cache.get_titles(project_encoded_name, entry.session_id) or [],
         session_source=session_source,
         machine=machine_for_path(Path(entry.full_path)) if entry.full_path else None,
@@ -556,6 +562,7 @@ def get_project(
                             has_todos=False,
                             initial_prompt=row.get("initial_prompt"),
                             git_branches=row.get("git_branches", []),
+                            session_name=row.get("session_name"),
                             session_titles=titles,
                             chain_info=chain_info,
                             session_source=row.get("session_source"),
@@ -628,7 +635,8 @@ def get_project(
             for title in s.session_titles or []:
                 if search_lower in title.lower():
                     return True
-            return False
+            name = cached_session_name(s.jsonl_path)
+            return bool(name) and search_lower in name.lower()
 
         sessions = [s for s in sessions if _matches_search(s)]
 
@@ -694,6 +702,20 @@ def get_project(
     )
 
 
+def _lookup_title(encoded_name: str, uuid: str, titles: Optional[list[str]]) -> Optional[str]:
+    """First title of a session, from its transcript or the title cache."""
+    titles = titles or title_cache.get_titles(encoded_name, uuid)
+    return titles[0] if titles else None
+
+
+def _lookup_names(encoded_name: str, jsonl_path: Path, titles: Optional[list[str]]) -> dict:
+    """The name and title fields of a lookup answered from the transcript."""
+    return {
+        "session_name": cached_session_name(jsonl_path),
+        "title": _lookup_title(encoded_name, jsonl_path.stem, titles),
+    }
+
+
 def _lookup_session_in_project(
     project: Project,
     identifier: str,
@@ -727,6 +749,9 @@ def _lookup_session_in_project(
                             start_time=session.start_time,
                             end_time=session.end_time,
                             initial_prompt=get_initial_prompt(session, max_length=500),
+                            **_lookup_names(
+                                encoded_name, session.jsonl_path, session.session_titles
+                            ),
                             matched_by="uuid",
                         )
                 except Exception:
@@ -751,6 +776,9 @@ def _lookup_session_in_project(
                                 start_time=session.start_time,
                                 end_time=session.end_time,
                                 initial_prompt=get_initial_prompt(session, max_length=500),
+                                **_lookup_names(
+                                    encoded_name, session.jsonl_path, session.session_titles
+                                ),
                                 matched_by="uuid_prefix",
                             )
                     except Exception:
@@ -763,10 +791,12 @@ def _lookup_session_in_project(
                 if entry.session_id.startswith(identifier) or entry.session_id == identifier:
                     jsonl_path = project.project_dir / f"{entry.session_id}.jsonl"
                     slug = None
+                    titles = None
                     if jsonl_path.exists():
                         try:
                             session = Session.from_path(jsonl_path)
                             slug = session.slug
+                            titles = session.session_titles
                         except Exception:
                             pass
                     return SessionLookupResult(
@@ -778,6 +808,7 @@ def _lookup_session_in_project(
                         start_time=entry.created,
                         end_time=entry.modified,
                         initial_prompt=get_initial_prompt_from_index(entry.first_prompt),
+                        **_lookup_names(encoded_name, jsonl_path, titles),
                         matched_by="uuid_prefix"
                         if entry.session_id.startswith(identifier)
                         else "uuid",
@@ -798,6 +829,7 @@ def _lookup_session_in_project(
                         start_time=session.start_time,
                         end_time=session.end_time,
                         initial_prompt=get_initial_prompt(session, max_length=500),
+                        **_lookup_names(encoded_name, session.jsonl_path, session.session_titles),
                         matched_by="slug",
                     )
                 except Exception:
@@ -863,6 +895,9 @@ def lookup_session(
                         start_time=result.get("start_time"),
                         end_time=result.get("end_time"),
                         initial_prompt=result.get("initial_prompt"),
+                        session_name=result.get("session_name"),
+                        title=result.get("title")
+                        or _lookup_title(result["project_encoded_name"], result["uuid"], None),
                         matched_by=result["matched_by"],
                     )
     except Exception as e:

@@ -423,6 +423,14 @@ describe('keyboard and screen-reader structure', () => {
 		).toBeInTheDocument();
 	});
 
+	it('opens an event from its icon instead of hiding it', async () => {
+		const { container } = setup();
+		const shell = row(container, 'shell_command')!;
+		await fireEvent.click(within(shell).getByRole('button', { name: 'Open Shell command' }));
+		await waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
+		expect(row(container, 'shell_command')).not.toBeNull();
+	});
+
 	it('opens an event from a real button, not a role=button container', () => {
 		const { container } = setup();
 		expect(container.querySelector('[data-event-index] [role="button"]')).toBeNull();

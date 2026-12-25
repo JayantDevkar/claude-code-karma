@@ -390,7 +390,7 @@
 
 	.chip-n {
 		font-family: var(--font-mono);
-		font-size: 10.5px;
+		font-size: 11px;
 		background: var(--bg-muted);
 		color: var(--text-muted);
 		padding: 0 6px;
@@ -472,7 +472,8 @@
 	.sc-head {
 		display: flex;
 		align-items: center;
-		gap: 8px;
+		flex-wrap: wrap;
+		gap: 2px 8px;
 		min-width: 0;
 	}
 
@@ -485,7 +486,7 @@
 	}
 
 	.sc-badge {
-		font-size: 10px;
+		font-size: 11px;
 		font-weight: 600;
 		letter-spacing: 0.03em;
 		text-transform: uppercase;
@@ -509,12 +510,12 @@
 	}
 	.sc-badge.o-system {
 		background: var(--bg-muted);
-		color: var(--text-faint);
+		color: var(--text-secondary);
 	}
 
 	.sc-skill {
 		font-family: var(--font-mono);
-		font-size: 10.5px;
+		font-size: 12px;
 		font-weight: 600;
 		color: var(--accent);
 		background: var(--accent-muted);
@@ -579,14 +580,14 @@
 
 	.sc-meta-item {
 		font-family: var(--font-mono);
-		font-size: 11.5px;
+		font-size: 12px;
 		color: var(--text-muted);
 	}
 
 	.sc-meta-k {
-		color: var(--text-faint);
+		color: var(--text-secondary);
 		text-transform: uppercase;
-		font-size: 10px;
+		font-size: 11px;
 		letter-spacing: 0.05em;
 		margin-right: 4px;
 	}
@@ -657,7 +658,7 @@
 	}
 
 	.fire-tl-time.dim {
-		color: var(--text-faint);
+		color: var(--text-secondary);
 		font-weight: 500;
 	}
 
@@ -666,14 +667,14 @@
 	}
 
 	.fire-tl-ago {
-		font-size: 11.5px;
-		color: var(--text-faint);
+		font-size: 12px;
+		color: var(--text-secondary);
 	}
 
 	.sc-tl-note {
 		margin: 0;
-		font-size: 11px;
-		color: var(--text-faint);
+		font-size: 12px;
+		color: var(--text-secondary);
 	}
 
 	@media (max-width: 760px) {

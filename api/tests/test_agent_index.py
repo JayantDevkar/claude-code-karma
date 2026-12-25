@@ -13,9 +13,10 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from db import indexer
 from db.schema import ensure_schema
+from models import side_entries
 from models.agent import Agent
 from models.session import Session
-from models.side_entries import read_session_name
+from models.side_entries import cached_session_name, read_session_name
 from services.agent_registry import build_agent_registry
 from services.session_copies import subagent_files
 from services.subagent_types import get_all_subagent_types
@@ -199,9 +200,88 @@ class TestSessionName:
         assert read_session_name(path) is None
         assert read_session_name(tmp_path / "missing.jsonl") is None
 
+    def test_name_without_a_final_newline_is_read(self, tmp_path):
+        path = tmp_path / "s.jsonl"
+        path.write_text(_name_line("billing export").rstrip("\n"))
+        assert read_session_name(path) == "billing export"
+
     def test_indexer_stores_the_session_name(self, mem_db, team_session):
         _index(mem_db, team_session)
         assert mem_db.execute("SELECT session_name FROM sessions").fetchone()[0] == "docs-site"
+
+
+def _name_line(name: str) -> str:
+    return json.dumps({"type": "agent-name", "agentName": name, "sessionId": "s1"}) + "\n"
+
+
+def _append(path: Path, text: str) -> None:
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(text)
+
+
+class TestCachedSessionName:
+    @pytest.fixture
+    def scans(self, monkeypatch):
+        """Offsets the helper scanned from."""
+        offsets: list[int] = []
+        scan = side_entries._scan_session_name
+
+        def spy(path, offset=0, name=None):
+            offsets.append(offset)
+            return scan(path, offset, name)
+
+        monkeypatch.setattr(side_entries, "_scan_session_name", spy)
+        return offsets
+
+    def test_unchanged_file_is_scanned_once(self, tmp_path, scans):
+        path = tmp_path / "s.jsonl"
+        path.write_text(_name_line("billing export"))
+        assert cached_session_name(path) == "billing export"
+        assert cached_session_name(str(path)) == "billing export"
+        assert scans == [0]
+
+    def test_rename_scans_only_the_new_lines(self, tmp_path, scans):
+        path = tmp_path / "s.jsonl"
+        path.write_text(_name_line("billing export"))
+        size = path.stat().st_size
+        assert cached_session_name(path) == "billing export"
+        _append(path, json.dumps({"type": "user"}) + "\n")
+        assert cached_session_name(path) == "billing export"
+        _append(path, _name_line("fix(auth)"))
+        assert cached_session_name(path) == "fix(auth)"
+        assert scans[:2] == [0, size]
+        assert scans[2] > size
+
+    def test_half_written_last_line_is_read_once_complete(self, tmp_path):
+        path = tmp_path / "s.jsonl"
+        path.write_text(_name_line("billing export"))
+        line = _name_line("café déjà")
+        _append(path, line[:20])
+        assert cached_session_name(path) == "billing export"
+        _append(path, line[20:])
+        assert cached_session_name(path) == "café déjà"
+
+    def test_file_that_shrank_is_scanned_again(self, tmp_path, scans):
+        path = tmp_path / "s.jsonl"
+        path.write_text(_name_line("a much longer billing export"))
+        assert cached_session_name(path) == "a much longer billing export"
+        path.write_text(_name_line("short"))
+        assert cached_session_name(path) == "short"
+        path.write_text("{}\n")
+        assert cached_session_name(path) is None
+        assert scans == [0, 0, 0]
+
+    def test_no_name_is_cached_too(self, tmp_path, scans):
+        path = _write(tmp_path / "s.jsonl", [_user(0, "hello")])
+        assert cached_session_name(path) is None
+        assert cached_session_name(path) is None
+        assert scans == [0]
+
+    def test_missing_file_or_no_path(self, tmp_path):
+        assert cached_session_name(tmp_path / "missing.jsonl") is None
+        assert cached_session_name(tmp_path) is None
+        assert cached_session_name(None) is None
+        assert cached_session_name("") is None
 
 
 SPLIT = "a2222222222222222"

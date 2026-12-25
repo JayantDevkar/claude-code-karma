@@ -75,6 +75,8 @@ def test_session_detail_has_ended_by(client, session_files):
     assert body["ended_by"] == "limit"
     assert body["limit_hit_count"] == 2
     assert body["ended_resets_at"] == "2026-01-10T12:00:00Z"
+    assert body["ended_at"].startswith("2026-01-10T10:06:00")
+    assert body["ended_message"] == "You've hit your session limit · resets 12pm (UTC)"
     assert "<synthetic>" not in body["models_used"]
 
 

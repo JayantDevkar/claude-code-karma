@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Puzzle, Search, Bot, Zap, Terminal } from 'lucide-svelte';
+	import { Puzzle, Search } from 'lucide-svelte';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import StatsGrid from '$lib/components/StatsGrid.svelte';
 	import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
@@ -72,10 +72,10 @@
 		const totalCommands = plugins.reduce((sum, p) => sum + (p.command_count || 0), 0);
 
 		return [
-			{ title: 'Plugins', value: totalPlugins, icon: Puzzle, color: 'purple' },
-			{ title: 'Agents', value: totalAgents, icon: Bot, color: 'blue' },
-			{ title: 'Skills', value: totalSkills, icon: Zap, color: 'green' },
-			{ title: 'Commands', value: totalCommands, icon: Terminal, color: 'teal' }
+			{ title: 'Plugins', value: totalPlugins },
+			{ title: 'Agents', value: totalAgents },
+			{ title: 'Skills', value: totalSkills },
+			{ title: 'Commands', value: totalCommands }
 		];
 	});
 
@@ -119,20 +119,7 @@
 
 	<!-- Hero Stats -->
 	{#if hasPlugins}
-		<div
-			class="relative overflow-hidden rounded-2xl p-8 border border-[var(--border)]"
-			style="background: linear-gradient(135deg, rgba(124, 58, 237, 0.02) 0%, rgba(124, 58, 237, 0.06) 100%);"
-		>
-			<div
-				class="absolute -top-24 -right-24 w-96 h-96 bg-violet-500/5 rounded-full blur-3xl pointer-events-none"
-			></div>
-			<div
-				class="absolute -bottom-24 -left-24 w-64 h-64 bg-blue-500/3 rounded-full blur-3xl pointer-events-none"
-			></div>
-			<div class="relative">
-				<StatsGrid {stats} columns={4} />
-			</div>
-		</div>
+		<StatsGrid {stats} />
 	{/if}
 
 	<!-- Filters Row -->
