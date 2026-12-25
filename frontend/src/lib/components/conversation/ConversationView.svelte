@@ -2,7 +2,7 @@
 	import { browser } from '$app/environment';
 	import { replaceState } from '$app/navigation';
 	import { Tabs, DropdownMenu } from 'bits-ui';
-	import { onMount, onDestroy, untrack } from 'svelte';
+	import { onMount, onDestroy, tick, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import {
 		ArrowLeft,
@@ -698,6 +698,17 @@
 			barSlots
 		)
 	);
+	// The same steps in CSS, for the server's HTML: it cannot know the width
+	const BAR_HIDDEN_BELOW = [
+		'',
+		'max-[390px]:hidden',
+		'max-md:hidden',
+		'max-md:hidden',
+		'max-lg:hidden',
+		'max-lg:hidden',
+		'max-xl:hidden',
+		'max-xl:hidden'
+	];
 	let primaryTabs = $derived(tabDefs.filter((t) => barTabs.includes(t.value)));
 	let secondaryTabs = $derived(tabDefs.filter((t) => !barTabs.includes(t.value)));
 	let activeTab = $state('overview');
@@ -732,6 +743,19 @@
 		if (tr.left < lr.left) list.scrollLeft -= lr.left - tr.left + 8;
 		else if (tr.right > lr.right) list.scrollLeft += tr.right - lr.right + 8;
 	});
+
+	// Only the open tab takes keyboard focus; when it is in the More menu, the first tab does
+	$effect(() => {
+		const list = tabListEl;
+		const firstIsOpen = primaryTabs[0]?.value === activeTab;
+		const inMore = activeSecondary !== null;
+		tick().then(() => {
+			const first = list?.querySelector<HTMLElement>('[role="tab"]');
+			if (first && !firstIsOpen) first.tabIndex = inMore ? 0 : -1;
+		});
+	});
+
+	const tabLabel = (value: string) => tabDefs.find((t) => t.value === value)?.label;
 
 	const isMainEntity = $derived(!!entity && isMainSession(entity));
 
@@ -1218,7 +1242,7 @@
 							<TabsTrigger
 								value={tab.value}
 								icon={smUp.current ? tab.icon : undefined}
-								class="max-sm:px-3"
+								class="max-sm:px-3 {BAR_HIDDEN_BELOW[barTabs.indexOf(tab.value)]}"
 							>
 								{tab.label}
 								{#if tab.badge}
@@ -1295,7 +1319,7 @@
 				</div>
 
 				<!-- Overview Tab -->
-				<Tabs.Content value="overview">
+				<Tabs.Content value="overview" aria-label={tabLabel('overview')}>
 					<ConversationOverview
 						{entity}
 						{toolsArray}
@@ -1317,7 +1341,11 @@
 				</Tabs.Content>
 
 				<!-- Timeline Tab -->
-				<Tabs.Content value="timeline" class="animate-fade-in">
+				<Tabs.Content
+					value="timeline"
+					aria-label={tabLabel('timeline')}
+					class="animate-fade-in"
+				>
 					<div class="space-y-4">
 						<div class="flex flex-wrap items-start justify-between gap-4">
 							<div>
@@ -1417,19 +1445,23 @@
 				</Tabs.Content>
 
 				<!-- Tasks Tab -->
-				<Tabs.Content value="tasks" class="animate-fade-in">
+				<Tabs.Content value="tasks" aria-label={tabLabel('tasks')} class="animate-fade-in">
 					<TasksTab tasks={tasksArray} />
 				</Tabs.Content>
 
 				<!-- Plan Tab -->
 				{#if plan}
-					<Tabs.Content value="plan" class="animate-fade-in">
+					<Tabs.Content
+						value="plan"
+						aria-label={tabLabel('plan')}
+						class="animate-fade-in"
+					>
 						<PlanViewer {plan} embedded={true} />
 					</Tabs.Content>
 				{/if}
 
 				<!-- Files Tab -->
-				<Tabs.Content value="files" class="animate-fade-in">
+				<Tabs.Content value="files" aria-label={tabLabel('files')} class="animate-fade-in">
 					<div class="space-y-4">
 						<div>
 							<h2 class="text-lg font-semibold text-[var(--text-primary)]">
@@ -1462,7 +1494,11 @@
 
 				<!-- Subagents Tab (sessions only) -->
 				{#if isMainSession(entity)}
-					<Tabs.Content value="agents" class="animate-fade-in">
+					<Tabs.Content
+						value="agents"
+						aria-label={tabLabel('agents')}
+						class="animate-fade-in"
+					>
 						<div class="space-y-4">
 							<div>
 								<h2 class="text-lg font-semibold text-[var(--text-primary)]">
@@ -1504,14 +1540,22 @@
 
 					<!-- Skills Tab (sessions only, when skills exist) -->
 					{#if skillsArray.length > 0}
-						<Tabs.Content value="skills" class="animate-fade-in">
+						<Tabs.Content
+							value="skills"
+							aria-label={tabLabel('skills')}
+							class="animate-fade-in"
+						>
 							<SkillsPanel skills={skillsArray} projectEncodedName={encodedName} />
 						</Tabs.Content>
 					{/if}
 
 					<!-- Commands Tab (sessions only, when commands exist) -->
 					{#if commandsArray.length > 0}
-						<Tabs.Content value="commands" class="animate-fade-in">
+						<Tabs.Content
+							value="commands"
+							aria-label={tabLabel('commands')}
+							class="animate-fade-in"
+						>
 							<CommandsPanel
 								commands={commandsArray}
 								projectEncodedName={encodedName}
@@ -1521,7 +1565,11 @@
 
 					<!-- Tickets Tab (parity with project page tab; same component
 						 that previously sat above ConversationView). -->
-					<Tabs.Content value="tickets" class="animate-fade-in">
+					<Tabs.Content
+						value="tickets"
+						aria-label={tabLabel('tickets')}
+						class="animate-fade-in"
+					>
 						{#if sessionUuid}
 							<SessionTicketsSection {sessionUuid} {sessionSlug} initial={tickets} />
 						{:else}
@@ -1531,7 +1579,11 @@
 						{/if}
 					</Tabs.Content>
 
-					<Tabs.Content value="shells" class="animate-fade-in">
+					<Tabs.Content
+						value="shells"
+						aria-label={tabLabel('shells')}
+						class="animate-fade-in"
+					>
 						{#if sessionUuid}
 							<SessionShellsSection {sessionUuid} active={activeTab === 'shells'} />
 						{:else}
@@ -1541,7 +1593,11 @@
 						{/if}
 					</Tabs.Content>
 
-					<Tabs.Content value="cron" class="animate-fade-in">
+					<Tabs.Content
+						value="cron"
+						aria-label={tabLabel('cron')}
+						class="animate-fade-in"
+					>
 						{#if sessionUuid}
 							<SessionCronSection
 								{sessionUuid}
@@ -1557,7 +1613,11 @@
 				{/if}
 
 				<!-- Analytics Tab -->
-				<Tabs.Content value="analytics" class="animate-fade-in">
+				<Tabs.Content
+					value="analytics"
+					aria-label={tabLabel('analytics')}
+					class="animate-fade-in"
+				>
 					<div class="space-y-6">
 						<div class="flex flex-wrap items-start justify-between gap-3">
 							<div>
