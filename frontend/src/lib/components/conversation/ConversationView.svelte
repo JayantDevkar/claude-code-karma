@@ -3,6 +3,7 @@
 	import { replaceState } from '$app/navigation';
 	import { Tabs, DropdownMenu } from 'bits-ui';
 	import { onMount, onDestroy, untrack } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import {
 		ArrowLeft,
 		ArrowDown,
@@ -621,7 +622,7 @@
 		label: string;
 		icon: any;
 		badge?: string;
-		// Primary tabs sit in the bar; the rest go in the More menu so Analytics always fits
+		// Primary tabs sit in the bar when they fit; the rest go in the More menu
 		primary: boolean;
 	}
 
@@ -681,8 +682,24 @@
 		return defs;
 	});
 	let validTabs = $derived(tabDefs.map((t) => t.value));
-	let primaryTabs = $derived(tabDefs.filter((t) => t.primary));
-	let secondaryTabs = $derived(tabDefs.filter((t) => !t.primary));
+	// First to stay in the bar as it narrows; a cut-off tab is never shown
+	const BAR_PRIORITY = 'overview timeline agents files analytics tasks plan tickets'.split(' ');
+	const phoneUp = new MediaQuery('min-width: 390px', true);
+	const smUp = new MediaQuery('min-width: 640px', true);
+	const mdUp = new MediaQuery('min-width: 768px', true);
+	const lgUp = new MediaQuery('min-width: 1024px', true);
+	const xlUp = new MediaQuery('min-width: 1280px', true);
+	let barSlots = $derived(
+		xlUp.current ? 8 : lgUp.current ? 6 : mdUp.current ? 4 : phoneUp.current ? 2 : 1
+	);
+	let barTabs = $derived(
+		BAR_PRIORITY.filter((v) => tabDefs.some((t) => t.value === v && t.primary)).slice(
+			0,
+			barSlots
+		)
+	);
+	let primaryTabs = $derived(tabDefs.filter((t) => barTabs.includes(t.value)));
+	let secondaryTabs = $derived(tabDefs.filter((t) => !barTabs.includes(t.value)));
 	let activeTab = $state('overview');
 	// Analytics tab: 'own' is the session's own work, 'total' adds every subagent
 	let analyticsScope = $state<'own' | 'total'>('own');
@@ -1198,7 +1215,11 @@
 						class="flex items-center gap-1 min-w-0 overflow-x-auto"
 					>
 						{#each primaryTabs as tab (tab.value)}
-							<TabsTrigger value={tab.value} icon={tab.icon}>
+							<TabsTrigger
+								value={tab.value}
+								icon={smUp.current ? tab.icon : undefined}
+								class="max-sm:px-3"
+							>
 								{tab.label}
 								{#if tab.badge}
 									<span class="text-xs font-mono text-[var(--text-muted)]"
@@ -1224,10 +1245,14 @@
 									: 'More tabs'}
 							>
 								{#if activeSecondary}
-									<activeSecondary.icon size={16} strokeWidth={2} />
+									<activeSecondary.icon
+										size={16}
+										strokeWidth={2}
+										class="max-sm:hidden"
+									/>
 									{activeSecondary.label}
 								{:else}
-									<Ellipsis size={16} strokeWidth={2} />
+									<Ellipsis size={16} strokeWidth={2} class="max-sm:hidden" />
 									More
 								{/if}
 								<ChevronDown
@@ -1320,30 +1345,30 @@
 										if (v === 'conversation' || v === 'log') timelineView = v;
 									}}
 								/>
-							{#if timelineView === 'log' && isCurrentlyLive && timelineEvents.length > 0}
-								<button
-									onclick={toggleTailing}
-									class="
+								{#if timelineView === 'log' && isCurrentlyLive && timelineEvents.length > 0}
+									<button
+										onclick={toggleTailing}
+										class="
 										inline-flex items-center gap-1.5 px-3 py-1.5
 										text-xs font-medium rounded-[var(--radius-md)] border
 										transition-all duration-150 shrink-0
 										{isTailing
-										? 'bg-[var(--success-subtle)] border-[var(--success)]/50 text-[var(--success)]'
-										: 'bg-[var(--bg-base)] border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--success)]/30 hover:bg-[var(--success-subtle)]/50'}
+											? 'bg-[var(--success-subtle)] border-[var(--success)]/50 text-[var(--success)]'
+											: 'bg-[var(--bg-base)] border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--success)]/30 hover:bg-[var(--success-subtle)]/50'}
 									"
-									title={isTailing
-										? 'Showing last 3 events - click to show all'
-										: 'Click to show only last 3 events'}
-									aria-pressed={isTailing}
-								>
-									<ArrowDown
-										size={14}
-										strokeWidth={2}
-										class={isTailing ? 'animate-pulse' : ''}
-									/>
-									<span>Tail Events</span>
-								</button>
-							{/if}
+										title={isTailing
+											? 'Showing last 3 events - click to show all'
+											: 'Click to show only last 3 events'}
+										aria-pressed={isTailing}
+									>
+										<ArrowDown
+											size={14}
+											strokeWidth={2}
+											class={isTailing ? 'animate-pulse' : ''}
+										/>
+										<span>Tail Events</span>
+									</button>
+								{/if}
 							</div>
 						</div>
 
@@ -1369,7 +1394,7 @@
 								{currentAgentId}
 								{projectPath}
 								projectEncoded={encodedName}
-								sessionSlug={sessionSlug}
+								{sessionSlug}
 								searchQuery={showConversationSearch ? conversationSearchQuery : ''}
 								onSearchMatchCount={(count) => {
 									searchMatchCount = count;
@@ -1446,8 +1471,8 @@
 										: entity.subagent_count || 0})
 								</h2>
 								<p class="text-sm text-[var(--text-muted)]">
-									What each agent was asked, how it ended, its time and cost, and what it
-									handed back
+									What each agent was asked, how it ended, its time and cost, and
+									what it handed back
 								</p>
 							</div>
 
@@ -1498,11 +1523,7 @@
 						 that previously sat above ConversationView). -->
 					<Tabs.Content value="tickets" class="animate-fade-in">
 						{#if sessionUuid}
-							<SessionTicketsSection
-								{sessionUuid}
-								{sessionSlug}
-								initial={tickets}
-							/>
+							<SessionTicketsSection {sessionUuid} {sessionSlug} initial={tickets} />
 						{:else}
 							<p class="text-sm text-[var(--text-muted)] m-0 px-1 py-6 text-center">
 								Session UUID unavailable.
@@ -1566,7 +1587,10 @@
 
 						{#if analyticsTools.length > 0}
 							<div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
-								<ToolUsageTable tools={analyticsTools} totalCalls={analyticsToolCalls} />
+								<ToolUsageTable
+									tools={analyticsTools}
+									totalCalls={analyticsToolCalls}
+								/>
 								<ToolsChart toolsUsed={analyticsToolsRecord} />
 							</div>
 						{:else}
