@@ -561,7 +561,7 @@
 				</div>
 			{/snippet}
 			{#snippet headerRight()}
-				<div class="flex flex-wrap items-center gap-2">
+				<div class="flex flex-wrap items-center gap-3">
 					{#if liveStatus && liveStatus.status !== 'ended'}
 						{@const config = statusConfig[liveStatus.status]}
 						<div
@@ -607,7 +607,7 @@
 							type="button"
 							onclick={() => handleCopy('uuid', mainSessionUuid!)}
 							aria-label="Copy session ID"
-							class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-muted)] border border-transparent hover:border-[var(--border)] transition-colors font-mono"
+							class="inline-flex items-center gap-1 py-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors font-mono"
 							title="Copy full session ID: {mainSessionUuid}{entity.slug
 								? `\nSlug: ${entity.slug}`
 								: ''}"

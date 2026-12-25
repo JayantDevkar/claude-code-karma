@@ -50,6 +50,7 @@ describe('firstLine', () => {
 			'Summary: the queue is empty'
 		);
 		expect(firstLine(null)).toBe('');
+		expect(firstLine('```\nAnswers: done\n```')).toBe('Answers: done');
 	});
 });
 
@@ -114,5 +115,33 @@ describe('SubagentTable on a phone', () => {
 		phone({ result: 'All fine' });
 		expect(screen.queryByText('done')).toBeNull();
 		expect(screen.queryByText('Task')).toBeNull();
+	});
+});
+
+describe('SubagentTable group totals', () => {
+	afterEach(cleanup);
+
+	it('sit under the same headings as the agents', () => {
+		vi.stubGlobal('matchMedia', () => ({
+			matches: true,
+			addEventListener: () => {},
+			removeEventListener: () => {}
+		}));
+		const { container } = render(SubagentTable, {
+			props: {
+				agents: [
+					agent({ models_used: ['claude-opus-5-5'], total_cost: 2, duration_seconds: 60 })
+				]
+			}
+		});
+		vi.unstubAllGlobals();
+		const cells = (row: Element) => [...row.children].map((c) => c.textContent?.trim());
+		const [head, group, row] = [...container.querySelectorAll('tr')].map(cells);
+		const at = (name: string) => head.indexOf(name);
+		for (const name of ['Model', 'Active', 'Cost']) {
+			expect(group[at(name)]).not.toBe('');
+			expect(group[at(name)]).toBe(row[at(name)]);
+		}
+		expect(group[at('Task')]).toBe('1 agent');
 	});
 });
