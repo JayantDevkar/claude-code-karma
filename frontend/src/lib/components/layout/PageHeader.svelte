@@ -167,7 +167,8 @@
 
 			<!-- Right Side Content (e.g., Model Badge) -->
 			{#if headerRight}
-				<div class="max-w-full">
+				<!-- As tall as the title's line, so both sit on one centre -->
+				<div class="flex min-h-8 max-w-full items-center">
 					{@render headerRight()}
 				</div>
 			{/if}

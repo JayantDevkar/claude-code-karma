@@ -18,9 +18,9 @@ export function agentStatus(agent: SubagentSummary, live?: SubagentState): Agent
 	return agent.result ? { label: 'done', tone: 'muted' } : { label: 'no answer', tone: 'muted' };
 }
 
-/** The first line worth reading: no blank lines, heading marks or bold markers */
+/** The first line worth reading: no blank lines, code fences, heading marks or bold markers */
 export function firstLine(text?: string | null): string {
-	const line = (text ?? '').split('\n').find((l) => l.trim()) ?? '';
+	const line = (text ?? '').split('\n').find((l) => l.trim() && !/^\s*(```|~~~)/.test(l)) ?? '';
 	return line
 		.replace(/^\s*#+\s*/, '')
 		.replace(/\*\*/g, '')

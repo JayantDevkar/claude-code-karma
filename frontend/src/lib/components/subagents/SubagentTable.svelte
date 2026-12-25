@@ -49,7 +49,11 @@
 
 	// A phone keeps agent, model and cost; the task and any trouble move under the agent's name
 	const wide = new MediaQuery('min-width: 768px', true);
-	const columns = $derived(wide.current ? 7 : 3);
+	// The result needs a laptop's width; on a tablet it is on the agent's own page
+	const roomy = new MediaQuery('min-width: 1024px', true);
+
+	const agentCount = (agents: SubagentSummary[]) =>
+		`${agents.length} ${agents.length === 1 ? 'agent' : 'agents'}`;
 
 	const TONES: Record<StatusTone, string> = {
 		live: 'bg-[var(--success-subtle)] text-[var(--success)]',
@@ -83,17 +87,33 @@
 	>
 {/snippet}
 
+{#snippet chevron(open: boolean)}
+	{#if open}<ChevronDown size={14} class="shrink-0" />{:else}<ChevronRight
+			size={14}
+			class="shrink-0"
+		/>{/if}
+{/snippet}
+
+<!-- With many agents the groups start closed, so the models are named on the group too -->
+{#snippet groupModels(agents: SubagentSummary[])}
+	<span class="flex flex-wrap items-center gap-1">
+		{#each countModels(agents) as { model, count } (model)}
+			<ModelBadge models={[model]} {count} />
+		{/each}
+	</span>
+{/snippet}
+
 <div class="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--bg-base)]">
-	<table class="w-full table-fixed text-sm md:min-w-[58rem]">
+	<table class="w-full table-fixed text-sm">
 		<colgroup>
 			{#if wide.current}
-				<col class="w-[10rem]" />
-				<col class="w-[7rem]" />
+				<col class={roomy.current ? 'w-[14rem]' : 'w-[11.5rem]'} />
+				<col class="w-[8.5rem]" />
 				<col />
-				<col class="w-[7rem]" />
+				<col class="w-[6.5rem]" />
 				<col class="w-[5.5rem]" />
 				<col class="w-[5rem]" />
-				<col />
+				{#if roomy.current}<col />{/if}
 			{:else}
 				<col />
 				<col class="w-[6.5rem]" />
@@ -110,7 +130,7 @@
 					{@render sortHeader('duration', 'Active')}
 				{/if}
 				{@render sortHeader('cost', 'Cost')}
-				{#if wide.current}<th class="px-3 py-2 font-medium">Result</th>{/if}
+				{#if roomy.current}<th class="py-2 pr-3 pl-6 font-medium">Result</th>{/if}
 			</tr>
 		</thead>
 		{#each groups as group (group.type)}
@@ -119,37 +139,65 @@
 				(a) => liveSubagents[a.agent_id]?.status === 'running'
 			).length}
 			<tbody class="border-b border-[var(--border)] last:border-0">
-				<tr class="bg-[var(--bg-subtle)]">
-					<td colspan={columns} class="p-0">
-						<button
-							type="button"
-							class="flex w-full flex-wrap items-center gap-2 px-4 py-2 text-left text-xs text-[var(--text-muted)] hover:bg-[var(--bg-muted)]"
-							aria-expanded={open}
-							onclick={() => toggle(group.type)}
-						>
-							{#if open}<ChevronDown size={14} />{:else}<ChevronRight
-									size={14}
-								/>{/if}
-							<SubagentTypeBadge type={group.type} size="sm" />
-							<span>
-								{group.agents.length}
-								{group.agents.length === 1 ? 'agent' : 'agents'} · {formatCost(
-									group.cost
-								)} ·
-								{formatDuration(group.seconds)} active
-							</span>
-							<!-- With many agents the groups start closed, so the models are named here too -->
-							{#each countModels(group.agents) as { model, count } (model)}
-								<ModelBadge models={[model]} {count} />
-							{/each}
+				{#if wide.current}
+					<!-- Totals sit under the same headings as the rows below; the button covers the whole row -->
+					<tr
+						class="relative bg-[var(--bg-subtle)] text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+					>
+						<td class="px-4 py-2">
+							<button
+								type="button"
+								class="flex items-center gap-2 text-[var(--text-muted)] after:absolute after:inset-0"
+								aria-expanded={open}
+								onclick={() => toggle(group.type)}
+							>
+								{@render chevron(open)}
+								<SubagentTypeBadge type={group.type} size="sm" />
+							</button>
+						</td>
+						<td class="px-3 py-2">{@render groupModels(group.agents)}</td>
+						<td class="px-3 py-2">{agentCount(group.agents)}</td>
+						<td class="px-3 py-2">
 							{#if running > 0}
-								<span class="font-medium text-[var(--success)]"
-									>· {running} running</span
-								>
+								{@render statusPill({ tone: 'live', label: `${running} running` })}
 							{/if}
-						</button>
-					</td>
-				</tr>
+						</td>
+						<td class="px-3 py-2 text-right tabular-nums"
+							>{formatDuration(group.seconds)}</td
+						>
+						<td class="px-3 py-2 text-right tabular-nums">{formatCost(group.cost)}</td>
+						{#if roomy.current}<td></td>{/if}
+					</tr>
+				{:else}
+					<tr class="bg-[var(--bg-subtle)]">
+						<td colspan={3} class="p-0">
+							<button
+								type="button"
+								class="w-full py-2 pr-3 pl-4 text-left text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+								aria-expanded={open}
+								onclick={() => toggle(group.type)}
+							>
+								<span class="flex items-center gap-2">
+									{@render chevron(open)}
+									<SubagentTypeBadge type={group.type} size="sm" />
+									<span class="ml-auto tabular-nums"
+										>{formatCost(group.cost)}</span
+									>
+								</span>
+								<span class="mt-1.5 flex flex-wrap items-center gap-2 pl-[22px]">
+									{agentCount(group.agents)} · {formatDuration(group.seconds)} active
+									{@render groupModels(group.agents)}
+									{#if running > 0}
+										{@render statusPill({
+											tone: 'live',
+											label: `${running} running`
+										})}
+									{/if}
+								</span>
+							</button>
+						</td>
+					</tr>
+				{/if}
 				{#if open}
 					{#each group.agents as agent (agent.agent_id)}
 						{@const label = getAgentLabel(agent)}
@@ -160,9 +208,10 @@
 						{@const task = agent.description || firstLine(agent.initial_prompt)}
 						{@const result = firstLine(agent.result)}
 						<tr
-							class="border-t border-[var(--border)] align-top hover:bg-[var(--bg-subtle)]"
+							class="border-t border-[var(--border)] align-top md:align-middle hover:bg-[var(--bg-subtle)]"
 						>
-							<td class="truncate px-4 py-2.5" title={agent.agent_id}>
+							<!-- Indented to line up with the type badge above -->
+							<td class="truncate py-2.5 pr-3 pl-[38px]" title={agent.agent_id}>
 								{#if href}
 									<a
 										{href}
@@ -216,9 +265,9 @@
 							>
 								{agent.total_cost != null ? formatCost(agent.total_cost) : '—'}
 							</td>
-							{#if wide.current}
+							{#if roomy.current}
 								<td
-									class="truncate px-3 py-2.5 {result
+									class="truncate py-2.5 pr-3 pl-6 {result
 										? 'text-[var(--text-secondary)]'
 										: 'text-[var(--text-muted)]'}"
 									title={result}
