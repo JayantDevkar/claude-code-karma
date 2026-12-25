@@ -1064,6 +1064,7 @@
 				{ label: project.display_name }
 			]}
 			subtitle={project.path}
+			subtitleMono
 		/>
 
 		<!-- Tab Navigation using Bits UI -->
@@ -1088,8 +1089,8 @@
 
 				<!-- Overview Tab -->
 				<Tabs.Content value="overview" class="space-y-6 animate-fade-in">
-					<!-- Active Branches (for git projects) - now with filter functionality -->
-					{#if project.is_git_repository && branchesData?.branches?.length > 0}
+					<!-- Branches filter the sessions, so one branch has nothing to offer -->
+					{#if project.is_git_repository && branchesData?.branches?.length > 1}
 						<ActiveBranches
 							branches={branchesData.branches}
 							activeBranches={branchesData.active_branches}
@@ -1163,7 +1164,7 @@
 									tokens={searchTokens}
 									onTokensChange={handleTokensChange}
 									placeholder="Search names, titles, prompts, or slugs..."
-									class="flex-1"
+									class="min-w-0 flex-1"
 									isLoading={isLoadingAllSessions || isServerSearching}
 								/>
 
@@ -1543,7 +1544,7 @@
 							</EmptyState>
 						{:else if analytics}
 							<!-- Stats Grid -->
-							<StatsGrid stats={overviewStats} columns={5} />
+							<StatsGrid stats={overviewStats} />
 
 							<!-- Summary Cards Row -->
 							<div class="grid grid-cols-1 md:grid-cols-2 gap-3">

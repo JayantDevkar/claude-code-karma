@@ -5,6 +5,7 @@ export { default as SkeletonCircle } from './SkeletonCircle.svelte';
 
 // Card Skeletons
 export { default as SkeletonStatsCard } from './SkeletonStatsCard.svelte';
+export { default as SkeletonStatsGrid } from './SkeletonStatsGrid.svelte';
 export { default as SkeletonSessionCard } from './SkeletonSessionCard.svelte';
 export { default as SkeletonGlobalSessionCard } from './SkeletonGlobalSessionCard.svelte';
 export { default as SkeletonAgentCard } from './SkeletonAgentCard.svelte';

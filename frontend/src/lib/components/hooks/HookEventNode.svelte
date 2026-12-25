@@ -70,7 +70,7 @@
 
 				<!-- Event Content -->
 				<div class="flex-1 min-w-0">
-					<div class="flex items-center gap-2 mb-1">
+					<div class="flex flex-wrap items-center gap-x-2 gap-y-1 mb-1">
 						<a
 							href="/hooks/{encodeURIComponent(event.event_type)}"
 							class="
@@ -87,7 +87,7 @@
 								class="
 									inline-flex items-center gap-1
 									px-1.5 py-0.5
-									text-[10px] font-bold uppercase tracking-wider
+									text-[11px] whitespace-nowrap font-bold uppercase tracking-wider
 									bg-[var(--error-subtle)] text-[var(--error)]
 									rounded
 								"
@@ -106,7 +106,7 @@
 				<!-- Registration Count Badge -->
 				<div
 					class="
-						flex items-center gap-1.5
+						flex shrink-0 items-center gap-1.5 whitespace-nowrap
 						px-2.5 py-1
 						text-xs font-medium
 						text-[var(--text-muted)]

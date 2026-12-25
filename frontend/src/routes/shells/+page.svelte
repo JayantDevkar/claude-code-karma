@@ -3,8 +3,6 @@
 	import type { BackgroundShell } from '$lib/api-types';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import StatsGrid from '$lib/components/StatsGrid.svelte';
-	import { Activity, Terminal, Box } from 'lucide-svelte';
-
 	type Tool = 'bash' | 'monitor' | 'manual';
 	type Status = 'running' | 'closed';
 	type CloseReason = 'kill' | 'natural' | 'timeout' | 'session_end';
@@ -238,8 +236,8 @@
 				kill: 'color: var(--error);',
 				natural: 'color: var(--info);',
 				timeout: 'color: var(--warning);',
-				session_end: 'color: var(--text-faint);'
-			}[s.closeReason ?? 'session_end'] ?? 'color: var(--text-faint);'
+				session_end: 'color: var(--text-secondary);'
+			}[s.closeReason ?? 'session_end'] ?? 'color: var(--text-secondary);'
 		);
 	}
 
@@ -295,14 +293,14 @@
 	});
 </script>
 
-<div class="mx-auto max-w-[1120px] px-8 pb-20 pt-8 text-[var(--text-primary)]">
+<div class="text-[var(--text-primary)]">
 	<!-- Page header -->
 	<PageHeader
 		title="Background Shells"
 		subtitle="Every terminal Claude Code has spawned — what ran, what's still alive, what came back."
 		iconName="shells"
 		iconColor="--nav-green"
-		breadcrumbs={[{ label: 'Home', href: '/' }, { label: 'Shells' }]}
+		breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Shells' }]}
 	>
 		{#snippet headerRight()}
 			<button class="btn" onclick={() => invalidateAll()}>↻ Refresh</button>
@@ -310,12 +308,14 @@
 	</PageHeader>
 
 	<!-- Stat strip -->
-	<div class="relative overflow-hidden rounded-2xl p-6 border border-[var(--border)] mb-6" style="background: linear-gradient(135deg, rgba(var(--success-rgb),0.02) 0%, rgba(var(--success-rgb),0.06) 100%);">
-		<StatsGrid columns={3} stats={[
-			{ title: 'Total spawned', value: globalCounts.total, icon: Terminal, color: 'purple' },
-			{ title: 'Currently running', value: globalCounts.running, icon: Activity, color: 'green' },
-			{ title: 'Closed', value: globalCounts.closed, icon: Box, color: 'gray' }
-		]} />
+	<div class="mb-6">
+		<StatsGrid
+			stats={[
+				{ title: 'Total spawned', value: globalCounts.total },
+				{ title: 'Currently running', value: globalCounts.running },
+				{ title: 'Closed', value: globalCounts.closed }
+			]}
+		/>
 	</div>
 
 	<!-- Toolbar -->
@@ -329,22 +329,22 @@
 			{/each}
 		</div>
 
-		<select bind:value={toolFilter} class="select">
+		<select bind:value={toolFilter} class="select" aria-label="Filter by tool">
 			<option value="all">All tools</option>
 			<option value="bash">Bash</option>
 			<option value="monitor">Monitor</option>
 			<option value="manual">Manual</option>
 		</select>
 
-		<select bind:value={projectFilter} class="select">
+		<select bind:value={projectFilter} class="select select-project" aria-label="Filter by project">
 			<option value="all">All projects</option>
 			{#each projects as p (p)}
 				<option value={p}>{p}</option>
 			{/each}
 		</select>
 
-		<label class="relative ml-auto min-w-[220px] flex-1">
-			<span class="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-faint)]">⌕</span>
+		<label class="relative min-w-[220px] flex-1">
+			<span class="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">⌕</span>
 			<input
 				bind:value={query}
 				aria-label="Search shells"
@@ -354,17 +354,9 @@
 		</label>
 	</div>
 
-	<!-- Section bar -->
-	<div class="section-bar">
-		<span class="flex items-center gap-2">
-			<span class="text-[var(--accent)]">$</span>
-			<span>shells --status={statusFilter} --tool={toolFilter}{projectFilter !== 'all' ? ` --project=${projectFilter}` : ''}</span>
-		</span>
-		<span class="text-[12.5px] text-[var(--text-secondary)]">
-			showing <b class="text-[var(--text-primary)]">{filtered.length}</b> of
-			<b class="text-[var(--text-primary)]">{globalCounts.total}</b>
-		</span>
-	</div>
+	<p class="mb-3 text-xs tabular-nums text-[var(--text-secondary)]">
+		Showing {filtered.length} of {globalCounts.total}
+	</p>
 
 	<!-- Triage table -->
 	{#if triaged.length === 0}
@@ -534,9 +526,9 @@
 										{@const pollKey = s.id + ':' + i}
 										<div class="mb-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] px-3 py-2.5">
 											<div class="mb-1.5 flex items-center justify-between">
-												<span class="font-mono text-[11px] text-[var(--text-faint)]">{formatSpawned(poll.ts)}</span>
+												<span class="font-mono text-xs text-[var(--text-secondary)]">{formatSpawned(poll.ts)}</span>
 												<div class="flex items-center gap-2">
-													<span class="font-mono text-[10.5px] text-[var(--text-faint)]">{formatBytes(poll.bytes)}</span>
+													<span class="font-mono text-xs text-[var(--text-secondary)]">{formatBytes(poll.bytes)}</span>
 													<button
 														type="button"
 														title="Copy output"
@@ -564,7 +556,7 @@
 		</ul>
 	{/if}
 
-	<p class="mt-4 flex items-center gap-2 text-xs text-[var(--text-faint)]">
+	<p class="mt-4 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
 		<kbd
 			class="rounded border border-[var(--border)] border-b-2 bg-[var(--bg-muted)] px-1.5 py-px font-mono text-[11px] text-[var(--text-primary)]"
 			>↵</kbd
@@ -587,7 +579,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 4px;
-		font-size: 10px;
+		font-size: 11px;
 		font-weight: 700;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
@@ -608,11 +600,11 @@
 		padding: 0 16px 8px;
 	}
 	.sA-thead span {
-		font-size: 10px;
+		font-size: 11px;
 		font-weight: 700;
 		letter-spacing: 0.07em;
 		text-transform: uppercase;
-		color: var(--text-faint);
+		color: var(--text-secondary);
 	}
 	.sA-thead .r { text-align: right; }
 
@@ -653,8 +645,8 @@
 	}
 	.sA-idline { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; flex-wrap: wrap; }
 	.sA-id { font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--accent); }
-	.sA-exit { font-family: var(--font-mono); font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
-	.sA-desc { font-size: 11px; color: var(--text-muted); }
+	.sA-exit { font-family: var(--font-mono); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+	.sA-desc { font-size: 12px; color: var(--text-secondary); min-width: 0; overflow-wrap: anywhere; }
 	.sA-cmd {
 		font-family: var(--font-mono);
 		font-size: 12px;
@@ -677,8 +669,8 @@
 	}
 	.sA-status .ss {
 		font-family: var(--font-mono);
-		font-size: 10.5px;
-		color: var(--text-faint);
+		font-size: 12px;
+		color: var(--text-secondary);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
@@ -695,7 +687,7 @@
 
 	.sA-metric { text-align: right; }
 	.sA-metric .mv { font-family: var(--font-mono); font-size: 12.5px; font-weight: 600; color: var(--text-primary); }
-	.sA-metric .ml { font-size: 10px; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.04em; margin-top: 2px; }
+	.sA-metric .ml { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
 	.tnum { font-variant-numeric: tabular-nums; }
 
 	.sA-caret { display: flex; justify-content: flex-end; align-items: center; }
@@ -776,6 +768,23 @@
 		.sA-metric { grid-area: metric; }
 		.sA-caret { grid-area: caret; }
 		.sA-id { overflow-wrap: anywhere; }
+		.sA-cmd {
+			display: -webkit-box;
+			-webkit-box-orient: vertical;
+			-webkit-line-clamp: 2;
+			line-clamp: 2;
+			white-space: normal;
+			overflow-wrap: anywhere;
+		}
+		.sA-status,
+		.sA-metric {
+			display: flex;
+			flex-direction: row;
+			align-items: baseline;
+			gap: 8px;
+		}
+		.sA-status .sl { flex-shrink: 0; }
+		.sA-metric .ml { margin-top: 0; }
 	}
 	@keyframes spin {
 		to { transform: rotate(360deg); }
@@ -811,22 +820,7 @@
 		box-shadow: 0 0 0 2px var(--accent-muted);
 	}
 	.search-input::placeholder {
-		color: var(--text-faint);
-	}
-
-	/* ── Section bar ─────────────────────────────────────────────────────────── */
-	.section-bar {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		border-radius: 10px;
-		border: 1px solid var(--border);
-		background: var(--bg-muted);
-		padding: 10px 14px;
-		font-family: var(--font-mono);
-		font-size: 13px;
-		color: var(--text-primary);
-		margin-bottom: 12px;
+		color: var(--text-muted);
 	}
 
 	/* ── Refresh button ──────────────────────────────────────────────────────── */
@@ -851,6 +845,7 @@
 	/* ── Segmented control ───────────────────────────────────────────────────── */
 	.seg {
 		display: inline-flex;
+		flex-wrap: wrap;
 		background: var(--bg-muted);
 		border: 1px solid var(--border);
 		border-radius: 0.5rem;
@@ -887,6 +882,10 @@
 		color: var(--accent);
 	}
 
+	@media (max-width: 400px) {
+		.seg button { padding-inline: 8px; }
+	}
+
 	/* ── Select ──────────────────────────────────────────────────────────────── */
 	.select {
 		height: 32px;
@@ -899,12 +898,19 @@
 		cursor: pointer;
 	}
 
+	/* The widest option must not set the width: project names can be longer than a phone. */
+	.select-project {
+		flex: 0 1 200px;
+		min-width: 0;
+		text-overflow: ellipsis;
+	}
+
 	/* ── KV label ────────────────────────────────────────────────────────────── */
 	.kv-label {
-		font-size: 10.5px;
+		font-size: 11px;
 		text-transform: uppercase;
 		letter-spacing: 0.07em;
-		color: var(--text-faint);
+		color: var(--text-secondary);
 		font-weight: 600;
 	}
 

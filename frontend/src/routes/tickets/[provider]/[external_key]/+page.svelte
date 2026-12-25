@@ -120,7 +120,7 @@
 	}
 </script>
 
-<div class="max-w-4xl mx-auto p-6 flex flex-col gap-4">
+<div class="flex flex-col gap-4">
 	<!-- Breadcrumb -->
 	<div class="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
 		<a href="/tickets" class="inline-flex items-center gap-1.5 hover:text-[var(--accent)]">
@@ -162,7 +162,7 @@
 					href={data.ticket.url}
 					target="_blank"
 					rel="noopener noreferrer"
-					class="ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] rounded-md border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-hover)] transition-colors"
+					class="ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-hover)] transition-colors"
 				>
 					Open in {meta.label}
 					<ExternalLink size={10} />
@@ -219,7 +219,7 @@
 			<h2 class="text-sm font-semibold text-[var(--text-primary)] m-0">
 				Sessions
 			</h2>
-			<span class="text-[11px] text-[var(--text-muted)]">· sorted by most recently linked</span>
+			<span class="text-xs text-[var(--text-secondary)]">· sorted by most recently linked</span>
 		</div>
 
 		{#if showTabs}
@@ -235,7 +235,7 @@
 						: 'text-[var(--text-muted)] hover:text-[var(--text-primary)] border-b-2 border-transparent -mb-px'}"
 				>
 					All
-					<span class="font-mono text-[10px] text-[var(--text-faint)]">[{data.sessions.length}]</span>
+					<span class="font-mono text-[11px] text-[var(--text-secondary)]">[{data.sessions.length}]</span>
 				</button>
 				{#each buckets as b (b.key)}
 					<button
@@ -252,7 +252,7 @@
 							<GitBranch size={11} />
 						{/if}
 						{b.label}
-						<span class="font-mono text-[10px] text-[var(--text-faint)]">[{b.sessions.length}]</span>
+						<span class="font-mono text-[11px] text-[var(--text-secondary)]">[{b.sessions.length}]</span>
 					</button>
 				{/each}
 			</div>
@@ -278,10 +278,9 @@
 					<svelte:element
 						this={href ? 'a' : 'div'}
 						href={href}
-						class="grid gap-3 items-center px-4 py-3 transition-colors
+						class="grid grid-cols-[14px_minmax(0,1fr)] sm:grid-cols-[14px_minmax(0,1fr)_auto_auto] gap-x-3 gap-y-1 items-center px-4 py-3 transition-colors
 							{i > 0 ? 'border-t border-[var(--border-subtle)]' : ''}
 							{href ? 'hover:bg-[var(--accent-muted)]' : ''}"
-						style="grid-template-columns: 14px minmax(0, 1fr) auto auto"
 					>
 						<span
 							aria-hidden="true"
@@ -304,37 +303,38 @@
 									</span>
 								{/if}
 								{#if badge}
-									<span class="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded {badge.klass}">
+									<span class="text-[11px] uppercase tracking-wide font-semibold px-1.5 py-0.5 rounded {badge.klass}">
 										{badge.label}
 									</span>
 								{:else if isActive && !s.live}
-									<span class="text-[9px] uppercase tracking-wider font-semibold text-[var(--success)]">ACTIVE</span>
+									<span class="text-[11px] uppercase tracking-wide font-semibold text-[var(--success)]">ACTIVE</span>
 								{/if}
 								<span
-									class="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded {sourceClass(s.link_source)}"
+									class="text-[11px] uppercase tracking-wide font-semibold px-1.5 py-0.5 rounded {sourceClass(s.link_source)}"
 								>
 									{sourceLabel(s.link_source)}
 								</span>
 								{#if activeKey === '__all__' && s.project_encoded_name}
-									<span class="inline-flex items-center gap-1 text-[10.5px] text-[var(--text-muted)] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
+									<span class="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
 										<GitBranch size={9} />
 										{projectDisplayName(s.project_encoded_name)}
 									</span>
 								{/if}
 							</div>
 							{#if s.initial_prompt}
-								<div class="text-[11.5px] text-[var(--text-muted)] mt-1 truncate" title={s.initial_prompt}>
+								<div class="text-xs text-[var(--text-secondary)] mt-1 truncate" title={s.initial_prompt}>
 									{s.initial_prompt}
 								</div>
 							{/if}
 						</div>
 
-						<span class="font-mono text-[11px] text-[var(--text-secondary)] whitespace-nowrap">
-							{formatRelative(s.start_time)}
-						</span>
-						<span class="text-[11px] text-[var(--text-faint)] whitespace-nowrap">
-							linked {formatRelative(s.linked_at)}
-						</span>
+						<!-- Phones: both times share a line under the session. -->
+						<div
+							class="flex items-baseline gap-3 text-xs text-[var(--text-secondary)] whitespace-nowrap max-sm:col-start-2 sm:contents"
+						>
+							<span class="font-mono">{formatRelative(s.start_time)}</span>
+							<span>linked {formatRelative(s.linked_at)}</span>
+						</div>
 					</svelte:element>
 				{/each}
 			</div>

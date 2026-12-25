@@ -6,8 +6,6 @@
 	import {
 		Bot,
 		Play,
-		Cpu,
-		Clock,
 		FolderOpen,
 		Wrench,
 		AlertCircle,
@@ -343,33 +341,23 @@
 			? [
 					{
 						title: 'Total Runs',
-						value: data.detail.total_runs.toLocaleString(),
-						icon: Play,
-						color: 'blue'
+						value: data.detail.total_runs.toLocaleString()
 					},
 					{
 						title: 'Tokens In',
-						value: formatTokens(data.detail.total_input_tokens),
-						icon: Cpu,
-						color: 'green'
+						value: formatTokens(data.detail.total_input_tokens)
 					},
 					{
 						title: 'Tokens Out',
-						value: formatTokens(data.detail.total_output_tokens),
-						icon: Cpu,
-						color: 'teal'
+						value: formatTokens(data.detail.total_output_tokens)
 					},
 					{
 						title: 'Avg Duration',
-						value: formatDuration(data.detail.avg_duration_seconds),
-						icon: Clock,
-						color: 'purple'
+						value: formatDuration(data.detail.avg_duration_seconds)
 					},
 					{
 						title: 'Projects',
-						value: data.detail.projects_used_in.length.toString(),
-						icon: FolderOpen,
-						color: 'orange'
+						value: data.detail.projects_used_in.length.toString()
 					}
 				]
 			: []
@@ -503,21 +491,7 @@
 
 	<!-- Hero Stats Row with Agent-Colored Gradient -->
 	{#if data.detail}
-		<div
-			class="relative overflow-hidden rounded-2xl p-8 border border-[var(--border)]"
-			style="background: linear-gradient(135deg, {colorVars.subtle} 0%, {colorVars.subtle} 100%);"
-		>
-			<!-- Decorative blur element -->
-			<div
-				class="absolute -top-24 -right-24 w-96 h-96 opacity-20 rounded-full blur-3xl pointer-events-none"
-				style="background-color: {colorVars.color};"
-			></div>
-
-			<!-- Stats Grid -->
-			<div class="relative">
-				<StatsGrid {stats} columns={5} />
-			</div>
-		</div>
+		<StatsGrid {stats} />
 	{:else}
 		<!-- No usage data banner -->
 		<div
@@ -576,7 +550,7 @@
 	{/if}
 
 	<!-- Tab Navigation -->
-	<div class="flex items-center justify-between">
+	<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
 		<SegmentedControl options={tabOptions} bind:value={activeTab} />
 
 		{#if data.detail?.last_used}

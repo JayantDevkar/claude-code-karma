@@ -1,7 +1,7 @@
 <script lang="ts">
 	import SkeletonBox from './SkeletonBox.svelte';
 	import SkeletonText from './SkeletonText.svelte';
-	import SkeletonStatsCard from './SkeletonStatsCard.svelte';
+	import SkeletonStatsGrid from './SkeletonStatsGrid.svelte';
 	import SkeletonSkillCard from './SkeletonSkillCard.svelte';
 </script>
 
@@ -25,25 +25,7 @@
 	</div>
 
 	<!-- Hero Stats Section with Gradient Background -->
-	<div
-		class="relative overflow-hidden rounded-2xl p-8 border border-[var(--border)]"
-		style="background: linear-gradient(135deg, rgba(124, 58, 237, 0.02) 0%, rgba(124, 58, 237, 0.06) 100%);"
-	>
-		<!-- Decorative blur elements -->
-		<div
-			class="absolute -top-24 -right-24 w-96 h-96 bg-violet-500/5 rounded-full blur-3xl pointer-events-none"
-		></div>
-		<div
-			class="absolute -bottom-24 -left-24 w-64 h-64 bg-blue-500/3 rounded-full blur-3xl pointer-events-none"
-		></div>
-
-		<!-- Stats Grid -->
-		<div class="relative grid grid-cols-1 sm:grid-cols-3 gap-4">
-			{#each Array(3) as _}
-				<SkeletonStatsCard />
-			{/each}
-		</div>
-	</div>
+	<SkeletonStatsGrid count={4} />
 
 	<!-- View Tabs -->
 	<div class="flex items-center gap-4">
