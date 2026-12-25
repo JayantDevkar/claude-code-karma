@@ -12,6 +12,7 @@ import type {
 	SessionWithContext
 } from './api-types';
 import { marked } from 'marked';
+import type { ModelColor } from './utils/model-names';
 import { displaySlug } from '$lib/utils/sessionIdentifier';
 import DOMPurify from 'isomorphic-dompurify';
 
@@ -463,7 +464,7 @@ export function cleanSessionTitle(title?: string | null): string {
 /** The first line of a prompt, cut at a word near 80 characters: a title for a session that has none */
 export function promptTitle(prompt?: string | null, max = 80): string {
 	const line =
-		(prompt ?? '')
+		stripPasteTags(prompt ?? '')
 			.split('\n')
 			.map((l) => l.trim())
 			.find(Boolean) ?? '';
@@ -522,6 +523,11 @@ export function sessionHasTitle(
 	);
 }
 
+/** Text without the wrapper tags Claude Code puts around a paste (`<pasted_content id="…">`) */
+export function stripPasteTags(text: string): string {
+	return text.replace(/<\/?pasted_content\b[^>]*>/gi, '').trim();
+}
+
 /**
  * Get display prompt with consistent fallback logic.
  * Hierarchy: initial_prompt (if not "No prompt") → session title → null.
@@ -530,7 +536,7 @@ export function getSessionDisplayPrompt(
 	initialPrompt?: string,
 	sessionTitles?: string[]
 ): string | null {
-	if (initialPrompt && initialPrompt !== 'No prompt') return initialPrompt;
+	if (initialPrompt && initialPrompt !== 'No prompt') return stripPasteTags(initialPrompt);
 	return sessionTitles?.[0] || null;
 }
 
@@ -561,47 +567,6 @@ export function getProjectNameFromEncoded(encodedName: string): string {
 
 	// Fallback: return as-is (strip leading dash if present)
 	return encodedName.replace(/^-/, '') || encodedName;
-}
-
-/**
- * Get short model display name
- */
-export function getModelDisplayName(modelName: string): string {
-	if (modelName.includes('sonnet-4-5') || modelName.includes('sonnet-4.5')) return 'Sonnet 4.5';
-	if (modelName.includes('opus-4-5') || modelName.includes('opus-4.5')) return 'Opus 4.5';
-	if (modelName.includes('sonnet')) return 'Sonnet';
-	if (modelName.includes('opus')) return 'Opus';
-	if (modelName.includes('haiku')) return 'Haiku';
-	if (modelName.includes('fable')) return 'Fable';
-	return modelName.replace('claude-', '').replace(/-/g, ' ');
-}
-
-/**
- * Get compact model display name
- */
-export function getModelDisplayNameCompact(modelName: string): string {
-	if (modelName.includes('sonnet-4-5') || modelName.includes('sonnet-4.5')) return 'S4.5';
-	if (modelName.includes('opus-4-5') || modelName.includes('opus-4.5')) return 'O4.5';
-	if (modelName.includes('sonnet')) return 'Sonnet';
-	if (modelName.includes('opus')) return 'Opus';
-	if (modelName.includes('haiku')) return 'Haiku';
-	if (modelName.includes('fable')) return 'Fable';
-	return modelName.slice(0, 8);
-}
-
-/**
- * Model name for card badges: the family and, where known, its version ("Opus 4.6", "Fable")
- */
-export function getModelBadgeLabel(modelName: string): string {
-	if (modelName.includes('opus-4-6') || modelName.includes('opus-4.6')) return 'Opus 4.6';
-	if (modelName.includes('opus-4-5') || modelName.includes('opus-4.5')) return 'Opus 4.5';
-	if (modelName.includes('opus')) return 'Opus';
-	if (modelName.includes('sonnet-4-6') || modelName.includes('sonnet-4.6')) return 'Sonnet 4.6';
-	if (modelName.includes('sonnet-4-5') || modelName.includes('sonnet-4.5')) return 'Sonnet 4.5';
-	if (modelName.includes('sonnet')) return 'Sonnet';
-	if (modelName.includes('haiku')) return 'Haiku';
-	if (modelName.includes('fable')) return 'Fable';
-	return 'non-claude';
 }
 
 // ============================================
@@ -783,57 +748,38 @@ export function getTimestampRangeForFilter(
 // Model Color Utilities
 // ============================================
 
-export type ModelColor = 'opus' | 'sonnet' | 'haiku' | 'fable' | 'default';
-
-/**
- * Detect model color from model names array
- */
-export function getModelColor(models: string[]): ModelColor {
-	if (models.length === 0) return 'default';
-	const primary = models[0];
-	if (primary.includes('opus')) return 'opus';
-	if (primary.includes('sonnet')) return 'sonnet';
-	if (primary.includes('haiku')) return 'haiku';
-	if (primary.includes('fable')) return 'fable';
-	return 'default';
-}
 
 /**
  * Model color configuration for styling
  */
 export const modelColorConfig: Record<
 	ModelColor,
-	{ border: string; badge: string; sparkle: string; iconBg: string }
+	{ border: string; badge: string; text: string }
 > = {
 	opus: {
 		border: 'var(--model-opus)',
 		badge: 'bg-[var(--model-opus-subtle)] border-[var(--model-opus)]/20',
-		sparkle: 'text-[var(--model-opus)]',
-		iconBg: 'var(--model-opus-subtle)'
+		text: 'var(--model-opus)'
 	},
 	sonnet: {
 		border: 'var(--model-sonnet)',
 		badge: 'bg-[var(--model-sonnet-subtle)] border-[var(--model-sonnet)]/20',
-		sparkle: 'text-[var(--model-sonnet)]',
-		iconBg: 'var(--model-sonnet-subtle)'
+		text: 'var(--model-sonnet)'
 	},
 	haiku: {
 		border: 'var(--model-haiku)',
 		badge: 'bg-[var(--model-haiku-subtle)] border-[var(--model-haiku)]/20',
-		sparkle: 'text-[var(--model-haiku)]',
-		iconBg: 'var(--model-haiku-subtle)'
+		text: 'var(--model-haiku)'
 	},
 	fable: {
 		border: 'var(--model-fable)',
 		badge: 'bg-[var(--model-fable-subtle)] border-[var(--model-fable)]/20',
-		sparkle: 'text-[var(--model-fable)]',
-		iconBg: 'var(--model-fable-subtle)'
+		text: 'var(--model-fable)'
 	},
 	default: {
 		border: 'var(--accent)',
 		badge: 'bg-[var(--bg-muted)] border-[var(--border)]',
-		sparkle: 'text-[var(--accent)]',
-		iconBg: 'var(--accent-subtle)'
+		text: 'var(--text-secondary)'
 	}
 };
 

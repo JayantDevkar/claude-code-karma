@@ -5,7 +5,6 @@
 		Wrench,
 		Activity,
 		Sparkles,
-		Folder,
 		ChevronDown,
 		ChevronUp,
 		ExternalLink,
@@ -25,6 +24,7 @@
 	import { isSubagentSession, isMainSession } from '$lib/api-types';
 	import { projectHrefFromSession } from '$lib/utils/project-url';
 	import { activeTimeWasCapped, formatCost, formatDuration, formatWallClock } from '$lib/utils';
+	import WhereItRan from './WhereItRan.svelte';
 	import { compactionOverview } from '$lib/utils/compaction';
 	import { toolRows, toolSources, BUILT_IN, type ToolRow } from '$lib/utils/tool-groups';
 	import { API_BASE } from '$lib/config';
@@ -316,25 +316,6 @@
 		</div>
 	{/if}
 
-	<!-- Additional Session Titles (only show if there are titles beyond the header) -->
-	{#if isMainSession(entity) && otherTitles.length > 0}
-		<div class="rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-4">
-			<div class="flex items-center gap-2 mb-2">
-				<Tag size={15} strokeWidth={2} class="shrink-0 text-[var(--text-muted)]" />
-				<h3 class="text-sm font-medium text-[var(--text-primary)]">
-					{entity.session_name ? 'Generated' : 'Additional'} Titles ({otherTitles.length})
-				</h3>
-			</div>
-			<div class="space-y-1.5">
-				{#each otherTitles as title}
-					<p class="text-sm text-[var(--text-secondary)] leading-relaxed">
-						{title}
-					</p>
-				{/each}
-			</div>
-		</div>
-	{/if}
-
 	<!-- Compactions: one line, each size a link to where it happened in the conversation -->
 	{#if isMainSession(entity) && entity.was_compacted}
 		{@const c = compactionOverview(
@@ -382,37 +363,6 @@
 		<SessionChainView chain={sessionChain} {projectEncoded} />
 	{/if}
 
-	<!-- Working Directories -->
-	{#if entity.working_directories?.length}
-		<div class="w-full rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-4">
-			<div class="flex items-center gap-2 mb-3">
-				<Folder size={15} strokeWidth={2} class="shrink-0 text-[var(--text-muted)]" />
-				<h3 class="text-sm font-medium text-[var(--text-primary)]">Working Directories</h3>
-			</div>
-			<div class="space-y-1.5">
-				{#each entity.working_directories as dir}
-					<div
-						class="
-							flex items-center gap-2
-							px-2.5 py-1.5
-							bg-[var(--bg-muted)]
-							rounded-md
-							group
-						"
-					>
-						<span class="text-[var(--text-faint)] text-xs">></span>
-						<p
-							class="font-mono text-xs text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors break-all"
-							title={dir}
-						>
-							{dir}
-						</p>
-					</div>
-				{/each}
-			</div>
-		</div>
-	{/if}
-
 	<!-- Tools: the most used as bars, the rest one click away, grouped by where they come from -->
 	{#if toolsArray.length > 0}
 		{@const rows = toolRows(toolsArray)}
@@ -455,6 +405,30 @@
 					All {rows.length} tools, by source, in Analytics
 				</button>
 			{/if}
+		</div>
+	{/if}
+
+	<WhereItRan
+		branches={[...new Set(entity.git_branches ?? [])]}
+		directories={[...new Set(entity.working_directories ?? [])]}
+	/>
+
+	<!-- Additional Session Titles (only show if there are titles beyond the header) -->
+	{#if isMainSession(entity) && otherTitles.length > 0}
+		<div class="rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-4">
+			<div class="flex items-center gap-2 mb-2">
+				<Tag size={15} strokeWidth={2} class="shrink-0 text-[var(--text-muted)]" />
+				<h3 class="text-sm font-medium text-[var(--text-primary)]">
+					{entity.session_name ? 'Generated' : 'Additional'} Titles ({otherTitles.length})
+				</h3>
+			</div>
+			<div class="space-y-1.5">
+				{#each otherTitles as title}
+					<p class="text-sm text-[var(--text-secondary)] leading-relaxed">
+						{title}
+					</p>
+				{/each}
+			</div>
 		</div>
 	{/if}
 </div>

@@ -438,7 +438,10 @@ export interface SubagentSummary {
 	/** Claude Code colour name; the same value as the timeline's actor_color */
 	color?: string | null;
 	team_name?: string | null;
+	/** What it was asked to use, often an alias or null; models_used is what ran */
 	model?: string | null;
+	/** Models its replies came from, most used first */
+	models_used?: string[];
 	/** Short task description from the spawn call */
 	description?: string | null;
 	/** The agent's last text reply: what it handed back (up to 2,000 characters) */
@@ -891,6 +894,8 @@ export interface SubagentSessionDetail {
 
 	// Conversation metrics
 	message_count: number;
+	/** Models its replies came from, most used first */
+	models_used?: string[];
 	start_time: string | null;
 	end_time: string | null;
 	duration_seconds: number | null;

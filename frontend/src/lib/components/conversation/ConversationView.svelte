@@ -1565,7 +1565,7 @@
 						<SummaryStrip cells={analyticsCells} />
 
 						{#if analyticsTools.length > 0}
-							<div class="grid gap-6 lg:grid-cols-2">
+							<div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
 								<ToolUsageTable tools={analyticsTools} totalCalls={analyticsToolCalls} />
 								<ToolsChart toolsUsed={analyticsToolsRecord} />
 							</div>

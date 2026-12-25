@@ -2,11 +2,14 @@ import type { SubagentSessionDetail, ToolUsage, Task, LiveSessionSummary } from 
 import { API_BASE } from '$lib/config';
 import { safeFetch, fetchWithFallback } from '$lib/utils/api-fetch';
 import { getAgentFullName } from '$lib/utils/agent-identity';
+import { getSessionDisplayName } from '$lib/utils';
 import { joinTitle } from '$lib/page-title';
 
 interface SessionLookupResult {
 	uuid: string;
 	slug: string | null;
+	session_name?: string | null;
+	title?: string | null;
 	project_encoded_name: string;
 	project_path: string;
 	message_count: number;
@@ -44,6 +47,13 @@ export async function load({ params, fetch }) {
 	const sessionLookup = lookupResult.data;
 	const sessionUuid = sessionLookup.uuid;
 	const encodedName = sessionLookup.project_encoded_name;
+	const parentName = getSessionDisplayName(
+		sessionLookup.title ? [sessionLookup.title] : [],
+		sessionLookup.slug ?? undefined,
+		sessionUuid,
+		undefined,
+		sessionLookup.session_name
+	);
 	const agentBaseUrl = `${API_BASE}/agents/${encodedName}/${sessionUuid}/agents/${agent_id}`;
 
 	// Step 2: Timeline and file activity load client-side when their tab opens (#135)
@@ -68,7 +78,7 @@ export async function load({ params, fetch }) {
 			project_id,
 			session_slug,
 			session_uuid: sessionUuid,
-			parent_session_slug: sessionLookup.slug || sessionUuid.slice(0, 8),
+			parent_session_slug: parentName,
 			project_path: sessionLookup.project_path,
 			title: 'Agent not found',
 			error: `Agent not found: ${agentResult.message}`
@@ -91,7 +101,7 @@ export async function load({ params, fetch }) {
 		project_encoded_name: encodedName,
 		session_slug,
 		session_uuid: sessionUuid,
-		parent_session_slug: sessionLookup.slug || sessionUuid.slice(0, 8),
+		parent_session_slug: parentName,
 		project_path: sessionLookup.project_path,
 		error: null
 	};

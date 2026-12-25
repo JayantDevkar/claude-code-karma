@@ -17,7 +17,6 @@
 		Laptop,
 		Hash,
 		GitBranch,
-		Sparkles,
 		Hourglass,
 		Ban,
 		CloudOff
@@ -26,6 +25,8 @@
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import TerminalFocusButton from '$lib/components/TerminalFocusButton.svelte';
 	import ResumeSessionButton from '$lib/components/ResumeSessionButton.svelte';
+	import ModelBadge from '$lib/components/ModelBadge.svelte';
+	import { agentModels } from '$lib/utils/model-names';
 	import { endingBanner } from '$lib/utils/endedBy';
 	import { getNow } from '$lib/stores/clock.svelte';
 	import RemoteControlToggle from '$lib/components/RemoteControlToggle.svelte';
@@ -41,7 +42,6 @@
 		formatDuration,
 		formatTimeRange,
 		formatWallClock,
-		getModelDisplayName,
 		formatTokens,
 		getProjectName,
 		getSubagentTypeDisplayName,
@@ -54,7 +54,6 @@
 		getAgentColorVars,
 		getAgentFullName,
 		getAgentLabel,
-		getModelTag,
 		getTeamTag
 	} from '$lib/utils/agent-identity';
 
@@ -229,13 +228,16 @@
 		return '';
 	});
 
-	// Team and model tags, worded like the subagent card and the timeline spawn card.
+	// The team tag, worded like the subagent card and the timeline spawn card.
 	let agentTags = $derived.by<string[]>(() => {
 		if (!isSubagentSession(entity)) return [];
-		return [getTeamTag(entity.team_name), getModelTag(entity.model)].filter(
-			(tag): tag is string => !!tag
-		);
+		return [getTeamTag(entity.team_name)].filter((tag): tag is string => !!tag);
 	});
+
+	// Most used first; a subagent shows what ran, not what it was asked to use
+	let modelIds = $derived(
+		isSubagentSession(entity) ? agentModels(entity) : (entity.models_used ?? [])
+	);
 
 	let breadcrumbs = $derived.by(() => {
 		const base = [
@@ -251,7 +253,7 @@
 			return [
 				...base,
 				{
-					label: parentSessionSlug || sessionSlug,
+					label: displaySlug(parentSessionSlug || sessionSlug),
 					href: `/projects/${encodedName}/${sessionSlug}`
 				},
 				{ label: getAgentFullName(entity) }
@@ -262,7 +264,7 @@
 	});
 
 	let metadata = $derived.by(() => {
-		const items: { icon: typeof Calendar; text: string; class: string }[] = [];
+		const items: { icon: typeof Calendar; text: string; class: string; title?: string }[] = [];
 
 		const startTime = entity.start_time;
 		const duration = entity.duration_seconds;
@@ -288,11 +290,20 @@
 			});
 		}
 		if (entity.git_branches?.length) {
-			items.push({ icon: GitBranch, text: entity.git_branches.join(', '), class: '' });
+			const [branch, ...others] = entity.git_branches;
+			items.push({
+				icon: GitBranch,
+				text: others.length ? `${branch} +${others.length} more` : branch,
+				title: entity.git_branches.join('\n'),
+				class: ''
+			});
 		}
-		if (isMainSession(entity) && entity.models_used?.length) {
-			const models = [...new Set(entity.models_used.map(getModelDisplayName))];
-			items.push({ icon: Sparkles, text: models.join(' + '), class: '' });
+		if (!entity.ended_by && (entity.limit_hit_count ?? 0) > 0) {
+			items.push({
+				icon: Hourglass,
+				text: `hit limit ${entity.limit_hit_count}×, resumed`,
+				class: ''
+			});
 		}
 		// The title is the agent's name, so the full id is listed here for copying.
 		if (isSubagentSession(entity) && title !== entity.agent_id) {
@@ -357,15 +368,11 @@
 	);
 </script>
 
-<!-- A failed ending gets the banner below the title; a resumed limit stays a quiet note here -->
-{#snippet endedBy()}
-	{#if !entity.ended_by && (entity.limit_hit_count ?? 0) > 0}
-		<span class="text-xs text-[var(--text-muted)]">
-			hit limit {entity.limit_hit_count}×, resumed
-		</span>
-	{/if}
+{#snippet models()}
+	<ModelBadge models={modelIds} max={4} size="md" />
 {/snippet}
 
+<!-- A failed ending gets a banner below the title -->
 {#snippet endingNotice()}
 	{#if ending}
 		<div
@@ -401,128 +408,100 @@
 	{/if}
 {/snippet}
 
-<!-- Agent Session Header with colored background -->
 {#if isSubagentSession(entity) && colorVars}
-	<div
-		class="rounded-lg p-4 -mx-4 mb-4"
-		style="background: {colorVars.subtle}; border: 1px solid color-mix(in srgb, {colorVars.color} 20%, transparent);"
-	>
-		<div class="space-y-4">
-			<!-- Header Row -->
-			<PageHeader {title} {breadcrumbs} {subtitle} {metadata} class="mb-0">
-				{#snippet badges()}
-					{#if effectiveSubagentType && typeIcon && !titleIsType}
-						{@const TypeIconComponent = typeIcon}
-						<a
-							href="/agents/{encodeURIComponent(
-								effectiveSubagentType
-							)}?tab=history&project={encodeURIComponent(encodedName)}"
-							class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full transition-opacity hover:opacity-80"
-							style="background: color-mix(in srgb, {colorVars.color} 15%, var(--bg-base)); border: 1px solid color-mix(in srgb, {colorVars.color} 40%, transparent);"
-							title="View all sessions using {getSubagentTypeDisplayName(
-								effectiveSubagentType
-							)}"
-						>
-							<TypeIconComponent
-								size={14}
-								strokeWidth={2}
-								style="color: {colorVars.color}"
-							/>
-							<span class="text-xs font-medium" style="color: {colorVars.color}">
-								{getSubagentTypeDisplayName(effectiveSubagentType)}
-							</span>
-						</a>
-					{/if}
-					{#each agentTags as tag, i (i)}
-						<span
-							class="rounded bg-[var(--bg-base)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] [overflow-wrap:anywhere]"
-						>
-							{tag}
-						</span>
-					{/each}
-					{@render endedBy()}
-				{/snippet}
-				{#snippet headerRight()}
-					<div class="flex items-center gap-2">
-						{#if showRefreshIndicator}
-							<div
-								class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--info)]/10 border border-[var(--info)]/30"
-								title="Syncing live data..."
-								transition:fade={{ duration: 200 }}
-							>
-								<RefreshCw
-									size={12}
-									strokeWidth={2.5}
-									class="text-[var(--info)] animate-spin"
-								/>
-								<span class="text-xs font-medium text-[var(--info)]">
-									Syncing
-								</span>
-							</div>
-						{/if}
-						<!-- Show subagent's own status (running/completed/error), not parent session's -->
-						{#if subagentLiveStatus}
-							{@const displayStatus =
-								enhancedSubagentStatus || subagentLiveStatus.status}
-							{@const config =
-								displayStatus === 'active'
-									? statusConfig['active']
-									: displayStatus === 'idle'
-										? statusConfig['idle']
-										: subagentStatusConfig[subagentLiveStatus.status]}
-							<div
-								class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full"
-								style="background: color-mix(in srgb, {config.color} 10%, transparent); border: 1px solid color-mix(in srgb, {config.color} 30%, transparent);"
-								title="Agent status: {subagentLiveStatus.status}"
-							>
-								<span
-									class="w-2 h-2 rounded-full"
-									class:animate-pulse={config.pulse}
-									style="background: {config.color}"
-								></span>
-								<span
-									class="text-xs font-medium uppercase tracking-wide"
-									style="color: {config.textColor ?? config.color}"
-								>
-									{config.label}
-								</span>
-							</div>
-						{/if}
-					</div>
-				{/snippet}
-			</PageHeader>
-
-			{@render endingNotice()}
-
-			<!-- Navigation Links -->
-			<div class="flex items-center gap-2">
-				<a
-					href="/projects/{encodedName}/{sessionSlug}?tab=agents"
-					class="inline-flex items-center gap-2 px-3 py-1.5 text-sm font-medium rounded-md border transition-colors hover:opacity-90"
-					style="background: color-mix(in srgb, {colorVars.color} 10%, var(--bg-base)); border-color: color-mix(in srgb, {colorVars.color} 30%, transparent); color: {colorVars.color};"
-				>
-					<ArrowLeft size={16} strokeWidth={2} />
-					Back to Session
-				</a>
-				{#if effectiveSubagentType}
+	<div class="space-y-4">
+		<PageHeader {title} {breadcrumbs} {subtitle} {metadata} metaLead={models} class="mb-0">
+			{#snippet badges()}
+				{#if effectiveSubagentType && typeIcon && !titleIsType}
+					{@const TypeIconComponent = typeIcon}
 					<a
 						href="/agents/{encodeURIComponent(
 							effectiveSubagentType
 						)}?tab=history&project={encodeURIComponent(encodedName)}"
-						class="inline-flex items-center gap-2 px-3 py-1.5 text-sm font-medium rounded-md border transition-colors hover:opacity-90"
-						style="background: color-mix(in srgb, {colorVars.color} 10%, var(--bg-base)); border-color: color-mix(in srgb, {colorVars.color} 30%, transparent); color: {colorVars.color};"
+						class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full transition-opacity hover:opacity-80"
+						style="background: color-mix(in srgb, {colorVars.color} 15%, var(--bg-base)); border: 1px solid color-mix(in srgb, {colorVars.color} 40%, transparent);"
+						title="View all sessions using {getSubagentTypeDisplayName(
+							effectiveSubagentType
+						)}"
 					>
-						<Bot size={16} strokeWidth={2} />
-						All {getSubagentTypeDisplayName(effectiveSubagentType)} Sessions
+						<TypeIconComponent
+							size={14}
+							strokeWidth={2}
+							style="color: {colorVars.color}"
+						/>
+						<span class="text-xs font-medium" style="color: {colorVars.color}">
+							{getSubagentTypeDisplayName(effectiveSubagentType)}
+						</span>
 					</a>
 				{/if}
-			</div>
-		</div>
+				{#each agentTags as tag, i (i)}
+					<span
+						class="rounded bg-[var(--bg-base)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+					>
+						{tag}
+					</span>
+				{/each}
+			{/snippet}
+			{#snippet headerRight()}
+				<div class="flex flex-wrap items-center gap-2">
+					<a
+						href="/projects/{encodedName}/{sessionSlug}?tab=agents"
+						class="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
+					>
+						<ArrowLeft size={12} strokeWidth={2} />
+						All subagents
+					</a>
+					{#if showRefreshIndicator}
+						<div
+							class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--info)]/10 border border-[var(--info)]/30"
+							title="Syncing live data..."
+							transition:fade={{ duration: 200 }}
+						>
+							<RefreshCw
+								size={12}
+								strokeWidth={2.5}
+								class="text-[var(--info)] animate-spin"
+							/>
+							<span class="text-xs font-medium text-[var(--info)]"> Syncing </span>
+						</div>
+					{/if}
+					<!-- Show subagent's own status (running/completed/error), not parent session's -->
+					{#if subagentLiveStatus}
+						{@const displayStatus = enhancedSubagentStatus || subagentLiveStatus.status}
+						{@const config =
+							displayStatus === 'active'
+								? statusConfig['active']
+								: displayStatus === 'idle'
+									? statusConfig['idle']
+									: subagentStatusConfig[subagentLiveStatus.status]}
+						<div
+							class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full"
+							style="background: color-mix(in srgb, {config.color} 10%, transparent); border: 1px solid color-mix(in srgb, {config.color} 30%, transparent);"
+							title="Agent status: {subagentLiveStatus.status}"
+						>
+							<span
+								class="w-2 h-2 rounded-full"
+								class:animate-pulse={config.pulse}
+								style="background: {config.color}"
+							></span>
+							<span
+								class="text-xs font-medium uppercase tracking-wide"
+								style="color: {config.textColor ?? config.color}"
+							>
+								{config.label}
+							</span>
+						</div>
+					{/if}
+				</div>
+			{/snippet}
+		</PageHeader>
+
+		{@render endingNotice()}
 	</div>
 {:else}
 	<!-- Regular Session Header -->
 	<div class="space-y-4">
-		<PageHeader {title} {breadcrumbs} {subtitle} {metadata} class="mb-0">
+		<PageHeader {title} {breadcrumbs} {subtitle} {metadata} metaLead={models} class="mb-0">
 			{#snippet badges()}
 				<!-- Badges Container - keeps slug and compaction badges side by side -->
 				<div class="flex items-center gap-2 flex-wrap">
@@ -536,39 +515,6 @@
 						>
 							<RefreshCw size={14} strokeWidth={2.5} class="animate-spin" />
 						</span>
-					{/if}
-					{@render endedBy()}
-					<!-- Compaction Badge (if session was compacted) -->
-					{#if isMainSession(entity) && entity.was_compacted}
-						{@const compactionCount = entity.compaction_summary_count || 1}
-						{@const lastCompaction =
-							entity.compaction_summaries?.[entity.compaction_summaries.length - 1]}
-						{@const trigger =
-							typeof lastCompaction === 'object' ? lastCompaction?.trigger : null}
-						{@const preTokens =
-							typeof lastCompaction === 'object' ? lastCompaction?.pre_tokens : null}
-						<div
-							class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--nav-orange-subtle)] border border-[var(--nav-orange)]/30"
-							title="Context was compacted {compactionCount} time{compactionCount > 1
-								? 's'
-								: ''}{trigger ? ` (${trigger})` : ''}{preTokens
-								? ` - ${formatTokens(preTokens)} tokens before`
-								: ''}"
-						>
-							<Zap size={12} strokeWidth={2} class="text-[var(--nav-orange)]" />
-							<span class="text-xs font-medium text-[var(--nav-orange)]">
-								{#if trigger === 'auto'}
-									Auto Compacted
-								{:else if trigger === 'manual'}
-									Compacted
-								{:else}
-									Compacted
-								{/if}
-								{#if compactionCount > 1}
-									<span class="opacity-70">×{compactionCount}</span>
-								{/if}
-							</span>
-						</div>
 					{/if}
 					<!-- Desktop Badge (if session is from Claude Desktop) -->
 					{#if isMainSession(entity) && entity.session_source === 'desktop'}
@@ -652,7 +598,9 @@
 							onclick={() => handleCopy('uuid', mainSessionUuid!)}
 							aria-label="Copy session ID"
 							class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-muted)] border border-transparent hover:border-[var(--border)] transition-colors font-mono"
-							title="Copy full session ID: {mainSessionUuid}"
+							title="Copy full session ID: {mainSessionUuid}{entity.slug
+								? `\nSlug: ${entity.slug}`
+								: ''}"
 						>
 							<Copy size={11} strokeWidth={2} />
 							{#if copiedTarget === 'uuid'}

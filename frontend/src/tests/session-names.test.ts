@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import type { LiveSessionSummary, SessionDetail, SessionWithContext } from '$lib/api-types';
-import { getSessionDisplayLabel, getSessionUrlIdentifier } from '$lib/utils/sessionIdentifier';
+import { getSessionPathSegment, getSessionUrlIdentifier } from '$lib/utils/sessionIdentifier';
 import { installMemoryStorage } from './fixtures/memory-storage';
 
 const goto = vi.hoisted(() => vi.fn());
@@ -97,7 +97,7 @@ describe('URL identifiers', () => {
 			ID_A.slice(0, 12)
 		);
 		// toSessionWithContext turns a missing slug into ''
-		expect(getSessionDisplayLabel(ID_A, '', '')).toBe(ID_A.slice(0, 12));
+		expect(getSessionPathSegment(ID_A, '', '')).toBe(ID_A.slice(0, 12));
 	});
 });
 
@@ -187,11 +187,21 @@ describe('ConversationHeader', () => {
 			}
 		});
 
-	it('shows the name as title and last breadcrumb, and keeps the slug badge', () => {
-		const { getByRole, getAllByText, getByTitle } = header({ session_name: NAME });
+	it('shows the name as title and last breadcrumb, and no slug beside it', () => {
+		const { getByRole, getAllByText, getByLabelText, queryByText } = header({
+			session_name: NAME
+		});
 		expect(getByRole('heading', { level: 1 })).toHaveTextContent(NAME);
 		expect(getAllByText(NAME)).toHaveLength(2);
-		expect(getByTitle('Session slug: calm-fox')).toBeInTheDocument();
+		expect(queryByText('calm-fox')).toBeNull();
+		expect(getByLabelText('Copy session ID').title).toContain('Slug: calm-fox');
+	});
+
+	it('names every model it ran on, most used first', () => {
+		const { getByTitle } = header({ models_used: ['claude-fable-5-1', 'claude-opus-5-5'] });
+		expect(
+			getByTitle('Models, most used first: Fable 5.1, Opus 5.5')
+		).toHaveTextContent(/Fable 5\.1\s*Opus 5\.5/);
 	});
 
 	it('shows a name with markup as plain text', () => {
