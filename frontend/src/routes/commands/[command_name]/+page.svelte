@@ -2,10 +2,7 @@
 	import { navigating } from '$app/stores';
 	import {
 		Terminal,
-		Play,
-		FolderOpen,
 		Zap,
-		Package,
 		Puzzle,
 		FileText,
 		TrendingUp,
@@ -26,6 +23,7 @@
 	import { renderMarkdownEffect, stripFrontmatter, getCommandCategoryColorVars, getCommandCategoryLabel, getCommandChartHex, getPluginColorVars, getPluginChartHex, getProjectNameFromEncoded, toSessionWithContext } from '$lib/utils';
 	import SkeletonBox from '$lib/components/skeleton/SkeletonBox.svelte';
 	import SkeletonText from '$lib/components/skeleton/SkeletonText.svelte';
+	import SkeletonStatsGrid from '$lib/components/skeleton/SkeletonStatsGrid.svelte';
 	import { SkeletonGlobalSessionCard } from '$lib/components/skeleton';
 	import type { StatItem, SessionWithContext } from '$lib/api-types';
 
@@ -75,30 +73,22 @@
 			? [
 					{
 						title: 'Total Calls',
-						value: detail.calls.toLocaleString(),
-						icon: Play,
-						color: 'blue'
+						value: detail.calls.toLocaleString()
 					},
 					{
 						title: 'Sessions',
-						value: detail.session_count,
-						icon: FolderOpen,
-						color: 'green'
+						value: detail.session_count
 					},
 					{
 						title: 'Manual Rate',
 						value:
 							barTotal > 0
 								? Math.round((manualCalls / barTotal) * 100) + '%'
-								: '—',
-						icon: Zap,
-						color: 'purple'
+								: '—'
 					},
 					{
 						title: 'Category',
-						value: categoryLabel,
-						icon: Package,
-						color: 'teal'
+						value: categoryLabel
 					}
 				]
 			: []
@@ -171,16 +161,7 @@
 					<SkeletonText width="150px" size="xl" />
 				</div>
 			</div>
-			<div class="rounded-2xl p-8 border border-[var(--border)]">
-				<div class="grid grid-cols-4 gap-6">
-					{#each Array(4) as _}
-						<div class="space-y-2">
-							<SkeletonText width="80px" size="xs" />
-							<SkeletonText width="60px" size="lg" />
-						</div>
-					{/each}
-				</div>
-			</div>
+			<SkeletonStatsGrid count={4} />
 			<div class="flex items-center justify-between">
 				<SkeletonBox width="200px" height="36px" rounded="lg" />
 				<SkeletonText width="120px" size="sm" />
@@ -244,51 +225,42 @@
 		</PageHeader>
 
 		<!-- Hero Stats -->
-		<div
-			class="relative overflow-hidden rounded-2xl p-8 border border-[var(--border)]"
-			style="background: linear-gradient(135deg, color-mix(in srgb, {pluginColors.color} 3%, transparent) 0%, color-mix(in srgb, {pluginColors.color} 8%, transparent) 100%);"
-		>
-			<div
-				class="absolute -top-24 -right-24 w-96 h-96 opacity-10 rounded-full blur-3xl pointer-events-none"
-				style="background-color: {pluginColors.color};"
-			></div>
-			<div class="relative space-y-4">
-				<StatsGrid {stats} columns={4} />
+		<div class="space-y-4">
+			<StatsGrid {stats} />
 
-				{#if hasInvocationBreakdown}
-					<div class="flex items-center gap-4 px-1">
-						<span class="text-[10px] uppercase tracking-wider font-semibold text-[var(--text-muted)] shrink-0">Invocations</span>
-						<div class="flex-1 flex items-center gap-3">
-							<div class="flex h-2.5 rounded-full overflow-hidden bg-[var(--bg-muted)] flex-1 max-w-xs">
-								{#if manualPercent > 0}
-									<div
-										class="bg-[var(--info)] transition-all duration-300"
-										style="width: {manualPercent}%"
-										title="Manual: {manualCalls}"
-									></div>
-								{/if}
-								{#if autoPercent > 0}
-									<div
-										class="bg-[var(--accent)] transition-all duration-300"
-										style="width: {autoPercent}%"
-										title="Auto: {autoCalls}"
-									></div>
-								{/if}
-							</div>
-							<div class="flex items-center gap-3 text-[10px] text-[var(--text-secondary)]">
-								<span class="flex items-center gap-1">
-									<span class="w-2 h-2 rounded-full bg-[var(--info)]"></span>
-									Manual: {manualCalls}
-								</span>
-								<span class="flex items-center gap-1">
-									<span class="w-2 h-2 rounded-full bg-[var(--accent)]"></span>
-									Auto: {autoCalls}
-								</span>
-							</div>
+			{#if hasInvocationBreakdown}
+				<div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-1">
+					<span class="shrink-0 text-xs text-[var(--text-secondary)]">Invocations</span>
+					<div class="flex min-w-0 flex-1 basis-60 flex-wrap items-center gap-x-3 gap-y-2">
+						<div class="flex h-1.5 min-w-32 max-w-xs flex-1 overflow-hidden rounded-full bg-[var(--bg-muted)]">
+							{#if manualPercent > 0}
+								<div
+									class="bg-[var(--info)] transition-all duration-300"
+									style="width: {manualPercent}%"
+									title="Manual: {manualCalls}"
+								></div>
+							{/if}
+							{#if autoPercent > 0}
+								<div
+									class="bg-[var(--accent)] transition-all duration-300"
+									style="width: {autoPercent}%"
+									title="Auto: {autoCalls}"
+								></div>
+							{/if}
+						</div>
+						<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]">
+							<span class="flex items-center gap-1">
+								<span class="w-2 h-2 rounded-full bg-[var(--info)]"></span>
+								Manual: {manualCalls}
+							</span>
+							<span class="flex items-center gap-1">
+								<span class="w-2 h-2 rounded-full bg-[var(--accent)]"></span>
+								Auto: {autoCalls}
+							</span>
 						</div>
 					</div>
-				{/if}
-			</div>
+				</div>
+			{/if}
 		</div>
 
 		<!-- Description -->
@@ -314,7 +286,7 @@
 		{/if}
 
 		<!-- Tab Navigation -->
-		<div class="flex items-center justify-between">
+		<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
 			<SegmentedControl options={tabOptions} bind:value={activeTab} />
 			{#if detail.last_used}
 				<span class="text-sm text-[var(--text-muted)]">

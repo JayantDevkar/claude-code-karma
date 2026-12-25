@@ -10,6 +10,7 @@
 	interface MetadataItem {
 		icon?: ComponentType;
 		text: string;
+		title?: string;
 		class?: string;
 		href?: string;
 	}
@@ -22,7 +23,11 @@
 		iconColorRaw?: { color: string; subtle: string }; // Raw color values (e.g., OKLCH)
 		breadcrumbs?: Breadcrumb[];
 		subtitle?: string;
+		/** For a subtitle that is a path or an id */
+		subtitleMono?: boolean;
 		metadata?: MetadataItem[];
+		/** First on the facts line, before metadata */
+		metaLead?: Snippet;
 		badges?: Snippet;
 		headerRight?: Snippet;
 		class?: string;
@@ -36,6 +41,8 @@
 		iconColorRaw,
 		breadcrumbs = [],
 		subtitle,
+		subtitleMono = false,
+		metaLead,
 		metadata = [],
 		badges,
 		headerRight,
@@ -46,7 +53,9 @@
 <div class={className}>
 	<!-- Breadcrumb Navigation -->
 	{#if breadcrumbs.length > 0}
-		<div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text-secondary)] mb-4">
+		<div
+			class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text-secondary)] mb-4"
+		>
 			{#each breadcrumbs as crumb, i}
 				{#if i > 0}
 					<span class="text-[var(--text-faint)]">/</span>
@@ -60,7 +69,8 @@
 						{crumb.label}
 					</a>
 				{:else}
-					<span class="min-w-0 [overflow-wrap:anywhere] text-[var(--text-primary)] font-medium"
+					<span
+						class="min-w-0 [overflow-wrap:anywhere] text-[var(--text-primary)] font-medium"
 						>{crumb.label}</span
 					>
 				{/if}
@@ -70,7 +80,7 @@
 
 	<!-- Page Header -->
 	<div class="mb-6 pb-6 border-b border-[var(--border)]">
-		<div class="flex flex-wrap sm:flex-nowrap items-start gap-4">
+		<div class="flex flex-wrap items-start gap-4">
 			<!-- Icon -->
 			{#if iconName || LucideIcon}
 				<div
@@ -96,10 +106,11 @@
 			{/if}
 
 			<!-- Title and Content -->
-			<div class="flex-1 min-w-0">
-				<div class="flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2 mb-2">
+			<!-- The basis is the least width a title keeps before the actions wrap below it -->
+			<div class="min-w-0 grow basis-48 sm:basis-80">
+				<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
 					<h1
-						class="min-w-0 text-2xl font-semibold tracking-tight text-[var(--text-primary)] [overflow-wrap:anywhere]"
+						class="max-w-full min-w-0 text-2xl font-semibold tracking-tight text-balance break-words text-[var(--text-primary)]"
 					>
 						{title}
 					</h1>
@@ -108,26 +119,21 @@
 					{/if}
 				</div>
 				{#if subtitle}
-					<span
-						class="
-							inline-flex max-w-full [overflow-wrap:anywhere]
-							px-2 py-0.5
-							text-xs font-mono
-							text-[var(--text-muted)]
-							bg-[var(--bg-muted)]
-							rounded-[var(--radius-sm)]
-						">{subtitle}</span
+					<p
+						class="mt-1 max-w-[65ch] [overflow-wrap:anywhere] text-[var(--text-muted)] {subtitleMono
+							? 'font-mono text-xs'
+							: 'text-sm'}"
 					>
+						{subtitle}
+					</p>
 				{/if}
 
-				{#if metadata.length > 0}
+				{#if metadata.length > 0 || metaLead}
 					<div
-						class="flex items-center gap-3 text-xs text-[var(--text-muted)] mt-3 flex-wrap"
+						class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[var(--text-muted)]"
 					>
-						{#each metadata as item, i}
-							{#if i > 0}
-								<span class="text-[var(--text-faint)]">•</span>
-							{/if}
+						{@render metaLead?.()}
+						{#each metadata as item, i (i)}
 							{#if item.href}
 								<a
 									href={item.href}
@@ -136,17 +142,22 @@
 								>
 									{#if item.icon}
 										{@const ItemIcon = item.icon}
-										<ItemIcon size={12} strokeWidth={2} />
+										<ItemIcon size={12} strokeWidth={2} class="shrink-0" />
 									{/if}
-									<span>{item.text}</span>
+									<span class="min-w-0 [overflow-wrap:anywhere]">{item.text}</span
+									>
 								</a>
 							{:else}
-								<div class="flex items-center gap-1.5 {item.class || ''}">
+								<div
+									class="flex min-w-0 items-center gap-1.5 {item.class || ''}"
+									title={item.title}
+								>
 									{#if item.icon}
 										{@const ItemIcon = item.icon}
-										<ItemIcon size={12} strokeWidth={2} />
+										<ItemIcon size={12} strokeWidth={2} class="shrink-0" />
 									{/if}
-									<span>{item.text}</span>
+									<span class="min-w-0 [overflow-wrap:anywhere]">{item.text}</span
+									>
 								</div>
 							{/if}
 						{/each}
@@ -156,7 +167,7 @@
 
 			<!-- Right Side Content (e.g., Model Badge) -->
 			{#if headerRight}
-				<div class="w-full sm:w-auto sm:shrink-0">
+				<div class="max-w-full">
 					{@render headerRight()}
 				</div>
 			{/if}

@@ -112,7 +112,7 @@
 	);
 </script>
 
-<div class="max-w-6xl mx-auto p-6 flex flex-col gap-5">
+<div class="flex flex-col gap-5">
 	<PageHeader
 		title="Tickets"
 		iconName="tickets"
@@ -150,7 +150,7 @@
 								></span>
 							{/if}
 							{opt.label}
-							<span class="font-mono text-[10px] text-[var(--text-faint)]">
+							<span class="font-mono text-[11px] text-[var(--text-secondary)]">
 								{opt.id === '' ? counts.all : counts[opt.id]}
 							</span>
 						</button>
@@ -205,13 +205,13 @@
 								role="tab"
 								aria-selected={kActive}
 								onclick={() => setKind(opt.id)}
-								class="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] rounded transition-colors
+								class="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs rounded transition-colors
 									{kActive
 									? 'bg-[var(--bg-base)] text-[var(--text-primary)] font-semibold shadow-[var(--shadow-sm)]'
 									: 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
 							>
 								{opt.label}
-								<span class="font-mono text-[10px] text-[var(--text-faint)]">{kCount}</span>
+								<span class="font-mono text-[11px] text-[var(--text-secondary)]">{kCount}</span>
 							</button>
 						{/each}
 					</div>
@@ -245,11 +245,11 @@
 				<div
 					class="hidden sm:grid grid-cols-[80px_minmax(0,1fr)_130px_90px_110px] gap-3.5 px-4 py-2.5 bg-[var(--bg-subtle)] border-b border-[var(--border)]"
 				>
-					<div class="text-[9px] uppercase tracking-wider font-semibold text-[var(--text-muted)]">Provider</div>
-					<div class="text-[9px] uppercase tracking-wider font-semibold text-[var(--text-muted)]">Ticket</div>
-					<div class="text-[9px] uppercase tracking-wider font-semibold text-[var(--text-muted)]">Status</div>
-					<div class="text-[9px] uppercase tracking-wider font-semibold text-[var(--text-muted)] text-right">Sessions</div>
-					<div class="text-[9px] uppercase tracking-wider font-semibold text-[var(--text-muted)]">Last linked</div>
+					<div class="text-[11px] uppercase tracking-wide font-medium text-[var(--text-muted)]">Provider</div>
+					<div class="text-[11px] uppercase tracking-wide font-medium text-[var(--text-muted)]">Ticket</div>
+					<div class="text-[11px] uppercase tracking-wide font-medium text-[var(--text-muted)]">Status</div>
+					<div class="text-[11px] uppercase tracking-wide font-medium text-[var(--text-muted)] text-right">Sessions</div>
+					<div class="text-[11px] uppercase tracking-wide font-medium text-[var(--text-muted)]">Last linked</div>
 				</div>
 
 				{#each visibleTickets as t (t.id)}
@@ -270,13 +270,13 @@
 							{#if t.title}
 								<div class="text-xs text-[var(--text-secondary)] mt-0.5 truncate">{t.title}</div>
 							{:else}
-								<div class="text-[11px] text-[var(--text-faint)] mt-0.5 italic">title not yet fetched</div>
+								<div class="text-xs text-[var(--text-secondary)] mt-0.5 italic">title not yet fetched</div>
 							{/if}
 						</div>
 
 						<!-- Phones: status and last-linked drop to a second line under the ticket. -->
 						<div
-							class="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--text-secondary)] max-sm:col-start-2 max-sm:row-start-2"
+							class="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] max-sm:col-start-2 max-sm:row-start-2"
 						>
 							{#if t.status}
 								<span
@@ -285,13 +285,13 @@
 								></span>
 								{t.status}
 							{:else}
-								<span class="text-[var(--text-faint)]">—</span>
+								<span>—</span>
 							{/if}
 						</div>
 
 						<div class="text-right max-sm:col-start-3 max-sm:row-start-1">
 							<span
-								class="inline-flex font-mono text-[11px] px-2 py-0.5 rounded-full
+								class="inline-flex font-mono text-xs px-2 py-0.5 rounded-full
 								{t.session_count > 1
 									? 'bg-[var(--accent-subtle)] text-[var(--accent)]'
 									: 'bg-[var(--bg-muted)] text-[var(--text-secondary)]'}"
@@ -301,7 +301,7 @@
 						</div>
 
 						<div
-							class="text-[11px] text-[var(--text-muted)] max-sm:col-start-3 max-sm:row-start-2 max-sm:text-right"
+							class="text-xs text-[var(--text-secondary)] max-sm:col-start-3 max-sm:row-start-2 max-sm:text-right"
 						>
 							{formatRelative(t.last_linked_at)}
 						</div>

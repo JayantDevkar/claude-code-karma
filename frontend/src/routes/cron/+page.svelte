@@ -4,7 +4,6 @@
 	import {
 		Clock,
 		Activity,
-		Archive,
 		RefreshCw,
 		Search,
 		Calendar,
@@ -12,10 +11,7 @@
 		Repeat,
 		Zap,
 		TerminalSquare,
-		Check,
-		ShieldCheck,
-		CircleHelp,
-		AlertTriangle
+		Check
 	} from 'lucide-svelte';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import StatsGrid from '$lib/components/StatsGrid.svelte';
@@ -337,7 +333,7 @@
 		subtitle="Scheduled prompts — when they ran, what they answered, and how long until TTL expires."
 		iconName="cron"
 		iconColor="--nav-purple"
-		breadcrumbs={[{ label: 'Home', href: '/' }, { label: 'Cron' }]}
+		breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Cron' }]}
 	>
 		{#snippet headerRight()}
 			<button class="rescan-btn" onclick={rescan} disabled={rescanning} aria-label="Rescan session logs">
@@ -350,17 +346,17 @@
 	<!-- Stat strip — reacts to the source toggle -->
 	<div class="stats-wrap">
 		{#if cronSource === 'system'}
-			<StatsGrid columns={3} stats={[
-				{ title: 'Crontab entries', value: systemSummary?.count ?? 0, icon: TerminalSquare, color: 'purple' },
-				{ title: 'Claude-related', value: (systemSummary?.byOrigin['claude-skill'] ?? 0) + (systemSummary?.byOrigin['claude'] ?? 0), icon: Clock, color: 'green', description: 'skills + ~/.claude scripts' },
-				{ title: 'User & system', value: (systemSummary?.byOrigin['user'] ?? 0) + (systemSummary?.byOrigin['system'] ?? 0), icon: Archive, color: 'gray' }
+			<StatsGrid stats={[
+				{ title: 'Crontab entries', value: systemSummary?.count ?? 0 },
+				{ title: 'Claude-related', value: (systemSummary?.byOrigin['claude-skill'] ?? 0) + (systemSummary?.byOrigin['claude'] ?? 0), description: 'skills + ~/.claude scripts' },
+				{ title: 'User & system', value: (systemSummary?.byOrigin['user'] ?? 0) + (systemSummary?.byOrigin['system'] ?? 0) }
 			]} />
 		{:else}
-			<StatsGrid columns={4} stats={[
-				{ title: 'Tracked', value: counts.total, icon: Clock, color: 'purple' },
-				{ title: 'Confirmed live', value: counts.confirmed, icon: ShieldCheck, color: 'green', description: 'hook verified' },
-				{ title: 'Inferred active', value: counts.inferred, icon: CircleHelp, color: 'teal', description: 'from TTL only' },
-				{ title: 'Expiring < 24h', value: counts.expiringSoon, icon: AlertTriangle, color: 'orange' }
+			<StatsGrid stats={[
+				{ title: 'Tracked', value: counts.total },
+				{ title: 'Confirmed live', value: counts.confirmed, description: 'hook verified' },
+				{ title: 'Inferred active', value: counts.inferred, description: 'from TTL only' },
+				{ title: 'Expiring < 24h', value: counts.expiringSoon }
 			]} />
 		{/if}
 	</div>
@@ -675,9 +671,6 @@
 
 <style>
 	.page-wrap {
-		max-width: 1120px;
-		margin: 0 auto;
-		padding: 32px 32px 80px;
 		display: flex;
 		flex-direction: column;
 		gap: 0;
@@ -685,12 +678,6 @@
 
 	/* ── Stat strip ────────────────────────────────────────────────────────── */
 	.stats-wrap {
-		position: relative;
-		overflow: hidden;
-		border-radius: 16px;
-		padding: 24px;
-		border: 1px solid var(--border);
-		background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.02) 0%, rgba(var(--accent-rgb), 0.06) 100%);
 		margin-bottom: 22px;
 	}
 
@@ -844,7 +831,7 @@
 	}
 
 	.search-input::placeholder {
-		color: var(--text-faint);
+		color: var(--text-muted);
 	}
 
 	.dollar {
@@ -877,7 +864,7 @@
 	.cA-group .gn {
 		font-family: var(--font-mono);
 		font-size: 11px;
-		color: var(--text-faint);
+		color: var(--text-secondary);
 		background: var(--bg-muted);
 		border-radius: 20px;
 		padding: 1px 8px;
@@ -933,7 +920,7 @@
 
 	.cron-row {
 		display: grid;
-		grid-template-columns: 18px minmax(0, 1fr) 120px 150px 132px 18px;
+		grid-template-columns: 18px minmax(0, 1fr) 136px 150px 132px 18px;
 		align-items: center;
 		gap: 14px;
 		padding: 13px 16px;
@@ -996,14 +983,14 @@
 	}
 
 	.cron-id-fallback {
-		color: var(--text-faint);
+		color: var(--text-secondary);
 		font-weight: 500;
 	}
 
 	.pill {
 		display: inline-flex;
 		align-items: center;
-		font-size: 10px;
+		font-size: 11px;
 		font-weight: 700;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
@@ -1044,7 +1031,7 @@
 	}
 
 	.cron-card.gone .cA-prompt {
-		color: var(--text-muted);
+		color: var(--text-secondary);
 	}
 
 	.cron-card.expanded .cA-prompt {
@@ -1059,15 +1046,15 @@
 		align-items: center;
 		gap: 7px;
 		margin-top: 4px;
-		font-size: 11.5px;
-		color: var(--text-muted);
+		font-size: 12px;
+		color: var(--text-secondary);
 		min-width: 0;
 	}
 
 	.cA-outcome .ot {
 		font-family: var(--font-mono);
-		font-size: 10.5px;
-		color: var(--text-faint);
+		font-size: 12px;
+		color: var(--text-secondary);
 		flex-shrink: 0;
 	}
 
@@ -1091,7 +1078,7 @@
 	}
 
 	.cA-outcome.none {
-		color: var(--text-faint);
+		color: var(--text-secondary);
 		font-style: italic;
 	}
 
@@ -1104,7 +1091,7 @@
 	}
 
 	.cA-trust .tt {
-		font-size: 10.5px;
+		font-size: 11px;
 		font-weight: 700;
 		letter-spacing: 0.04em;
 		text-transform: uppercase;
@@ -1115,16 +1102,16 @@
 	}
 
 	.cA-trust .tt.inferred {
-		color: var(--text-muted);
+		color: var(--text-secondary);
 	}
 
 	.cA-trust .tt.ended {
-		color: var(--text-faint);
+		color: var(--text-secondary);
 	}
 
 	.cA-trust .ts {
-		font-size: 10.5px;
-		color: var(--text-faint);
+		font-size: 12px;
+		color: var(--text-secondary);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
@@ -1148,8 +1135,8 @@
 	}
 
 	.cA-cad .cs {
-		font-size: 10.5px;
-		color: var(--text-faint);
+		font-size: 12px;
+		color: var(--text-secondary);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
@@ -1170,8 +1157,8 @@
 		align-items: center;
 		gap: 14px;
 		margin-left: auto;
-		font-size: 11px;
-		color: var(--text-muted);
+		font-size: 12px;
+		color: var(--text-secondary);
 	}
 
 	.legend .li {
@@ -1192,7 +1179,7 @@
 
 	.ttl-done {
 		font-size: 12.5px;
-		color: var(--text-faint);
+		color: var(--text-secondary);
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -1215,8 +1202,8 @@
 	}
 
 	.ttl-lbl {
-		font-size: 11px;
-		color: var(--text-faint);
+		font-size: 12px;
+		color: var(--text-secondary);
 	}
 
 	.ttl-bar-wrap {
@@ -1238,8 +1225,8 @@
 
 	.ttl-sub {
 		font-family: var(--font-mono);
-		font-size: 11.5px;
-		color: var(--text-faint);
+		font-size: 12px;
+		color: var(--text-secondary);
 	}
 
 	/* ── Expanded panel ────────────────────────────────────────────────────── */
@@ -1300,10 +1287,10 @@
 	}
 
 	.kv-label {
-		font-size: 10.5px;
+		font-size: 11px;
 		letter-spacing: 0.07em;
 		text-transform: uppercase;
-		color: var(--text-faint);
+		color: var(--text-secondary);
 		font-weight: 600;
 	}
 
@@ -1319,7 +1306,7 @@
 	}
 
 	.kv-dim {
-		color: var(--text-faint);
+		color: var(--text-secondary);
 	}
 
 	.session-link {
@@ -1395,12 +1382,12 @@
 	}
 
 	.fire-tl-ago {
-		font-size: 11.5px;
-		color: var(--text-faint);
+		font-size: 12px;
+		color: var(--text-secondary);
 	}
 
 	.fire-truth {
-		font-size: 10.5px;
+		font-size: 11px;
 		font-weight: 600;
 		letter-spacing: 0.04em;
 		text-transform: uppercase;
@@ -1477,8 +1464,8 @@
 	}
 
 	.empty-fine {
-		font-size: 11.5px;
-		color: var(--text-faint);
+		font-size: 12px;
+		color: var(--text-secondary);
 		margin: 0;
 	}
 
@@ -1494,11 +1481,12 @@
 	/* ── Footer hint ───────────────────────────────────────────────────────── */
 	.footer-hint {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 8px;
 		margin-top: 18px;
 		font-size: 12px;
-		color: var(--text-faint);
+		color: var(--text-secondary);
 	}
 
 	.footer-right {
@@ -1554,7 +1542,7 @@
 	/* Medium: drop the cadence column, keep trust + TTL. */
 	@media (max-width: 960px) {
 		.cron-row {
-			grid-template-columns: 18px minmax(0, 1fr) 116px 132px 18px;
+			grid-template-columns: 18px minmax(0, 1fr) 136px 132px 18px;
 		}
 
 		.cA-cad {
@@ -1566,10 +1554,24 @@
 		}
 	}
 
-	/* Small: keep the trust verdict (the point of the ledger), drop TTL. */
+	/* Small: the trust verdict moves under the prompt, TTL is dropped. */
 	@media (max-width: 760px) {
 		.cron-row {
-			grid-template-columns: 14px minmax(0, 1fr) 104px 18px;
+			grid-template-columns: 8px minmax(0, 1fr) 18px;
+			column-gap: 12px;
+			row-gap: 6px;
+		}
+
+		.cA-trust {
+			grid-area: 2 / 2;
+			flex-direction: row;
+			flex-wrap: wrap;
+			align-items: baseline;
+			column-gap: 8px;
+		}
+
+		.caret {
+			grid-area: 1 / 3;
 		}
 
 		.ttl-col {

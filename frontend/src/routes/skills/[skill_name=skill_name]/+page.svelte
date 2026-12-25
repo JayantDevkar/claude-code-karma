@@ -4,7 +4,6 @@
 	import { replaceState } from '$app/navigation';
 	import {
 		Zap,
-		Package,
 		Puzzle,
 		FileText,
 		Search,
@@ -12,7 +11,6 @@
 		List,
 		X,
 		FolderOpen,
-		Play,
 		Bot,
 		TrendingUp,
 		Layers
@@ -36,6 +34,7 @@
 	import { renderMarkdownEffect, stripFrontmatter, cleanSkillName, getPluginColorVars, getPluginChartHex, getProjectNameFromEncoded, getSkillCategoryLabel, getSkillCategoryColorVars, toSessionWithContext } from '$lib/utils';
 	import SkeletonBox from '$lib/components/skeleton/SkeletonBox.svelte';
 	import SkeletonText from '$lib/components/skeleton/SkeletonText.svelte';
+	import SkeletonStatsGrid from '$lib/components/skeleton/SkeletonStatsGrid.svelte';
 	import { SkeletonGlobalSessionCard } from '$lib/components/skeleton';
 	import type {
 		StatItem,
@@ -131,32 +130,24 @@
 			? [
 					{
 						title: 'Total Calls',
-						value: detail.calls.toLocaleString(),
-						icon: Play,
-						color: 'blue'
+						value: detail.calls.toLocaleString()
 					},
 					{
 						title: 'Sessions',
-						value: detail.session_count,
-						icon: FolderOpen,
-						color: 'green'
+						value: detail.session_count
 					},
 					{
 						title: 'Manual Invoke Rate',
 						value:
 							manualCalls + mentionedCalls > 0
 								? Math.round((manualCalls / (manualCalls + mentionedCalls)) * 100) + '%'
-								: '—',
-						icon: Zap,
-						color: 'purple'
+								: '—'
 					},
 					{
 						title: detail.is_plugin ? 'Plugin' : 'Type',
 						value: detail.is_plugin
 							? (detail.plugin?.split('@')[0] ?? 'Plugin')
-							: 'Custom',
-						icon: Package,
-						color: 'teal'
+							: 'Custom'
 					}
 				]
 			: []
@@ -485,16 +476,7 @@
 			</div>
 
 			<!-- Stats Skeleton -->
-			<div class="rounded-2xl p-8 border border-[var(--border)]">
-				<div class="grid grid-cols-4 gap-6">
-					{#each Array(4) as _}
-						<div class="space-y-2">
-							<SkeletonText width="80px" size="xs" />
-							<SkeletonText width="60px" size="lg" />
-						</div>
-					{/each}
-				</div>
-			</div>
+			<SkeletonStatsGrid count={4} />
 
 			<!-- Tab Skeleton -->
 			<div class="flex items-center justify-between">
@@ -565,74 +547,65 @@
 		</PageHeader>
 
 		<!-- Hero Stats with gradient background -->
-		<div
-			class="relative overflow-hidden rounded-2xl p-8 border border-[var(--border)]"
-			style="background: linear-gradient(135deg, color-mix(in srgb, {pluginColors.color} 3%, transparent) 0%, color-mix(in srgb, {pluginColors.color} 8%, transparent) 100%);"
-		>
-			<div
-				class="absolute -top-24 -right-24 w-96 h-96 opacity-10 rounded-full blur-3xl pointer-events-none"
-				style="background-color: {pluginColors.color};"
-			></div>
-			<div class="relative space-y-4">
-				<StatsGrid {stats} columns={4} />
+		<div class="space-y-4">
+			<StatsGrid {stats} />
 
-				{#if hasInvocationBreakdown}
-					<!-- Manual vs Auto vs Mentioned breakdown -->
-					<div class="flex items-center gap-4 px-1">
-						<span class="text-[10px] uppercase tracking-wider font-semibold text-[var(--text-muted)] shrink-0">Invocations</span>
-						<div class="flex-1 flex items-center gap-3">
-							<div class="flex h-2.5 rounded-full overflow-hidden bg-[var(--bg-muted)] flex-1 max-w-xs">
-								{#if manualPercent > 0}
-									<div
-										class="transition-all duration-300" style="background-color: var(--info); width: {manualPercent}%"
-										title="Manual: {manualCalls}"
-									></div>
-								{/if}
-								{#if commandTriggeredPercent > 0}
-									<div
-										class="transition-all duration-300" style="background-color: var(--warning); width: {commandTriggeredPercent}%"
-										title="Command-triggered: {commandTriggeredCalls}"
-									></div>
-								{/if}
-								{#if autoPercent > 0}
-									<div
-										class="transition-all duration-300" style="background-color: var(--accent); width: {autoPercent}%"
-										title="Auto: {autoCalls}"
-									></div>
-								{/if}
-								{#if mentionedPercent > 0}
-									<div
-										class="transition-all duration-300" style="background-color: var(--text-muted); width: {mentionedPercent}%"
-										title="Mentioned (not invoked): {mentionedCalls}"
-									></div>
-								{/if}
-							</div>
-							<div class="flex items-center gap-3 text-[10px] text-[var(--text-secondary)]">
+			{#if hasInvocationBreakdown}
+				<!-- Manual vs Auto vs Mentioned breakdown -->
+				<div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-1">
+					<span class="shrink-0 text-xs text-[var(--text-secondary)]">Invocations</span>
+					<div class="flex min-w-0 flex-1 basis-60 flex-wrap items-center gap-x-3 gap-y-2">
+						<div class="flex h-1.5 min-w-32 max-w-xs flex-1 overflow-hidden rounded-full bg-[var(--bg-muted)]">
+							{#if manualPercent > 0}
+								<div
+									class="transition-all duration-300" style="background-color: var(--info); width: {manualPercent}%"
+									title="Manual: {manualCalls}"
+								></div>
+							{/if}
+							{#if commandTriggeredPercent > 0}
+								<div
+									class="transition-all duration-300" style="background-color: var(--warning); width: {commandTriggeredPercent}%"
+									title="Command-triggered: {commandTriggeredCalls}"
+								></div>
+							{/if}
+							{#if autoPercent > 0}
+								<div
+									class="transition-all duration-300" style="background-color: var(--accent); width: {autoPercent}%"
+									title="Auto: {autoCalls}"
+								></div>
+							{/if}
+							{#if mentionedPercent > 0}
+								<div
+									class="transition-all duration-300" style="background-color: var(--text-muted); width: {mentionedPercent}%"
+									title="Mentioned (not invoked): {mentionedCalls}"
+								></div>
+							{/if}
+						</div>
+						<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]">
+							<span class="flex items-center gap-1">
+								<span class="w-2 h-2 rounded-full" style="background-color: var(--info);"></span>
+								Manual: {manualCalls}
+							</span>
+							<span class="flex items-center gap-1">
+								<span class="w-2 h-2 rounded-full" style="background-color: var(--accent);"></span>
+								Auto: {autoCalls}
+							</span>
+							{#if commandTriggeredCalls > 0}
 								<span class="flex items-center gap-1">
-									<span class="w-2 h-2 rounded-full" style="background-color: var(--info);"></span>
-									Manual: {manualCalls}
+									<span class="w-2 h-2 rounded-full" style="background-color: var(--warning);"></span>
+									Command-triggered: {commandTriggeredCalls}
 								</span>
+							{/if}
+							{#if mentionedCalls > 0}
 								<span class="flex items-center gap-1">
-									<span class="w-2 h-2 rounded-full" style="background-color: var(--accent);"></span>
-									Auto: {autoCalls}
+									<span class="w-2 h-2 rounded-full" style="background-color: var(--text-muted);"></span>
+									Mentioned (not invoked): {mentionedCalls}
 								</span>
-								{#if commandTriggeredCalls > 0}
-									<span class="flex items-center gap-1">
-										<span class="w-2 h-2 rounded-full" style="background-color: var(--warning);"></span>
-										Command-triggered: {commandTriggeredCalls}
-									</span>
-								{/if}
-								{#if mentionedCalls > 0}
-									<span class="flex items-center gap-1">
-										<span class="w-2 h-2 rounded-full" style="background-color: var(--text-muted);"></span>
-										Mentioned <span class="opacity-60">(Not invoked)</span>: {mentionedCalls}
-									</span>
-								{/if}
-							</div>
+							{/if}
 						</div>
 					</div>
-				{/if}
-			</div>
+				</div>
+			{/if}
 		</div>
 
 		<!-- Skill Definition -->
@@ -651,7 +624,7 @@
 		{/if}
 
 		<!-- Tab Navigation -->
-		<div class="flex items-center justify-between">
+		<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
 			<SegmentedControl options={tabOptions} bind:value={activeTab} />
 			{#if detail.last_used}
 				<span class="text-sm text-[var(--text-muted)]">

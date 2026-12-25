@@ -55,6 +55,14 @@ def parse_http_date(date_str: str) -> Optional[datetime]:
 
 # === ETag Utilities ===
 
+# Bump when a response built from transcripts changes shape: a finished session's file never does.
+RESPONSE_FORMAT_VERSION = 1
+
+
+def _file_etag(file_state: str) -> str:
+    """Quoted ETag over file paths and mtimes, tied to the response format version."""
+    return generate_etag(f"v{RESPONSE_FORMAT_VERSION}|{file_state}".encode())
+
 
 def generate_etag(content: bytes) -> str:
     """
@@ -85,8 +93,7 @@ def file_based_etag(file_path: Path) -> Optional[str]:
     if not file_path.exists():
         return None
     mtime = file_path.stat().st_mtime
-    hash_input = f"{file_path}:{mtime}".encode()
-    return f'"{hashlib.md5(hash_input).hexdigest()}"'
+    return _file_etag(f"{file_path}:{mtime}")
 
 
 def get_file_mtime(file_path: Path) -> Optional[datetime]:
@@ -132,7 +139,7 @@ def get_file_cache_info(
             continue
         hash_input += f"|{path}:{related_mtime}"
         mtime = max(mtime, related_mtime)
-    etag = f'"{hashlib.md5(hash_input.encode()).hexdigest()}"'
+    etag = _file_etag(hash_input)
     last_modified = datetime.fromtimestamp(mtime, tz=timezone.utc)
     return etag, last_modified
 

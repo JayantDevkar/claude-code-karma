@@ -4,7 +4,6 @@
 		MessageSquare,
 		Users,
 		Clock,
-		Sparkles,
 		GitBranch,
 		Folder,
 		Monitor,
@@ -14,15 +13,14 @@
 	} from 'lucide-svelte';
 	import type { SessionWithContext, LiveSessionSummary } from '$lib/api-types';
 	import EndedByBadge from './EndedByBadge.svelte';
+	import ModelBadge from './ModelBadge.svelte';
+	import { getModelColor } from '$lib/utils/model-names';
 	import { projectHrefFromSession } from '$lib/utils/project-url';
 	import { getSessionPathSegment } from '$lib/utils/sessionIdentifier';
 	import { statusConfig } from '$lib/live-session-config';
 	import {
 		formatRelativeTime,
 		formatDuration as formatDurationUtil,
-		getModelDisplayName,
-		getModelBadgeLabel,
-		getModelColor,
 		modelColorConfig,
 		getProjectNameFromEncoded,
 		currentSessionName,
@@ -153,7 +151,7 @@
 
 <a
 	href={projectHrefFromSession(session, `/${urlIdentifier}`)}
-	aria-label="Session {displayName}, {displayProjectName}, {displayMessageCount} messages{liveStatusText}"
+	aria-label="Session {shownName}, {displayProjectName}, {displayMessageCount} messages{liveStatusText}"
 	class="
 		flex flex-col h-full
 		border border-l-[3px] border-[var(--border)]
@@ -180,18 +178,6 @@
 		<!-- COMPACT MODE: Minimal layout for dense grid -->
 		<div class="p-3 pl-4">
 			<div class="flex items-center gap-2 mb-1.5">
-				<!-- Model Icon (smaller) -->
-				<div
-					class="flex h-6 w-6 items-center justify-center rounded shrink-0"
-					style="background-color: {modelColorConfig[modelColor].iconBg};"
-				>
-					<Sparkles
-						size={12}
-						strokeWidth={2}
-						class={modelColorConfig[modelColor].sparkle}
-					/>
-				</div>
-
 				<!-- Session Name (name → title → slug → uuid) -->
 				<span
 					class="text-xs font-medium truncate flex-1"
@@ -205,7 +191,10 @@
 				</span>
 
 				<!-- Time: show "ended X ago" for recently ended, otherwise start time -->
-				<span class="text-[10px] text-[var(--text-muted)] tabular-nums shrink-0" title={startedAgo}>
+				<span
+					class="text-[10px] text-[var(--text-muted)] tabular-nums shrink-0"
+					title={startedAgo}
+				>
 					{#if isRecentlyEnded && liveSession?.updated_at}
 						ended {formatRelativeTime(liveSession.updated_at)}
 					{:else}
@@ -215,25 +204,26 @@
 			</div>
 
 			<!-- Project + Key Stats -->
-			<div class="flex items-center gap-2 text-[10px] text-[var(--text-muted)]">
+			<div class="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
+				<ModelBadge models={session.models_used ?? []} />
 				<div class="flex items-center gap-1 truncate">
 					<Folder size={10} strokeWidth={2} />
 					<span class="truncate" title={displayProjectName}>{displayProjectName}</span>
 				</div>
 				<span class="text-[var(--text-faint)]">·</span>
 				<div class="flex items-center gap-1">
-					<MessageSquare size={10} strokeWidth={2} class="text-[var(--nav-blue)]" />
+					<MessageSquare size={10} strokeWidth={2} class="text-[var(--text-muted)]" />
 					<span class="tabular-nums">{displayMessageCount}</span>
 				</div>
 				{#if session.cost_with_subagents}
 					<div class="flex items-center gap-1" title={costTitle}>
-						<Coins size={10} strokeWidth={2} class="text-[var(--nav-green)]" />
+						<Coins size={10} strokeWidth={2} class="text-[var(--text-muted)]" />
 						<span class="tabular-nums">{formatCost(session.cost_with_subagents)}</span>
 					</div>
 				{/if}
 				{#if displaySubagentCount > 0}
 					<div class="flex items-center gap-1">
-						<Users size={10} strokeWidth={2} class="text-[var(--nav-purple)]" />
+						<Users size={10} strokeWidth={2} class="text-[var(--text-muted)]" />
 						<span class="tabular-nums">{displaySubagentCount}</span>
 					</div>
 				{/if}
@@ -245,7 +235,9 @@
 				</p>
 			{/if}
 			{#if session.ended_by || session.session_source === 'desktop' || session.machine || showSubagentBadge}
-				<div class="flex flex-wrap items-center gap-2 mt-1 text-[10px] text-[var(--text-muted)] min-w-0">
+				<div
+					class="flex flex-wrap items-center gap-2 mt-1 text-[10px] text-[var(--text-muted)] min-w-0"
+				>
 					<EndedByBadge endedBy={session.ended_by} resetsAt={session.ended_resets_at} />
 					{#if session.session_source === 'desktop'}
 						<div class="flex items-center gap-0.5" title="Claude Desktop session">
@@ -276,18 +268,6 @@
 		<!-- HEADER ZONE: Primary identification -->
 		<div class="p-4 pb-3 pl-5">
 			<div class="flex items-start gap-3">
-				<!-- Model Icon with colored background -->
-				<div
-					class="flex h-8 w-8 items-center justify-center rounded-lg shrink-0 transition-colors"
-					style="background-color: {modelColorConfig[modelColor].iconBg};"
-				>
-					<Sparkles
-						size={16}
-						strokeWidth={2}
-						class={modelColorConfig[modelColor].sparkle}
-					/>
-				</div>
-
 				<div class="flex-1 min-w-0">
 					<div class="flex items-start justify-between gap-2 mb-0.5">
 						<div class="flex items-center gap-2 min-w-0">
@@ -303,7 +283,10 @@
 							</span>
 						</div>
 						<!-- Time: show "ended X ago" for recently ended, otherwise start time -->
-						<span class="text-xs text-[var(--text-muted)] tabular-nums shrink-0" title={startedAgo}>
+						<span
+							class="text-xs text-[var(--text-muted)] tabular-nums shrink-0"
+							title={startedAgo}
+						>
 							{#if isRecentlyEnded && liveSession?.updated_at}
 								ended {formatRelativeTime(liveSession.updated_at)}
 							{:else}
@@ -312,26 +295,35 @@
 						</span>
 					</div>
 
-					<!-- Project Badge -->
-					<div class="flex items-center gap-1.5">
-						<Folder size={12} strokeWidth={2} class="text-[var(--text-muted)]" />
-						<span class="text-xs font-medium text-[var(--text-secondary)] truncate">
-							{displayProjectName}
-						</span>
-					</div>
-
-					<!-- Branch Badge (when available) -->
-					{#if hasBranch}
-						<div class="flex items-center gap-1.5 mt-0.5">
-							<GitBranch size={12} strokeWidth={2} class="text-[var(--nav-teal)]" />
-							<span
-								class="text-xs text-[var(--text-muted)] truncate max-w-[200px]"
-								title={session.git_branches[0]}
-							>
-								{session.git_branches[0]}
+					<!-- What it ran on and where -->
+					<div class="mt-1 flex min-w-0 items-center gap-2">
+						<ModelBadge models={session.models_used ?? []} />
+						<div class="flex min-w-0 items-center gap-1" title={displayProjectName}>
+							<Folder
+								size={12}
+								strokeWidth={2}
+								class="shrink-0 text-[var(--text-muted)]"
+							/>
+							<span class="truncate text-xs text-[var(--text-secondary)]">
+								{displayProjectName}
 							</span>
 						</div>
-					{/if}
+						{#if hasBranch}
+							<div
+								class="flex min-w-0 items-center gap-1"
+								title={session.git_branches[0]}
+							>
+								<GitBranch
+									size={12}
+									strokeWidth={2}
+									class="shrink-0 text-[var(--text-muted)]"
+								/>
+								<span class="truncate text-xs text-[var(--text-muted)]">
+									{session.git_branches[0]}
+								</span>
+							</div>
+						{/if}
+					</div>
 				</div>
 			</div>
 		</div>
@@ -356,20 +348,23 @@
 			<!-- Stats Group: flex-1 squeezes the stats before the badges drop to their own row -->
 			<div class="flex flex-1 items-center gap-3">
 				<div class="flex items-center gap-1" title="{displayMessageCount} messages">
-					<MessageSquare size={13} strokeWidth={2} class="text-[var(--nav-blue)]" />
+					<MessageSquare size={13} strokeWidth={2} class="text-[var(--text-muted)]" />
 					<span class="tabular-nums font-medium">{displayMessageCount}</span>
 				</div>
 
 				{#if durationDisplay}
-					<div class="flex items-center gap-1 whitespace-nowrap" title="Duration: {durationDisplay}">
-						<Clock size={13} strokeWidth={2} class="text-[var(--nav-orange)]" />
+					<div
+						class="flex items-center gap-1 whitespace-nowrap"
+						title="Duration: {durationDisplay}"
+					>
+						<Clock size={13} strokeWidth={2} class="text-[var(--text-muted)]" />
 						<span class="tabular-nums font-medium">{durationDisplay}</span>
 					</div>
 				{/if}
 
 				{#if displaySubagentCount > 0}
 					<div class="flex items-center gap-1" title="{displaySubagentCount} agents">
-						<Users size={13} strokeWidth={2} class="text-[var(--nav-purple)]" />
+						<Users size={13} strokeWidth={2} class="text-[var(--text-muted)]" />
 						<span class="tabular-nums font-medium">{displaySubagentCount}</span>
 					</div>
 				{/if}
@@ -377,7 +372,7 @@
 				<!-- Cost incl. subagents; tokens on hover -->
 				{#if session.cost_with_subagents}
 					<div class="flex items-center gap-1" title={costTitle}>
-						<Coins size={13} strokeWidth={2} class="text-[var(--nav-green)]" />
+						<Coins size={13} strokeWidth={2} class="text-[var(--text-muted)]" />
 						<span class="tabular-nums font-medium"
 							>{formatCost(session.cost_with_subagents)}</span
 						>
@@ -427,25 +422,10 @@
 						title={`Synced from ${session.machine}`}
 					>
 						<Laptop size={10} strokeWidth={2} />
-						<span class="font-medium text-[11px] max-w-[10rem] truncate">{session.machine}</span>
+						<span class="font-medium text-[11px] max-w-[10rem] truncate"
+							>{session.machine}</span
+						>
 					</div>
-				{/if}
-				<!-- Model Badge -->
-				{#if session.models_used?.length}
-				<div
-					class="flex items-center gap-1 px-2 py-0.5 rounded-full border {modelColorConfig[
-						modelColor
-					].badge}"
-				>
-					<Sparkles
-						size={10}
-						strokeWidth={2}
-						class={modelColorConfig[modelColor].sparkle}
-					/>
-					<span class="font-medium text-[var(--text-secondary)] text-[11px]">
-						{getModelBadgeLabel(session.models_used[0] || '')}
-					</span>
-				</div>
 				{/if}
 			</div>
 		</div>

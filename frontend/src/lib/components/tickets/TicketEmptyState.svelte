@@ -114,7 +114,7 @@
 							<row.Icon size={12} class="text-[var(--text-muted)]" />
 							{row.title}
 							<span
-								class="font-mono text-[9.5px] uppercase tracking-wider px-1.5 py-[1px] rounded-sm bg-[var(--bg-muted)] text-[var(--text-muted)]"
+								class="font-mono text-[11px] uppercase tracking-wider px-1.5 py-[1px] rounded-sm bg-[var(--bg-muted)] text-[var(--text-muted)]"
 							>
 								{row.badge}
 							</span>

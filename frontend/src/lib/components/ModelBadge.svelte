@@ -1,62 +1,47 @@
 <script lang="ts">
-	import { Sparkles } from 'lucide-svelte';
-	import { getModelDisplayName, getModelDisplayNameCompact } from '$lib/utils';
+	import { modelColorConfig } from '$lib/utils';
+	import { getModelColor, getModelDisplayName } from '$lib/utils/model-names';
 
 	interface Props {
-		modelName: string;
-		variant?: 'default' | 'compact';
-		class?: string;
+		/** Model ids, most used first */
+		models: string[];
+		/** How many to name before folding the rest into "+N" */
+		max?: number;
+		/** Shown after the name, e.g. how many agents ran on it */
+		count?: number;
+		size?: 'sm' | 'md';
 	}
 
-	let { modelName, variant = 'default', class: className = '' }: Props = $props();
+	let { models, max = 1, count, size = 'sm' }: Props = $props();
 
-	const displayName = $derived(
-		variant === 'compact'
-			? getModelDisplayNameCompact(modelName)
-			: getModelDisplayName(modelName)
+	// Two dated ids of one model read as one name
+	const named = $derived([
+		...new Map(models.map((id) => [getModelDisplayName(id), id])).entries()
+	]);
+	const shown = $derived(named.slice(0, max));
+	const hidden = $derived(named.slice(max));
+	const title = $derived(
+		named.length > 1
+			? `Models, most used first: ${named.map(([name]) => name).join(', ')}`
+			: `Model: ${models[0] ?? ''}`
 	);
-
-	// Color based on model family - using CSS variable tokens
-	const colorClass = $derived.by(() => {
-		if (modelName.includes('opus'))
-			return 'bg-[var(--model-opus-subtle)] text-[var(--model-opus)] border-[var(--model-opus)]/40';
-		if (modelName.includes('sonnet'))
-			return 'bg-[var(--model-sonnet-subtle)] text-[var(--model-sonnet)] border-[var(--model-sonnet)]/40';
-		if (modelName.includes('haiku'))
-			return 'bg-[var(--model-haiku-subtle)] text-[var(--model-haiku)] border-[var(--model-haiku)]/40';
-		if (modelName.includes('fable'))
-			return 'bg-[var(--model-fable-subtle)] text-[var(--model-fable)] border-[var(--model-fable)]/40';
-		return 'bg-[var(--bg-muted)] text-[var(--text-secondary)] border-[var(--border)]';
-	});
 </script>
 
-{#if variant === 'compact'}
-	<span
-		class="
-			inline-flex items-center gap-1
-			px-1.5 py-0.5
-			text-[10px] font-medium
-			rounded
-			border
-			{colorClass}
-			{className}
-		"
-	>
-		{displayName}
-	</span>
-{:else}
-	<span
-		class="
-			inline-flex items-center gap-1.5
-			px-3 py-1.5
-			text-sm font-medium
-			rounded-md
-			border
-			{colorClass}
-			{className}
-		"
-	>
-		<Sparkles size={14} strokeWidth={2} />
-		{displayName}
+{#if named.length > 0}
+	<span class="inline-flex items-center gap-1 whitespace-nowrap" {title}>
+		{#each shown as [name, id] (name)}
+			<span
+				class="inline-flex items-center rounded border font-medium tabular-nums {size ===
+				'md'
+					? 'px-2 py-0.5 text-xs'
+					: 'px-1.5 py-px text-[11px]'} {modelColorConfig[getModelColor([id])].badge}"
+				style="color: {modelColorConfig[getModelColor([id])].text}"
+			>
+				{name}{#if count && count > 1}<span class="ml-1">×{count}</span>{/if}
+			</span>
+		{/each}
+		{#if hidden.length > 0}
+			<span class="text-[11px] text-[var(--text-muted)]">+{hidden.length}</span>
+		{/if}
 	</span>
 {/if}

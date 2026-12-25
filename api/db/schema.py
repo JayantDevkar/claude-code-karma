@@ -10,7 +10,7 @@ import sqlite3
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 34
+SCHEMA_VERSION = 35
 
 SCHEMA_SQL = """
 -- Schema versioning
@@ -1000,6 +1000,21 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
                 reindex_forced = True
 
         # v34: sessions_fts gets session_name from _ensure_sessions_fts above
+
+        if current_version < 35:
+            logger.info(
+                "Migrating → v35: re-index sessions with several models (now ordered by use)"
+            )
+            has_sessions = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'"
+            ).fetchone()
+            if has_sessions and not columns_added and not reindex_forced:
+                # CASE keeps json_array_length away from values that are not JSON
+                conn.execute(
+                    "UPDATE sessions SET jsonl_mtime = jsonl_mtime - 1 "
+                    "WHERE CASE WHEN json_valid(models_used) "
+                    "THEN json_array_length(models_used) > 1 ELSE 0 END"
+                )
 
     # Record version
     conn.execute(

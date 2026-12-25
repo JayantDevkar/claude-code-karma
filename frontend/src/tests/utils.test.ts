@@ -9,9 +9,6 @@ import {
 	formatFileSize,
 	formatCharCount,
 	cn,
-	getModelDisplayName,
-	getModelDisplayNameCompact,
-	getModelBadgeLabel,
 	formatDisplayPath,
 	decodeProjectPath,
 	getProjectNameFromEncoded,
@@ -19,8 +16,8 @@ import {
 	getSessionDisplayName,
 	cleanSessionTitle,
 	promptTitle,
+	stripPasteTags,
 	sessionHasTitle,
-	getModelColor,
 	cleanSkillName,
 	getSkillPluginNamespace,
 	cleanAgentIdForDisplay,
@@ -372,113 +369,6 @@ describe('cn', () => {
 });
 
 // ============================================================
-// getModelDisplayName
-// ============================================================
-describe('getModelDisplayName', () => {
-	it('returns Sonnet for sonnet model', () => {
-		expect(getModelDisplayName('claude-3-5-sonnet-20241022')).toBe('Sonnet');
-	});
-
-	it('returns Opus for opus model', () => {
-		expect(getModelDisplayName('claude-3-opus')).toBe('Opus');
-	});
-
-	it('returns Sonnet 4.5 for sonnet-4-5 model', () => {
-		expect(getModelDisplayName('claude-sonnet-4-5-xxx')).toBe('Sonnet 4.5');
-	});
-
-	it('returns Haiku for haiku model', () => {
-		expect(getModelDisplayName('claude-3-haiku')).toBe('Haiku');
-	});
-
-	it('returns Fable for fable model', () => {
-		expect(getModelDisplayName('claude-fable-5-1')).toBe('Fable');
-	});
-
-	it('returns Opus 4.5 for opus-4-5 model', () => {
-		expect(getModelDisplayName('claude-opus-4-5-20251101')).toBe('Opus 4.5');
-	});
-
-	it('strips claude- prefix and hyphens for unknown model', () => {
-		expect(getModelDisplayName('claude-unknown-model')).toBe('unknown model');
-	});
-});
-
-// ============================================================
-// getModelDisplayNameCompact
-// ============================================================
-describe('getModelDisplayNameCompact', () => {
-	it('returns S4.5 for sonnet-4-5 model', () => {
-		expect(getModelDisplayNameCompact('claude-sonnet-4-5-xxx')).toBe('S4.5');
-	});
-
-	it('returns O4.5 for opus-4-5 model', () => {
-		expect(getModelDisplayNameCompact('claude-opus-4-5-xxx')).toBe('O4.5');
-	});
-
-	it('returns Sonnet for generic sonnet', () => {
-		expect(getModelDisplayNameCompact('claude-3-5-sonnet-20241022')).toBe('Sonnet');
-	});
-
-	it('returns Opus for generic opus', () => {
-		expect(getModelDisplayNameCompact('claude-3-opus')).toBe('Opus');
-	});
-
-	it('returns Haiku for haiku model', () => {
-		expect(getModelDisplayNameCompact('claude-3-haiku')).toBe('Haiku');
-	});
-
-	it('returns Fable for fable model', () => {
-		expect(getModelDisplayNameCompact('claude-fable-5-1')).toBe('Fable');
-	});
-
-	it('slices first 8 chars for unknown model', () => {
-		expect(getModelDisplayNameCompact('abcdefghijklmnop')).toBe('abcdefgh');
-	});
-});
-
-// ============================================================
-// getModelBadgeLabel
-// ============================================================
-describe('getModelBadgeLabel', () => {
-	it('returns Opus 4.6 for opus-4-6 model', () => {
-		expect(getModelBadgeLabel('claude-opus-4-6-xxx')).toBe('Opus 4.6');
-	});
-
-	it('returns Sonnet 4.5 for sonnet-4-5 model', () => {
-		expect(getModelBadgeLabel('claude-sonnet-4-5-xxx')).toBe('Sonnet 4.5');
-	});
-
-	it('returns Haiku for haiku model', () => {
-		expect(getModelBadgeLabel('claude-3-haiku')).toBe('Haiku');
-	});
-
-	it('returns Fable for fable model', () => {
-		expect(getModelBadgeLabel('claude-fable-5-1')).toBe('Fable');
-	});
-
-	it('returns Opus for generic opus', () => {
-		expect(getModelBadgeLabel('claude-3-opus')).toBe('Opus');
-	});
-
-	it('returns Sonnet for generic sonnet', () => {
-		expect(getModelBadgeLabel('claude-3-5-sonnet-20241022')).toBe('Sonnet');
-	});
-
-	it('returns Opus 4.5 for opus-4-5 model', () => {
-		expect(getModelBadgeLabel('claude-opus-4-5-xxx')).toBe('Opus 4.5');
-	});
-
-	it('returns Sonnet 4.6 for sonnet-4-6 model', () => {
-		expect(getModelBadgeLabel('claude-sonnet-4-6-xxx')).toBe('Sonnet 4.6');
-	});
-
-	it('returns non-claude for unrecognized model', () => {
-		expect(getModelBadgeLabel('gpt-4')).toBe('non-claude');
-	});
-});
-
-// ============================================================
 // formatDisplayPath
 // ============================================================
 describe('formatDisplayPath', () => {
@@ -777,39 +667,6 @@ describe('sessionHasTitle', () => {
 	it('counts a user-given name as a title', () => {
 		expect(sessionHasTitle([], undefined, 'billing fix')).toBe(true);
 		expect(sessionHasTitle([], undefined, null)).toBe(false);
-	});
-});
-
-// ============================================================
-// getModelColor
-// ============================================================
-describe('getModelColor', () => {
-	it('returns default for empty array', () => {
-		expect(getModelColor([])).toBe('default');
-	});
-
-	it('returns opus for opus model', () => {
-		expect(getModelColor(['claude-3-opus'])).toBe('opus');
-	});
-
-	it('returns sonnet for sonnet model', () => {
-		expect(getModelColor(['claude-3-5-sonnet-20241022'])).toBe('sonnet');
-	});
-
-	it('returns haiku for haiku model', () => {
-		expect(getModelColor(['claude-3-haiku'])).toBe('haiku');
-	});
-
-	it('returns fable for fable model', () => {
-		expect(getModelColor(['claude-fable-5-1'])).toBe('fable');
-	});
-
-	it('returns default for unrecognized model', () => {
-		expect(getModelColor(['gpt-4'])).toBe('default');
-	});
-
-	it('uses first model in array', () => {
-		expect(getModelColor(['claude-3-opus', 'claude-3-haiku'])).toBe('opus');
 	});
 });
 
@@ -1191,5 +1048,14 @@ describe('toSessionWithContext', () => {
 		expect(s.ended_resets_at).toBe('2026-01-10T12:00:00+00:00');
 		expect(s.limit_hit_count).toBe(2);
 		expect(s.session_name).toBe('billing fix');
+	});
+});
+
+describe('stripPasteTags', () => {
+	it('drops the wrapper Claude Code puts around a paste, not its text', () => {
+		expect(stripPasteTags('<pasted_content id="ab12">Fix the export</pasted_content> now')).toBe(
+			'Fix the export now'
+		);
+		expect(promptTitle('<pasted_content id="ab12">\nFix the export')).toBe('Fix the export');
 	});
 });

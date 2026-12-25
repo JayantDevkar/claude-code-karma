@@ -15,7 +15,6 @@
 		ProjectsPageSkeleton,
 		ProjectDetailSkeleton,
 		SessionDetailSkeleton,
-		AgentSessionSkeleton,
 		AnalyticsSkeleton,
 		HistorySkeleton,
 		SettingsSkeleton,
@@ -148,7 +147,7 @@
 					{:else if navigationSkeletonType === 'project-detail'}
 						<ProjectDetailSkeleton />
 					{:else if navigationSkeletonType === 'agent-session'}
-						<AgentSessionSkeleton />
+						<SessionDetailSkeleton />
 					{:else if navigationSkeletonType === 'session-detail'}
 						<SessionDetailSkeleton />
 					{:else if navigationSkeletonType === 'analytics'}

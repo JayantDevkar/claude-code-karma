@@ -702,6 +702,20 @@ def get_project(
     )
 
 
+def _lookup_title(encoded_name: str, uuid: str, titles: Optional[list[str]]) -> Optional[str]:
+    """First title of a session, from its transcript or the title cache."""
+    titles = titles or title_cache.get_titles(encoded_name, uuid)
+    return titles[0] if titles else None
+
+
+def _lookup_names(encoded_name: str, jsonl_path: Path, titles: Optional[list[str]]) -> dict:
+    """The name and title fields of a lookup answered from the transcript."""
+    return {
+        "session_name": cached_session_name(jsonl_path),
+        "title": _lookup_title(encoded_name, jsonl_path.stem, titles),
+    }
+
+
 def _lookup_session_in_project(
     project: Project,
     identifier: str,
@@ -735,6 +749,9 @@ def _lookup_session_in_project(
                             start_time=session.start_time,
                             end_time=session.end_time,
                             initial_prompt=get_initial_prompt(session, max_length=500),
+                            **_lookup_names(
+                                encoded_name, session.jsonl_path, session.session_titles
+                            ),
                             matched_by="uuid",
                         )
                 except Exception:
@@ -759,6 +776,9 @@ def _lookup_session_in_project(
                                 start_time=session.start_time,
                                 end_time=session.end_time,
                                 initial_prompt=get_initial_prompt(session, max_length=500),
+                                **_lookup_names(
+                                    encoded_name, session.jsonl_path, session.session_titles
+                                ),
                                 matched_by="uuid_prefix",
                             )
                     except Exception:
@@ -771,10 +791,12 @@ def _lookup_session_in_project(
                 if entry.session_id.startswith(identifier) or entry.session_id == identifier:
                     jsonl_path = project.project_dir / f"{entry.session_id}.jsonl"
                     slug = None
+                    titles = None
                     if jsonl_path.exists():
                         try:
                             session = Session.from_path(jsonl_path)
                             slug = session.slug
+                            titles = session.session_titles
                         except Exception:
                             pass
                     return SessionLookupResult(
@@ -786,6 +808,7 @@ def _lookup_session_in_project(
                         start_time=entry.created,
                         end_time=entry.modified,
                         initial_prompt=get_initial_prompt_from_index(entry.first_prompt),
+                        **_lookup_names(encoded_name, jsonl_path, titles),
                         matched_by="uuid_prefix"
                         if entry.session_id.startswith(identifier)
                         else "uuid",
@@ -806,6 +829,7 @@ def _lookup_session_in_project(
                         start_time=session.start_time,
                         end_time=session.end_time,
                         initial_prompt=get_initial_prompt(session, max_length=500),
+                        **_lookup_names(encoded_name, session.jsonl_path, session.session_titles),
                         matched_by="slug",
                     )
                 except Exception:
@@ -871,6 +895,9 @@ def lookup_session(
                         start_time=result.get("start_time"),
                         end_time=result.get("end_time"),
                         initial_prompt=result.get("initial_prompt"),
+                        session_name=result.get("session_name"),
+                        title=result.get("title")
+                        or _lookup_title(result["project_encoded_name"], result["uuid"], None),
                         matched_by=result["matched_by"],
                     )
     except Exception as e:

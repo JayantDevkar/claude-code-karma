@@ -2,7 +2,8 @@
 	import { browser } from '$app/environment';
 	import { replaceState } from '$app/navigation';
 	import { Tabs, DropdownMenu } from 'bits-ui';
-	import { onMount, onDestroy, untrack } from 'svelte';
+	import { onMount, onDestroy, tick, untrack } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import {
 		ArrowLeft,
 		ArrowDown,
@@ -621,7 +622,7 @@
 		label: string;
 		icon: any;
 		badge?: string;
-		// Primary tabs sit in the bar; the rest go in the More menu so Analytics always fits
+		// Primary tabs sit in the bar when they fit; the rest go in the More menu
 		primary: boolean;
 	}
 
@@ -681,8 +682,35 @@
 		return defs;
 	});
 	let validTabs = $derived(tabDefs.map((t) => t.value));
-	let primaryTabs = $derived(tabDefs.filter((t) => t.primary));
-	let secondaryTabs = $derived(tabDefs.filter((t) => !t.primary));
+	// First to stay in the bar as it narrows; a cut-off tab is never shown
+	const BAR_PRIORITY = 'overview timeline agents files analytics tasks plan tickets'.split(' ');
+	const phoneUp = new MediaQuery('min-width: 390px', true);
+	const smUp = new MediaQuery('min-width: 640px', true);
+	const mdUp = new MediaQuery('min-width: 768px', true);
+	const lgUp = new MediaQuery('min-width: 1024px', true);
+	const xlUp = new MediaQuery('min-width: 1280px', true);
+	let barSlots = $derived(
+		xlUp.current ? 8 : lgUp.current ? 6 : mdUp.current ? 4 : phoneUp.current ? 2 : 1
+	);
+	let barTabs = $derived(
+		BAR_PRIORITY.filter((v) => tabDefs.some((t) => t.value === v && t.primary)).slice(
+			0,
+			barSlots
+		)
+	);
+	// The same steps in CSS, for the server's HTML: it cannot know the width
+	const BAR_HIDDEN_BELOW = [
+		'',
+		'max-[390px]:hidden',
+		'max-md:hidden',
+		'max-md:hidden',
+		'max-lg:hidden',
+		'max-lg:hidden',
+		'max-xl:hidden',
+		'max-xl:hidden'
+	];
+	let primaryTabs = $derived(tabDefs.filter((t) => barTabs.includes(t.value)));
+	let secondaryTabs = $derived(tabDefs.filter((t) => !barTabs.includes(t.value)));
 	let activeTab = $state('overview');
 	// Analytics tab: 'own' is the session's own work, 'total' adds every subagent
 	let analyticsScope = $state<'own' | 'total'>('own');
@@ -715,6 +743,19 @@
 		if (tr.left < lr.left) list.scrollLeft -= lr.left - tr.left + 8;
 		else if (tr.right > lr.right) list.scrollLeft += tr.right - lr.right + 8;
 	});
+
+	// Only the open tab takes keyboard focus; when it is in the More menu, the first tab does
+	$effect(() => {
+		const list = tabListEl;
+		const firstIsOpen = primaryTabs[0]?.value === activeTab;
+		const inMore = activeSecondary !== null;
+		tick().then(() => {
+			const first = list?.querySelector<HTMLElement>('[role="tab"]');
+			if (first && !firstIsOpen) first.tabIndex = inMore ? 0 : -1;
+		});
+	});
+
+	const tabLabel = (value: string) => tabDefs.find((t) => t.value === value)?.label;
 
 	const isMainEntity = $derived(!!entity && isMainSession(entity));
 
@@ -1198,7 +1239,11 @@
 						class="flex items-center gap-1 min-w-0 overflow-x-auto"
 					>
 						{#each primaryTabs as tab (tab.value)}
-							<TabsTrigger value={tab.value} icon={tab.icon}>
+							<TabsTrigger
+								value={tab.value}
+								icon={smUp.current ? tab.icon : undefined}
+								class="max-sm:px-3 {BAR_HIDDEN_BELOW[barTabs.indexOf(tab.value)]}"
+							>
 								{tab.label}
 								{#if tab.badge}
 									<span class="text-xs font-mono text-[var(--text-muted)]"
@@ -1224,10 +1269,14 @@
 									: 'More tabs'}
 							>
 								{#if activeSecondary}
-									<activeSecondary.icon size={16} strokeWidth={2} />
+									<activeSecondary.icon
+										size={16}
+										strokeWidth={2}
+										class="max-sm:hidden"
+									/>
 									{activeSecondary.label}
 								{:else}
-									<Ellipsis size={16} strokeWidth={2} />
+									<Ellipsis size={16} strokeWidth={2} class="max-sm:hidden" />
 									More
 								{/if}
 								<ChevronDown
@@ -1270,7 +1319,7 @@
 				</div>
 
 				<!-- Overview Tab -->
-				<Tabs.Content value="overview">
+				<Tabs.Content value="overview" aria-label={tabLabel('overview')}>
 					<ConversationOverview
 						{entity}
 						{toolsArray}
@@ -1292,7 +1341,11 @@
 				</Tabs.Content>
 
 				<!-- Timeline Tab -->
-				<Tabs.Content value="timeline" class="animate-fade-in">
+				<Tabs.Content
+					value="timeline"
+					aria-label={tabLabel('timeline')}
+					class="animate-fade-in"
+				>
 					<div class="space-y-4">
 						<div class="flex flex-wrap items-start justify-between gap-4">
 							<div>
@@ -1320,30 +1373,30 @@
 										if (v === 'conversation' || v === 'log') timelineView = v;
 									}}
 								/>
-							{#if timelineView === 'log' && isCurrentlyLive && timelineEvents.length > 0}
-								<button
-									onclick={toggleTailing}
-									class="
+								{#if timelineView === 'log' && isCurrentlyLive && timelineEvents.length > 0}
+									<button
+										onclick={toggleTailing}
+										class="
 										inline-flex items-center gap-1.5 px-3 py-1.5
 										text-xs font-medium rounded-[var(--radius-md)] border
 										transition-all duration-150 shrink-0
 										{isTailing
-										? 'bg-[var(--success-subtle)] border-[var(--success)]/50 text-[var(--success)]'
-										: 'bg-[var(--bg-base)] border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--success)]/30 hover:bg-[var(--success-subtle)]/50'}
+											? 'bg-[var(--success-subtle)] border-[var(--success)]/50 text-[var(--success)]'
+											: 'bg-[var(--bg-base)] border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--success)]/30 hover:bg-[var(--success-subtle)]/50'}
 									"
-									title={isTailing
-										? 'Showing last 3 events - click to show all'
-										: 'Click to show only last 3 events'}
-									aria-pressed={isTailing}
-								>
-									<ArrowDown
-										size={14}
-										strokeWidth={2}
-										class={isTailing ? 'animate-pulse' : ''}
-									/>
-									<span>Tail Events</span>
-								</button>
-							{/if}
+										title={isTailing
+											? 'Showing last 3 events - click to show all'
+											: 'Click to show only last 3 events'}
+										aria-pressed={isTailing}
+									>
+										<ArrowDown
+											size={14}
+											strokeWidth={2}
+											class={isTailing ? 'animate-pulse' : ''}
+										/>
+										<span>Tail Events</span>
+									</button>
+								{/if}
 							</div>
 						</div>
 
@@ -1369,7 +1422,7 @@
 								{currentAgentId}
 								{projectPath}
 								projectEncoded={encodedName}
-								sessionSlug={sessionSlug}
+								{sessionSlug}
 								searchQuery={showConversationSearch ? conversationSearchQuery : ''}
 								onSearchMatchCount={(count) => {
 									searchMatchCount = count;
@@ -1392,19 +1445,23 @@
 				</Tabs.Content>
 
 				<!-- Tasks Tab -->
-				<Tabs.Content value="tasks" class="animate-fade-in">
+				<Tabs.Content value="tasks" aria-label={tabLabel('tasks')} class="animate-fade-in">
 					<TasksTab tasks={tasksArray} />
 				</Tabs.Content>
 
 				<!-- Plan Tab -->
 				{#if plan}
-					<Tabs.Content value="plan" class="animate-fade-in">
+					<Tabs.Content
+						value="plan"
+						aria-label={tabLabel('plan')}
+						class="animate-fade-in"
+					>
 						<PlanViewer {plan} embedded={true} />
 					</Tabs.Content>
 				{/if}
 
 				<!-- Files Tab -->
-				<Tabs.Content value="files" class="animate-fade-in">
+				<Tabs.Content value="files" aria-label={tabLabel('files')} class="animate-fade-in">
 					<div class="space-y-4">
 						<div>
 							<h2 class="text-lg font-semibold text-[var(--text-primary)]">
@@ -1437,7 +1494,11 @@
 
 				<!-- Subagents Tab (sessions only) -->
 				{#if isMainSession(entity)}
-					<Tabs.Content value="agents" class="animate-fade-in">
+					<Tabs.Content
+						value="agents"
+						aria-label={tabLabel('agents')}
+						class="animate-fade-in"
+					>
 						<div class="space-y-4">
 							<div>
 								<h2 class="text-lg font-semibold text-[var(--text-primary)]">
@@ -1446,8 +1507,8 @@
 										: entity.subagent_count || 0})
 								</h2>
 								<p class="text-sm text-[var(--text-muted)]">
-									What each agent was asked, how it ended, its time and cost, and what it
-									handed back
+									What each agent was asked, how it ended, its time and cost, and
+									what it handed back
 								</p>
 							</div>
 
@@ -1479,14 +1540,22 @@
 
 					<!-- Skills Tab (sessions only, when skills exist) -->
 					{#if skillsArray.length > 0}
-						<Tabs.Content value="skills" class="animate-fade-in">
+						<Tabs.Content
+							value="skills"
+							aria-label={tabLabel('skills')}
+							class="animate-fade-in"
+						>
 							<SkillsPanel skills={skillsArray} projectEncodedName={encodedName} />
 						</Tabs.Content>
 					{/if}
 
 					<!-- Commands Tab (sessions only, when commands exist) -->
 					{#if commandsArray.length > 0}
-						<Tabs.Content value="commands" class="animate-fade-in">
+						<Tabs.Content
+							value="commands"
+							aria-label={tabLabel('commands')}
+							class="animate-fade-in"
+						>
 							<CommandsPanel
 								commands={commandsArray}
 								projectEncodedName={encodedName}
@@ -1496,13 +1565,13 @@
 
 					<!-- Tickets Tab (parity with project page tab; same component
 						 that previously sat above ConversationView). -->
-					<Tabs.Content value="tickets" class="animate-fade-in">
+					<Tabs.Content
+						value="tickets"
+						aria-label={tabLabel('tickets')}
+						class="animate-fade-in"
+					>
 						{#if sessionUuid}
-							<SessionTicketsSection
-								{sessionUuid}
-								{sessionSlug}
-								initial={tickets}
-							/>
+							<SessionTicketsSection {sessionUuid} {sessionSlug} initial={tickets} />
 						{:else}
 							<p class="text-sm text-[var(--text-muted)] m-0 px-1 py-6 text-center">
 								Session UUID unavailable.
@@ -1510,7 +1579,11 @@
 						{/if}
 					</Tabs.Content>
 
-					<Tabs.Content value="shells" class="animate-fade-in">
+					<Tabs.Content
+						value="shells"
+						aria-label={tabLabel('shells')}
+						class="animate-fade-in"
+					>
 						{#if sessionUuid}
 							<SessionShellsSection {sessionUuid} active={activeTab === 'shells'} />
 						{:else}
@@ -1520,7 +1593,11 @@
 						{/if}
 					</Tabs.Content>
 
-					<Tabs.Content value="cron" class="animate-fade-in">
+					<Tabs.Content
+						value="cron"
+						aria-label={tabLabel('cron')}
+						class="animate-fade-in"
+					>
 						{#if sessionUuid}
 							<SessionCronSection
 								{sessionUuid}
@@ -1536,7 +1613,11 @@
 				{/if}
 
 				<!-- Analytics Tab -->
-				<Tabs.Content value="analytics" class="animate-fade-in">
+				<Tabs.Content
+					value="analytics"
+					aria-label={tabLabel('analytics')}
+					class="animate-fade-in"
+				>
 					<div class="space-y-6">
 						<div class="flex flex-wrap items-start justify-between gap-3">
 							<div>
@@ -1565,8 +1646,11 @@
 						<SummaryStrip cells={analyticsCells} />
 
 						{#if analyticsTools.length > 0}
-							<div class="grid gap-6 lg:grid-cols-2">
-								<ToolUsageTable tools={analyticsTools} totalCalls={analyticsToolCalls} />
+							<div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+								<ToolUsageTable
+									tools={analyticsTools}
+									totalCalls={analyticsToolCalls}
+								/>
 								<ToolsChart toolsUsed={analyticsToolsRecord} />
 							</div>
 						{:else}

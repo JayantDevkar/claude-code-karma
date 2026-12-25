@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { browser } from '$app/environment';
-	import { Activity, Zap, Database, Cpu, FolderOpen, Clock, BarChart3 } from 'lucide-svelte';
+	import { Activity, Zap, Cpu, FolderOpen, Clock } from 'lucide-svelte';
 	import { goto, replaceState } from '$app/navigation';
 	import { page, navigating } from '$app/stores';
 	import SkeletonBox from '$lib/components/skeleton/SkeletonBox.svelte';
 	import SkeletonText from '$lib/components/skeleton/SkeletonText.svelte';
-	import SkeletonStatsCard from '$lib/components/skeleton/SkeletonStatsCard.svelte';
+	import SkeletonStatsGrid from '$lib/components/skeleton/SkeletonStatsGrid.svelte';
 	import { getChartColorPalette } from '$lib/components/charts/chartConfig';
 	import TimeFilterDropdown from '$lib/components/TimeFilterDropdown.svelte';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
@@ -327,22 +327,17 @@
 	let stats = $derived<StatItem[]>([
 		{
 			title: 'Total Sessions',
-			value: analytics.total_sessions.toLocaleString(),
-			icon: Activity,
-			color: 'purple'
+			value: analytics.total_sessions.toLocaleString()
 		},
 		{
 			title: 'Total Cost',
 			value: formatCurrency(analytics.estimated_cost_usd),
-			footnote: 'Pay-as-you-go API rate — not your subscription cost',
-			icon: Zap,
-			color: 'green'
+			footnote: 'Pay-as-you-go API rate — not your subscription cost'
 		},
 		{
 			title: 'Cache Hit Rate',
 			value: `${cacheHitPercent}%`,
-			icon: Database,
-			color: 'blue'
+			description: analytics.cache_hit_rate > 0.85 ? 'Excellent' : undefined
 		}
 	]);
 
@@ -436,7 +431,7 @@
 	});
 </script>
 
-<div class="max-w-[1100px] mx-auto space-y-6">
+<div class="space-y-6">
 	{#if isPageLoading}
 		<div class="space-y-6" role="status" aria-busy="true" aria-label="Loading...">
 			<!-- Page Header skeleton -->
@@ -458,12 +453,7 @@
 				<SkeletonBox width="140px" height="36px" rounded="md" />
 			</div>
 
-			<!-- Hero Stats skeleton (3 cols) -->
-			<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-				{#each Array(3) as _}
-					<SkeletonStatsCard />
-				{/each}
-			</div>
+			<SkeletonStatsGrid count={3} />
 
 			<!-- Velocity group skeleton -->
 			<div class="border border-[var(--border)] rounded-[var(--radius-lg)] overflow-hidden bg-[var(--bg-base)]">
@@ -487,10 +477,9 @@
 					<SkeletonText width="80px" size="xs" />
 				</div>
 				<div class="border-t border-[var(--border)] p-4">
-					<div class="grid grid-cols-1 lg:grid-cols-4 gap-4">
-						{#each Array(4) as _}
-							<SkeletonBox height="120px" rounded="lg" />
-						{/each}
+					<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+						<SkeletonBox height="100px" rounded="lg" />
+						<SkeletonBox height="100px" rounded="lg" class="lg:col-span-2" />
 					</div>
 				</div>
 			</div>
@@ -538,7 +527,7 @@
 	</PageHeader>
 
 	<!-- Hero Stats Row -->
-	<StatsGrid {stats} columns={3} />
+	<StatsGrid {stats} />
 
 	<!-- Group 1: Velocity — Activity bar chart -->
 	<CollapsibleGroup
@@ -605,7 +594,7 @@
 		</div>
 	</CollapsibleGroup>
 
-	<!-- Group 2: Efficiency — Cache, Projects, Compute DNA -->
+	<!-- Group 2: Efficiency — Projects, Models -->
 	<CollapsibleGroup
 		title="Efficiency"
 		open={expandedGroups.has('efficiency')}
@@ -622,42 +611,7 @@
 			</span>
 		{/snippet}
 
-		<div class="grid grid-cols-1 lg:grid-cols-4 gap-4">
-			<!-- Cache Card -->
-			<div class="p-5 bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg">
-				<div class="flex items-center justify-between mb-3">
-					<div class="flex items-center gap-2">
-						<Database size={14} class="text-[var(--text-muted)]" />
-						<span
-							class="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
-							>Cache</span
-						>
-					</div>
-					{#if analytics.cache_hit_rate > 0.85}
-						<span
-							class="px-1.5 py-0.5 bg-[var(--success-subtle)] rounded text-[10px] font-medium text-[var(--success)]"
-						>
-							Excellent
-						</span>
-					{/if}
-				</div>
-				<div class="flex items-baseline gap-1.5 mb-3">
-					<span
-						class="text-xl font-semibold font-mono tabular-nums text-[var(--text-primary)]"
-						>{cacheHitPercent}%</span
-					>
-					<span class="text-xs text-[var(--text-muted)]">hit rate</span>
-				</div>
-				<div
-					class="relative w-full h-1.5 bg-[var(--bg-muted)] rounded-full overflow-hidden"
-				>
-					<div
-						class="absolute top-0 left-0 h-full rounded-full bg-[var(--accent)]"
-						style="width: {analytics.cache_hit_rate * 100}%"
-					></div>
-				</div>
-			</div>
-
+		<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
 			<!-- Projects Card -->
 			<div class="p-5 bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg">
 				<div class="flex items-center justify-between mb-3">
@@ -679,7 +633,7 @@
 				</div>
 			</div>
 
-			<!-- Compute DNA Card -->
+			<!-- Models Card -->
 			<div
 				class="lg:col-span-2 p-5 bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg"
 			>
@@ -687,7 +641,7 @@
 					<Cpu size={14} class="text-[var(--text-muted)]" />
 					<span
 						class="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
-						>Compute DNA</span
+						>Models</span
 					>
 				</div>
 				{#if seriesEmpty}

@@ -752,16 +752,15 @@ class TestModelsAndToolsUsed:
     """Tests for models and tools discovery methods."""
 
     def test_get_models_used(self, temp_claude_dir: Path, sample_session_jsonl: Path):
-        """Test get_models_used returns set of model names."""
+        """Test get_models_used returns list of model names."""
         session = Session.from_path(sample_session_jsonl, claude_base_dir=temp_claude_dir)
 
         models = session.get_models_used()
 
-        assert isinstance(models, set)
-        assert "claude-opus-4-5-20251101" in models
+        assert models == ["claude-opus-4-5-20251101"]
 
     def test_get_models_used_empty_session(self, temp_claude_dir: Path, temp_project_dir: Path):
-        """Test get_models_used returns empty set for session without assistant messages."""
+        """Test get_models_used returns empty list for session without assistant messages."""
         empty_path = temp_project_dir / "empty.jsonl"
         empty_path.write_text("")
 
@@ -769,7 +768,7 @@ class TestModelsAndToolsUsed:
 
         models = session.get_models_used()
 
-        assert models == set()
+        assert models == []
 
     def test_get_models_used_multiple_models(
         self, temp_claude_dir: Path, temp_project_dir: Path, sample_assistant_message_data
@@ -847,16 +846,15 @@ class TestGitBranchesAndWorkingDirs:
     """Tests for git branch and working directory discovery."""
 
     def test_get_git_branches(self, temp_claude_dir: Path, sample_session_jsonl: Path):
-        """Test get_git_branches returns set of branch names."""
+        """Test get_git_branches returns the branch names."""
         session = Session.from_path(sample_session_jsonl, claude_base_dir=temp_claude_dir)
 
         branches = session.get_git_branches()
 
-        assert isinstance(branches, set)
-        assert "main" in branches
+        assert branches == ["main"]
 
     def test_get_git_branches_empty(self, temp_claude_dir: Path, temp_project_dir: Path):
-        """Test get_git_branches returns empty set for empty session."""
+        """Test get_git_branches returns nothing for empty session."""
         empty_path = temp_project_dir / "empty.jsonl"
         empty_path.write_text("")
 
@@ -864,7 +862,7 @@ class TestGitBranchesAndWorkingDirs:
 
         branches = session.get_git_branches()
 
-        assert branches == set()
+        assert branches == []
 
     def test_get_git_branches_multiple(
         self, temp_claude_dir: Path, temp_project_dir: Path, sample_user_message_data

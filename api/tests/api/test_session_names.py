@@ -240,3 +240,74 @@ def test_rename_shows_on_the_next_live_poll(project_dir, tmp_path, monkeypatch):
     with open(transcript, "a", encoding="utf-8") as f:
         f.write(json.dumps(_name_line("billing export")) + "\n")
     assert names() == {PLAIN: "billing export", "gone": None}
+
+
+def _title_line(title: str) -> dict:
+    return {"type": "summary", "summary": title, "leafUuid": "leaf"}
+
+
+@pytest.mark.parametrize(
+    "extra, expected",
+    [
+        ([], (None, None)),
+        ([_name_line("billing export")], ("billing export", None)),
+        ([_title_line("Export the bills"), _title_line("Later")], (None, "Export the bills")),
+        (
+            [_title_line("Export the bills"), _name_line("billing export")],
+            ("billing export", "Export the bills"),
+        ),
+    ],
+    ids=["neither", "name", "title", "both"],
+)
+@pytest.mark.parametrize("by", ["uuid", "prefix", "slug"])
+def test_lookup_gives_name_and_first_title(mock_claude_base, monkeypatch, by, extra, expected):
+    uuid = "0a1b2c3d-0000-4000-8000-000000000000"
+    identifier = {"uuid": uuid, "prefix": "0a1b2c3d", "slug": "calm-river-fox"}[by]
+    Session.clear_all_caches()
+    monkeypatch.setattr("utils._projects_cache", (0.0, []))
+    path = _write(mock_claude_base / "projects" / PROJECT, uuid, 1, *extra)
+    lines = [json.loads(line) for line in path.read_text().splitlines()]
+    lines[1]["slug"] = "calm-river-fox"
+    write_jsonl(path, lines)
+    url = f"/projects/{PROJECT}/sessions/lookup"
+
+    def names():
+        body = TestClient(app).get(url, params={"identifier": identifier}).json()
+        assert body["uuid"] == uuid
+        return body["session_name"], body["title"]
+
+    # The index is not ready yet, so the transcript answers
+    assert names() == expected
+
+    import db.connection as connection
+    import db.indexer as indexer
+    import routers.projects as projects
+
+    conn = connection.get_writer_db()
+    stat = path.stat()
+    indexer._index_session(conn, path, PROJECT, stat.st_mtime, stat.st_size)
+    conn.commit()
+    monkeypatch.setattr(indexer, "is_db_ready", lambda: True)
+    monkeypatch.setattr(projects, "_lookup_session_in_project", lambda *a: pytest.fail("not SQL"))
+    assert names() == expected
+
+
+def test_lookup_of_an_index_entry_without_a_transcript_has_no_name(project_dir):
+    uuid = "0a1b2c3d-0000-4000-8000-000000000000"
+    entry = {
+        "sessionId": uuid,
+        "fullPath": str(project_dir / f"{uuid}.jsonl"),
+        "fileMtime": 0,
+        "firstPrompt": "hello",
+        "messageCount": 2,
+        "created": "2026-01-10T10:00:00Z",
+        "modified": "2026-01-10T10:01:00Z",
+        "projectPath": "/home/alice/project",
+    }
+    index = {"version": 1, "entries": [entry]}
+    (project_dir / "sessions-index.json").write_text(json.dumps(index))
+    response = TestClient(app).get(
+        f"/projects/{PROJECT}/sessions/lookup", params={"identifier": uuid}
+    )
+    body = response.json()
+    assert (body["uuid"], body["session_name"], body["title"]) == (uuid, None, None)

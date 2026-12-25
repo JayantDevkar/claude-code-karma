@@ -35,7 +35,7 @@
 	}
 </script>
 
-<div class="rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-4 {className}">
+<div class="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-4 {className}">
 	<div class="mb-1 flex flex-wrap items-baseline justify-between gap-2">
 		<h3 class="text-sm font-medium text-[var(--text-primary)]">Tool Usage</h3>
 		{#if calls}

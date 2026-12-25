@@ -131,6 +131,11 @@ describe.each([
 		cleanup();
 		expect(card(session(), sibling).label).toContain('Session calm-fox,');
 	});
+
+	it('is announced by the prompt it shows when it has no name or title', () => {
+		const { label } = card(session({ initial_prompt: 'Fix the export' }));
+		expect(label).toContain('Session Fix the export,');
+	});
 });
 
 describe('live lists', () => {
@@ -187,10 +192,21 @@ describe('ConversationHeader', () => {
 			}
 		});
 
-	it('shows the name as title and last breadcrumb', () => {
-		const { getByRole, getAllByText } = header({ session_name: NAME });
+	it('shows the name as title and last breadcrumb, and no slug beside it', () => {
+		const { getByRole, getAllByText, getByLabelText, queryByText } = header({
+			session_name: NAME
+		});
 		expect(getByRole('heading', { level: 1 })).toHaveTextContent(NAME);
 		expect(getAllByText(NAME)).toHaveLength(2);
+		expect(queryByText('calm-fox')).toBeNull();
+		expect(getByLabelText('Copy session ID').title).toContain('Slug: calm-fox');
+	});
+
+	it('names every model it ran on, most used first', () => {
+		const { getByTitle } = header({ models_used: ['claude-fable-5-1', 'claude-opus-5-5'] });
+		expect(getByTitle('Models, most used first: Fable 5.1, Opus 5.5')).toHaveTextContent(
+			/Fable 5\.1\s*Opus 5\.5/
+		);
 	});
 
 	it('shows a name with markup as plain text', () => {

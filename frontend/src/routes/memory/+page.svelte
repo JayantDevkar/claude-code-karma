@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Brain, FolderOpen, Search, FileText, BookOpen } from 'lucide-svelte';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
+	import StatsGrid from '$lib/components/StatsGrid.svelte';
 
 	interface MemoryProjectRow {
 		encoded: string;
@@ -28,25 +29,23 @@
 	}
 </script>
 
-<div class="memory-page">
+<div>
 	<PageHeader
 		title="Memory"
 		iconName="memory"
 		iconColor="--nav-blue"
+		breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Memory' }]}
 		subtitle="Browse each project's persistent memory"
 	/>
 
 	{#if allProjects.length > 0}
-		<div class="stats">
-			<div class="stat">
-				<span class="stat-value">{data.totalProjects}</span>
-				<span class="stat-label">projects with memory</span>
-			</div>
-			<div class="stat-divider"></div>
-			<div class="stat">
-				<span class="stat-value">{data.totalNotes}</span>
-				<span class="stat-label">total notes</span>
-			</div>
+		<div class="mb-4">
+			<StatsGrid
+				stats={[
+					{ title: 'Projects', value: data.totalProjects },
+					{ title: 'Notes', value: data.totalNotes }
+				]}
+			/>
 		</div>
 	{/if}
 
@@ -102,48 +101,6 @@
 </div>
 
 <style>
-	.memory-page {
-		max-width: 1100px;
-		margin: 0 auto;
-		padding: 0 16px;
-	}
-
-	/* Stats */
-	.stats {
-		display: flex;
-		align-items: center;
-		gap: 20px;
-		padding: 14px 18px;
-		background: var(--bg-subtle);
-		border: 1px solid var(--border);
-		border-radius: 10px;
-		margin-bottom: 16px;
-	}
-
-	.stat {
-		display: flex;
-		align-items: baseline;
-		gap: 6px;
-	}
-
-	.stat-value {
-		font-size: 18px;
-		font-weight: 700;
-		color: var(--text-primary);
-		font-variant-numeric: tabular-nums;
-	}
-
-	.stat-label {
-		font-size: 12px;
-		color: var(--text-muted);
-	}
-
-	.stat-divider {
-		width: 1px;
-		height: 20px;
-		background: var(--border);
-	}
-
 	/* Search */
 	.state {
 		padding: 32px 16px;
@@ -253,9 +210,9 @@
 	}
 
 	.card-path {
-		font-size: 11px;
+		font-size: 12px;
 		font-family: var(--font-mono);
-		color: var(--text-muted);
+		color: var(--text-secondary);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
@@ -284,7 +241,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 3px;
-		font-size: 10.5px;
+		font-size: 11px;
 		font-weight: 500;
 		color: var(--accent);
 		background: var(--accent-muted);

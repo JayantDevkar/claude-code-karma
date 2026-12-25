@@ -11,6 +11,9 @@
 		type AgentSort,
 		type StatusTone
 	} from '$lib/utils/subagent-table';
+	import { MediaQuery } from 'svelte/reactivity';
+	import ModelBadge from '$lib/components/ModelBadge.svelte';
+	import { agentModels, countModels } from '$lib/utils/model-names';
 	import SubagentTypeBadge from './SubagentTypeBadge.svelte';
 
 	interface Props {
@@ -44,6 +47,10 @@
 		sort = sort === key ? 'started' : key;
 	}
 
+	// A phone keeps agent, model and cost; the task and any trouble move under the agent's name
+	const wide = new MediaQuery('min-width: 768px', true);
+	const columns = $derived(wide.current ? 7 : 3);
+
 	const TONES: Record<StatusTone, string> = {
 		live: 'bg-[var(--success-subtle)] text-[var(--success)]',
 		warn: 'bg-[var(--warning-subtle)] text-[var(--warning)]',
@@ -69,24 +76,41 @@
 	</th>
 {/snippet}
 
+{#snippet statusPill(status: { tone: StatusTone; label: string })}
+	<span
+		class="inline-block rounded-full px-2 py-0.5 text-xs whitespace-nowrap {TONES[status.tone]}"
+		>{status.label}</span
+	>
+{/snippet}
+
 <div class="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--bg-base)]">
-	<table class="w-full min-w-[56rem] table-fixed text-sm">
+	<table class="w-full table-fixed text-sm md:min-w-[58rem]">
 		<colgroup>
-			<col class="w-[10rem]" />
-			<col />
-			<col class="w-[7.5rem]" />
-			<col class="w-[5.5rem]" />
-			<col class="w-[5rem]" />
-			<col />
+			{#if wide.current}
+				<col class="w-[10rem]" />
+				<col class="w-[7rem]" />
+				<col />
+				<col class="w-[7rem]" />
+				<col class="w-[5.5rem]" />
+				<col class="w-[5rem]" />
+				<col />
+			{:else}
+				<col />
+				<col class="w-[6.5rem]" />
+				<col class="w-[5rem]" />
+			{/if}
 		</colgroup>
 		<thead>
 			<tr class="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]">
 				<th class="px-4 py-2 font-medium">Agent</th>
-				<th class="px-3 py-2 font-medium">Task</th>
-				<th class="px-3 py-2 font-medium">Status</th>
-				{@render sortHeader('duration', 'Active')}
+				<th class="px-3 py-2 font-medium">Model</th>
+				{#if wide.current}<th class="px-3 py-2 font-medium">Task</th>{/if}
+				{#if wide.current}
+					<th class="px-3 py-2 font-medium">Status</th>
+					{@render sortHeader('duration', 'Active')}
+				{/if}
 				{@render sortHeader('cost', 'Cost')}
-				<th class="px-3 py-2 font-medium">Result</th>
+				{#if wide.current}<th class="px-3 py-2 font-medium">Result</th>{/if}
 			</tr>
 		</thead>
 		{#each groups as group (group.type)}
@@ -96,10 +120,10 @@
 			).length}
 			<tbody class="border-b border-[var(--border)] last:border-0">
 				<tr class="bg-[var(--bg-subtle)]">
-					<td colspan="6" class="p-0">
+					<td colspan={columns} class="p-0">
 						<button
 							type="button"
-							class="flex w-full items-center gap-2 px-4 py-2 text-left text-xs text-[var(--text-muted)] hover:bg-[var(--bg-muted)]"
+							class="flex w-full flex-wrap items-center gap-2 px-4 py-2 text-left text-xs text-[var(--text-muted)] hover:bg-[var(--bg-muted)]"
 							aria-expanded={open}
 							onclick={() => toggle(group.type)}
 						>
@@ -114,6 +138,10 @@
 								)} ·
 								{formatDuration(group.seconds)} active
 							</span>
+							<!-- With many agents the groups start closed, so the models are named here too -->
+							{#each countModels(group.agents) as { model, count } (model)}
+								<ModelBadge models={[model]} {count} />
+							{/each}
 							{#if running > 0}
 								<span class="font-medium text-[var(--success)]"
 									>· {running} running</span
@@ -149,40 +177,55 @@
 											: ''}">{shown}</span
 									>
 								{/if}
-							</td>
-							<td
-								class="truncate px-3 py-2.5 text-[var(--text-secondary)]"
-								title={task}
-							>
-								{task || '—'}
+								{#if !wide.current && status.tone !== 'muted'}
+									<div class="mt-1">{@render statusPill(status)}</div>
+								{/if}
+								{#if !wide.current && task}
+									<div class="truncate text-xs text-[var(--text-muted)]">
+										{task}
+									</div>
+								{/if}
 							</td>
 							<td class="px-3 py-2.5">
-								<span
-									class="inline-block rounded-full px-2 py-0.5 text-xs whitespace-nowrap {TONES[
-										status.tone
-									]}">{status.label}</span
+								{#if agentModels(agent).length > 0}
+									<ModelBadge models={agentModels(agent)} />
+								{:else}
+									<span class="text-[var(--text-muted)]">—</span>
+								{/if}
+							</td>
+							{#if wide.current}
+								<td
+									class="truncate px-3 py-2.5 text-[var(--text-secondary)]"
+									title={task}
 								>
-							</td>
-							<td
-								class="px-3 py-2.5 text-right tabular-nums text-[var(--text-secondary)]"
-							>
-								{agent.duration_seconds != null
-									? formatDuration(agent.duration_seconds)
-									: '—'}
-							</td>
+									{task || '—'}
+								</td>
+								<td class="px-3 py-2.5">
+									{@render statusPill(status)}
+								</td>
+								<td
+									class="px-3 py-2.5 text-right tabular-nums text-[var(--text-secondary)]"
+								>
+									{agent.duration_seconds != null
+										? formatDuration(agent.duration_seconds)
+										: '—'}
+								</td>
+							{/if}
 							<td
 								class="px-3 py-2.5 text-right tabular-nums text-[var(--text-secondary)]"
 							>
 								{agent.total_cost != null ? formatCost(agent.total_cost) : '—'}
 							</td>
-							<td
-								class="truncate px-3 py-2.5 {result
-									? 'text-[var(--text-secondary)]'
-									: 'text-[var(--text-muted)]'}"
-								title={result}
-							>
-								{result || '—'}
-							</td>
+							{#if wide.current}
+								<td
+									class="truncate px-3 py-2.5 {result
+										? 'text-[var(--text-secondary)]'
+										: 'text-[var(--text-muted)]'}"
+									title={result}
+								>
+									{result || '—'}
+								</td>
+							{/if}
 						</tr>
 					{/each}
 				{/if}

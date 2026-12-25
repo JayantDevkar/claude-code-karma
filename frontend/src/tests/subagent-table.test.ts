@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SubagentState, SubagentSummary } from '$lib/api-types';
+import SubagentTable from '$lib/components/subagents/SubagentTable.svelte';
 import { agentStatus, firstLine, groupAgents } from '$lib/utils/subagent-table';
 
 const agent = (over: Partial<SubagentSummary> = {}): SubagentSummary => ({
@@ -85,5 +87,32 @@ describe('groupAgents', () => {
 			'e2',
 			'e1'
 		]);
+	});
+});
+
+describe('SubagentTable on a phone', () => {
+	afterEach(() => {
+		cleanup();
+		vi.unstubAllGlobals();
+	});
+
+	const phone = (over: Partial<SubagentSummary>) => {
+		vi.stubGlobal('matchMedia', () => ({
+			matches: false,
+			addEventListener: () => {},
+			removeEventListener: () => {}
+		}));
+		render(SubagentTable, { props: { agents: [agent(over)] } });
+	};
+
+	it('still says when an agent stopped short', () => {
+		phone({ ended_by: 'limit', initial_prompt: null });
+		expect(screen.getByText('usage limit')).toBeInTheDocument();
+	});
+
+	it('leaves a finished agent without a status', () => {
+		phone({ result: 'All fine' });
+		expect(screen.queryByText('done')).toBeNull();
+		expect(screen.queryByText('Task')).toBeNull();
 	});
 });

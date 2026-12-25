@@ -80,7 +80,7 @@ class SessionMetadata:
         if self.git_branch:
             return {self.git_branch}
         if self._session:
-            return self._session.get_git_branches()
+            return set(self._session.get_git_branches())
         # For index-loaded metadata without full session, return single branch
         return set()
 

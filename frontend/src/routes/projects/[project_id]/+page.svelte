@@ -13,10 +13,6 @@
 		Cable,
 		LayoutDashboard,
 		BarChart3,
-		Layers,
-		Cpu,
-		DollarSign,
-		Percent,
 		Clock,
 		PieChart,
 		Briefcase,
@@ -308,7 +304,16 @@
 	});
 
 	// Tab state - initialize from URL immediately (not deferred to onMount)
-	const validTabs = ['overview', 'analytics', 'agents', 'skills', 'tools', 'memory', 'tickets', 'archived'];
+	const validTabs = [
+		'overview',
+		'analytics',
+		'agents',
+		'skills',
+		'tools',
+		'memory',
+		'tickets',
+		'archived'
+	];
 	const initialTab = $page.url.searchParams.get('tab');
 	let activeTab = $state(initialTab && validTabs.includes(initialTab) ? initialTab : 'overview');
 	let tabsReady = $state(false);
@@ -452,14 +457,18 @@
 		const savedScroll = sessionStorage.getItem(scrollKey);
 		if (savedScroll !== null) {
 			sessionStorage.removeItem(scrollKey);
-			requestAnimationFrame(() => window.scrollTo({ top: Number(savedScroll), behavior: 'instant' }));
+			requestAnimationFrame(() =>
+				window.scrollTo({ top: Number(savedScroll), behavior: 'instant' })
+			);
 		}
 
 		const savedId = sessionStorage.getItem(lastKey);
 		if (savedId) {
 			sessionStorage.removeItem(lastKey);
 			lastOpenedSessionId = savedId;
-			setTimeout(() => { lastOpenedSessionId = null; }, 2000);
+			setTimeout(() => {
+				lastOpenedSessionId = null;
+			}, 2000);
 		}
 
 		return () => window.removeEventListener('popstate', handlePopState);
@@ -803,44 +812,35 @@
 		selectedBranchFilters = new Set();
 	}
 
-	// Stats for overview tab - grouped by semantic meaning
-	// Activity (blue), Resources (teal), Time (orange), Financial (purple/accent)
+	// Stats for overview tab
 	let overviewStats = $derived.by<StatItem[]>(() => {
 		if (!project) return [];
 		if (!analytics) {
 			return [
-				{ title: 'Sessions', value: project.session_count, icon: Layers, color: 'blue' },
-				{ title: 'Agents', value: project.agent_count, icon: Bot, color: 'green' }
+				{ title: 'Sessions', value: project.session_count },
+				{ title: 'Agents', value: project.agent_count }
 			];
 		}
 		return [
-			{ title: 'Sessions', value: analytics.total_sessions, icon: Layers, color: 'blue' },
+			{ title: 'Sessions', value: analytics.total_sessions },
 			{
 				title: 'Total Tokens',
 				value: formatTokens(analytics.total_tokens),
-				icon: Cpu,
-				color: 'teal',
 				tokenIn: analytics.total_input_tokens,
 				tokenOut: analytics.total_output_tokens
 			},
 			{
 				title: 'Total Duration',
-				value: formatDuration(analytics.total_duration_seconds),
-				icon: Clock,
-				color: 'orange'
+				value: formatDuration(analytics.total_duration_seconds)
 			},
 			{
 				title: 'Estimated Cost',
 				value: formatCost(analytics.estimated_cost_usd),
-				footnote: 'Pay-as-you-go API rate — not your subscription cost',
-				icon: DollarSign,
-				color: 'purple'
+				footnote: 'Pay-as-you-go API rate — not your subscription cost'
 			},
 			{
 				title: 'Cache Hit Rate',
-				value: `${(analytics.cache_hit_rate * 100).toFixed(1)}%`,
-				icon: Percent,
-				color: 'accent'
+				value: `${(analytics.cache_hit_rate * 100).toFixed(1)}%`
 			}
 		];
 	});
@@ -1064,6 +1064,7 @@
 				{ label: project.display_name }
 			]}
 			subtitle={project.path}
+			subtitleMono
 		/>
 
 		<!-- Tab Navigation using Bits UI -->
@@ -1088,8 +1089,8 @@
 
 				<!-- Overview Tab -->
 				<Tabs.Content value="overview" class="space-y-6 animate-fade-in">
-					<!-- Active Branches (for git projects) - now with filter functionality -->
-					{#if project.is_git_repository && branchesData?.branches?.length > 0}
+					<!-- Branches filter the sessions, so one branch has nothing to offer -->
+					{#if project.is_git_repository && branchesData?.branches?.length > 1}
 						<ActiveBranches
 							branches={branchesData.branches}
 							activeBranches={branchesData.active_branches}
@@ -1163,7 +1164,7 @@
 									tokens={searchTokens}
 									onTokensChange={handleTokensChange}
 									placeholder="Search names, titles, prompts, or slugs..."
-									class="flex-1"
+									class="min-w-0 flex-1"
 									isLoading={isLoadingAllSessions || isServerSearching}
 								/>
 
@@ -1309,7 +1310,10 @@
 											showBranch={selectedBranchFilters.size === 0}
 											compact={viewMode === 'grid'}
 											{liveSession}
-											highlighted={getSessionUrlIdentifier(session, liveSession) === lastOpenedSessionId}
+											highlighted={getSessionUrlIdentifier(
+												session,
+												liveSession
+											) === lastOpenedSessionId}
 										/>
 									{/each}
 								</div>
@@ -1346,10 +1350,11 @@
 															projectEncodedName={project.encoded_name}
 															showBranch={selectedBranchFilters.size ===
 																0}
-															liveSession={getLiveSession(
-																session
-															)}
-															highlighted={getSessionUrlIdentifier(session, getLiveSession(session)) === lastOpenedSessionId}
+															liveSession={getLiveSession(session)}
+															highlighted={getSessionUrlIdentifier(
+																session,
+																getLiveSession(session)
+															) === lastOpenedSessionId}
 														/>
 													{/each}
 												</div>
@@ -1384,10 +1389,11 @@
 															showBranch={selectedBranchFilters.size ===
 																0}
 															compact
-															liveSession={getLiveSession(
-																session
-															)}
-															highlighted={getSessionUrlIdentifier(session, getLiveSession(session)) === lastOpenedSessionId}
+															liveSession={getLiveSession(session)}
+															highlighted={getSessionUrlIdentifier(
+																session,
+																getLiveSession(session)
+															) === lastOpenedSessionId}
 														/>
 													{/each}
 												</div>
@@ -1543,7 +1549,7 @@
 							</EmptyState>
 						{:else if analytics}
 							<!-- Stats Grid -->
-							<StatsGrid stats={overviewStats} columns={5} />
+							<StatsGrid stats={overviewStats} />
 
 							<!-- Summary Cards Row -->
 							<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1586,7 +1592,11 @@
 
 									<div class="pt-4 border-t border-[var(--border)] space-y-2">
 										<div class="flex justify-between items-center text-xs">
-											<span class="text-[var(--text-muted)]" title="Pay-as-you-go API rate — not your subscription cost">Est. Cost ⓘ</span>
+											<span
+												class="text-[var(--text-muted)]"
+												title="Pay-as-you-go API rate — not your subscription cost"
+												>Est. Cost ⓘ</span
+											>
 											<span class="font-mono text-[var(--text-primary)]"
 												>${analytics.estimated_cost_usd}</span
 											>

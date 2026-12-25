@@ -60,7 +60,7 @@
 			<Puzzle size={22} strokeWidth={2.5} />
 		</div>
 		<span
-			class="px-2.5 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wider"
+			class="px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wider"
 			style="background-color: {plugin.is_official
 				? 'var(--success-subtle)'
 				: 'var(--bg-muted)'}; color: {plugin.is_official
@@ -139,7 +139,7 @@
 			<Clock size={12} />
 			<span>{updateLabel}</span>
 		</span>
-		<span class="font-mono text-[10px] bg-[var(--bg-subtle)] px-2 py-0.5 rounded">
+		<span class="font-mono text-xs bg-[var(--bg-subtle)] px-2 py-0.5 rounded">
 			{plugin.latest_version ? `v${plugin.latest_version.substring(0, 7)}` : '—'}
 		</span>
 	</div>
