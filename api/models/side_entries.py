@@ -11,9 +11,11 @@ import json
 import logging
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterator, List, Optional, Union
+from typing import Any, Iterator, List, Optional, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from .bounded_cache import BoundedCache, BoundedCacheConfig
 
 logger = logging.getLogger(__name__)
 
@@ -149,22 +151,59 @@ def parse_side_entry(data: dict) -> Optional[SideEntry]:
     return None
 
 
+def _scan_session_name(
+    path: Path, offset: int = 0, name: Optional[str] = None
+) -> Tuple[int, Optional[str]]:
+    """Scan from `offset`; returns where the last complete line ends and the latest name."""
+    with open(path, "rb") as f:
+        f.seek(offset)
+        for line in f:
+            # A last line still being written is read again by the next scan.
+            if line.endswith(b"\n"):
+                offset += len(line)
+            if b'"agent-name"' not in line:
+                continue
+            try:
+                data = json.loads(line.decode("utf-8", errors="replace"))
+            except json.JSONDecodeError:
+                continue
+            if isinstance(data, dict) and data.get("type") == "agent-name":
+                name = _first_str(data.get("agentName")) or name
+    return offset, name
+
+
 def read_session_name(jsonl_path: Path) -> Optional[str]:
     """The name a session was given (its latest `agent-name` entry), or None if it has none."""
-    name = None
     try:
-        with open(jsonl_path, "r", encoding="utf-8", errors="replace") as f:
-            for line in f:
-                if '"agent-name"' not in line:
-                    continue
-                try:
-                    data = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(data, dict) and data.get("type") == "agent-name":
-                    name = _first_str(data.get("agentName")) or name
+        return _scan_session_name(jsonl_path)[1]
     except OSError:
         return None
+
+
+# Transcript path -> (mtime_ns, size, offset scanned to, name)
+_session_name_cache: BoundedCache[Tuple[int, int, int, Optional[str]]] = BoundedCache(
+    BoundedCacheConfig(max_size=5000, ttl_seconds=86400)
+)
+
+
+def cached_session_name(path: Union[Path, str, None]) -> Optional[str]:
+    """`read_session_name`, reading only what was appended since the last call."""
+    if not path:
+        return None
+    path = Path(path)
+    try:
+        st = path.stat()
+        cached = _session_name_cache.get(str(path))
+        if cached and cached[:2] == (st.st_mtime_ns, st.st_size):
+            return cached[3]
+        # Transcripts are append-only: a file that did not grow was rewritten.
+        if cached and st.st_size > cached[1] and st.st_size >= cached[2]:
+            offset, name = _scan_session_name(path, cached[2], cached[3])
+        else:
+            offset, name = _scan_session_name(path)
+    except OSError:
+        return None
+    _session_name_cache[str(path)] = (st.st_mtime_ns, st.st_size, offset, name)
     return name
 
 

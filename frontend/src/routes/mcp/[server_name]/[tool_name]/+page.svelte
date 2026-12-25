@@ -225,6 +225,7 @@
 			initial_prompt: s.initial_prompt ?? undefined,
 			git_branches: s.git_branches,
 			session_titles: s.session_titles,
+			session_name: s.session_name,
 			project_encoded_name: s.project_encoded_name ?? undefined,
 			project_path: s.project_encoded_name ?? '',
 			project_name: s.project_display_name || getProjectNameFromEncoded(s.project_encoded_name ?? ''),
@@ -550,7 +551,7 @@
 						<TokenSearchInput
 							tokens={searchTokens}
 							onTokensChange={handleTokensChange}
-							placeholder="Search titles, prompts, or slugs..."
+							placeholder="Search names, titles, prompts, or slugs..."
 							class="flex-1"
 						/>
 						<!-- Filters Button -->

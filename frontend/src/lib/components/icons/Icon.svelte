@@ -17,6 +17,13 @@
 		<path d="M12 12 C12 9 6 9 6 6" />
 		<path d="M12 12 C12 9 18 9 18 6" />
 	</svg>
+{:else if name === 'works'}
+	<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={strokeWidth} stroke-linecap="round" stroke-linejoin="round">
+		<path d="M5 21V4" />
+		<path d="M5 4h12l-2.5 4L17 12H5" />
+		<circle cx="18" cy="18" r="2" />
+		<path d="M12 18h4" />
+	</svg>
 {:else if name === 'sessions'}
 	<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={strokeWidth} stroke-linecap="round" stroke-linejoin="round">
 		<rect x="2" y="3" width="20" height="18" rx="3" />

@@ -54,7 +54,10 @@ export function getSessionUrl(session: LiveSessionSummary, tab?: string): string
 }
 
 export function getDisplayName(session: LiveSessionSummary): string {
-	return session.slug ? displaySlug(session.slug) : session.session_id.slice(0, 8);
+	return (
+		session.session_name ||
+		(session.slug ? displaySlug(session.slug) : session.session_id.slice(0, 8))
+	);
 }
 
 /** Sessions worth showing: not ended, and not ghosts whose transcript never materialized. */

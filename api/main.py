@@ -43,6 +43,7 @@ from routers import (  # noqa: E402
     system_cron,
     tickets,
     tools,
+    works,
 )
 from routers import settings as settings_router  # noqa: E402
 
@@ -210,6 +211,7 @@ app.include_router(memory.router)
 app.include_router(extra_roots.router)
 app.include_router(desktop_app.router)
 app.include_router(system_cron.router)  # ADDITIVE: Linux crontab view at /cron/system
+app.include_router(works.router)
 
 
 @app.get("/")

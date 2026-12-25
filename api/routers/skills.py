@@ -635,6 +635,7 @@ async def get_skill_detail(
                     has_todos=False,
                     initial_prompt=row.get("initial_prompt"),
                     git_branches=row.get("git_branches", []),
+                    session_name=row.get("session_name"),
                     session_titles=row.get("session_titles", [])
                     or title_cache.get_titles(project_encoded_name, row["uuid"])
                     or [],
@@ -735,6 +736,7 @@ def get_skill_sessions(
                             has_todos=False,
                             initial_prompt=row.get("initial_prompt"),
                             git_branches=row.get("git_branches", []),
+                            session_name=row.get("session_name"),
                             session_titles=row.get("session_titles", [])
                             or title_cache.get_titles(project_encoded_name, row["uuid"])
                             or [],
@@ -754,6 +756,7 @@ def get_skill_sessions(
         logger.warning("SQLite skill sessions query failed, falling back: %s", e)
 
     from command_helpers import aggregate_by_name
+    from models.side_entries import cached_session_name
     from parallel import process_items_parallel
     from services.session_roots import machine_for_path
     from utils import get_initial_prompt, list_all_projects, normalize_timezone
@@ -786,6 +789,7 @@ def get_skill_sessions(
                 has_todos=session.has_todos,
                 initial_prompt=initial_prompt,
                 git_branches=list(session.get_git_branches()),
+                session_name=cached_session_name(session.jsonl_path),
                 session_titles=list(session.session_titles or []),
                 machine=machine_for_path(session.jsonl_path),
             )

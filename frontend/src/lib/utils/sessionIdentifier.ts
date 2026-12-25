@@ -37,7 +37,7 @@ export function getSessionDisplayLabel(
 	slug?: string | null,
 	liveSlug?: string | null
 ): string {
-	const label = liveSlug ?? slug;
+	const label = liveSlug || slug;
 	return label ? displaySlug(label) : uuid.slice(0, 12);
 }
 

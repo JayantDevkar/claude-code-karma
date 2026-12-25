@@ -30,6 +30,7 @@
 			items: [
 				{ href: '/projects',  label: 'Projects',  icon: 'projects',  color: 'blue'  },
 				{ href: '/sessions',  label: 'Sessions',  icon: 'sessions',  color: 'teal'  },
+				{ href: '/works',     label: 'Works',     icon: 'works',     color: 'indigo' },
 				{ href: '/analytics', label: 'Analytics', icon: 'analytics', color: 'green' },
 				{ href: '/archived',  label: 'Archived',  icon: 'archived',  color: 'gray'  },
 			]
@@ -89,6 +90,8 @@
 
 	function handleKeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape') {
+			// Esc that closes a menu is handled, so a page's own Esc (up one layer) leaves it alone
+			if (openGroup || mobileMenuOpen) e.preventDefault();
 			openGroup = null;
 			mobileMenuOpen = false;
 		}

@@ -20,6 +20,7 @@
 		getModelBadgeLabel,
 		getModelColor,
 		modelColorConfig,
+		currentSessionName,
 		getSessionDisplayName,
 		sessionHasTitle,
 		getSessionDisplayPrompt,
@@ -110,13 +111,17 @@
 	const displaySlug = $derived(liveSession?.slug ?? session.slug);
 
 	// Session title display (shared logic from utils)
-	const hasTitle = $derived(sessionHasTitle(session.session_titles, session.chain_title));
+	const sessionName = $derived(currentSessionName(session, liveSession));
+	const hasTitle = $derived(
+		sessionHasTitle(session.session_titles, session.chain_title, sessionName)
+	);
 	const displayName = $derived(
 		getSessionDisplayName(
 			session.session_titles,
 			displaySlug,
 			session.uuid,
-			session.chain_title
+			session.chain_title,
+			sessionName
 		)
 	);
 	const displayPrompt = $derived(
@@ -190,7 +195,7 @@
 					/>
 				</div>
 
-				<!-- Session Name (title → slug → uuid) -->
+				<!-- Session Name (name → title → slug → uuid) -->
 				<span
 					class="text-xs font-medium truncate flex-1"
 					class:text-[var(--accent)]={named}
@@ -284,7 +289,7 @@
 
 				<div class="flex-1 min-w-0">
 					<div class="flex items-start justify-between gap-2 mb-0.5">
-						<!-- Session name on up to two lines: title, else the prompt's first line, else slug or id -->
+						<!-- Session name on up to two lines: name, title, the prompt's first line, else slug or id -->
 						<div class="flex items-center gap-2 min-w-0">
 							<span
 								class="text-sm font-medium line-clamp-2 [overflow-wrap:anywhere]"

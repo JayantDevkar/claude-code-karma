@@ -75,6 +75,13 @@ export function tokensToParam(tokens: string[]): string {
 }
 
 /**
+ * Search value for the API, which splits on commas and does not decode tokens.
+ */
+export function tokensToApiSearch(tokens: string[]): string {
+	return tokens.join(',');
+}
+
+/**
  * Parse comma-separated URL param value to tokens array.
  */
 export function paramToTokens(param: string): string[] {
@@ -582,12 +589,13 @@ export function filterSessionsByQuery<T extends FilterableSession>(
 			}
 		}
 
-		// Search in session titles (if titles is selected)
+		// Search in session name and titles (if titles is selected)
 		if (scopeSelection.titles) {
 			const matchTitle = session.session_titles?.some((t) =>
 				t.toLowerCase().includes(normalizedQuery)
 			);
-			if (matchTitle) {
+			const matchName = session.session_name?.toLowerCase().includes(normalizedQuery);
+			if (matchTitle || matchName) {
 				matches = true;
 			}
 		}
@@ -626,6 +634,7 @@ export function filterSessionsByTokens<T extends FilterableSession>(
 		}
 
 		if (scopeSelection.titles) {
+			if (session.session_name) searchableTexts.push(session.session_name.toLowerCase());
 			session.session_titles?.forEach((t) => searchableTexts.push(t.toLowerCase()));
 		}
 

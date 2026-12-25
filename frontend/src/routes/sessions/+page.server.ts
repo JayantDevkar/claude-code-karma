@@ -6,7 +6,12 @@ import type {
 } from '$lib/api-types';
 import { API_BASE } from '$lib/config';
 import { safeFetch, fetchWithFallback } from '$lib/utils/api-fetch';
-import { paramsToFilters, sessionsApiFilters } from '$lib/search';
+import {
+	paramToTokens,
+	paramsToFilters,
+	sessionsApiFilters,
+	tokensToApiSearch
+} from '$lib/search';
 
 export async function load({ fetch, url }) {
 	// Extract query parameters for filtering
@@ -28,7 +33,7 @@ export async function load({ fetch, url }) {
 	// Build query string
 	const params = new URLSearchParams();
 	// Server-side search is now fast (title cache eliminates N+1 JSONL loading)
-	if (search) params.set('search', search);
+	if (search) params.set('search', tokensToApiSearch(paramToTokens(search)));
 	if (scope) params.set('scope', scope);
 	if (project) params.set('project', project);
 	if (branch) params.set('branch', branch);

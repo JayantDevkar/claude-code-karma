@@ -487,6 +487,7 @@ async def get_agent_sessions(
                             has_todos=False,
                             initial_prompt=row.get("initial_prompt"),
                             git_branches=row.get("git_branches", []),
+                            session_name=row.get("session_name"),
                             session_titles=row.get("session_titles", [])
                             or title_cache.get_titles(row["project_encoded_name"], row["uuid"])
                             or [],

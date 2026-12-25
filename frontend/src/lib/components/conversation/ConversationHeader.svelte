@@ -192,7 +192,7 @@
 	});
 
 	// Derive values based on entity type
-	// Title: the session's title, else its prompt's first line, else its slug or id
+	// Title: the name you gave it, else its title, its prompt's first line, its slug or id
 	// For subagents, clean the agent ID for display (removes system prefixes)
 	let title = $derived.by(() => {
 		if (isSubagentSession(entity)) {
@@ -203,6 +203,7 @@
 			entity.slug ?? undefined,
 			entity.uuid,
 			entity.chain_title,
+			entity.session_name,
 			entity.initial_prompt
 		);
 	});
@@ -257,15 +258,7 @@
 			];
 		}
 
-		return [
-			...base,
-			{
-				label:
-					(entity.slug && displaySlug(entity.slug)) ||
-					entity.uuid?.slice(0, 8) ||
-					'Session'
-			}
-		];
+		return [...base, { label: title }];
 	});
 
 	let metadata = $derived.by(() => {

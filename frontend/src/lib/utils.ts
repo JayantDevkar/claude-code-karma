@@ -475,7 +475,7 @@ export function promptTitle(prompt?: string | null, max = 80): string {
 }
 
 /**
- * Get session display name: title → chain title → the prompt's first line (when given) → slug → uuid prefix.
+ * Get session display name: user-given name → title → chain title → the prompt's first line (when given) → slug → uuid prefix.
  * Card lists leave the prompt out because they already show it beneath the name.
  */
 export function getSessionDisplayName(
@@ -483,9 +483,11 @@ export function getSessionDisplayName(
 	slug?: string,
 	uuid?: string,
 	chainTitle?: string,
-	initialPrompt?: string
+	sessionName?: string | null,
+	initialPrompt?: string | null
 ): string {
 	return (
+		sessionName ||
 		cleanSessionTitle(sessionTitles?.[0]) ||
 		cleanSessionTitle(chainTitle) ||
 		promptTitle(initialPrompt) ||
@@ -496,10 +498,28 @@ export function getSessionDisplayName(
 }
 
 /**
- * Check if a session has a real title (not slug/uuid fallback).
+ * The user-given name; a live name counts only for the same session, since siblings can share a slug.
  */
-export function sessionHasTitle(sessionTitles?: string[], chainTitle?: string): boolean {
-	return !!cleanSessionTitle(sessionTitles?.[0]) || !!cleanSessionTitle(chainTitle);
+export function currentSessionName(
+	session: { uuid: string; session_name?: string | null },
+	live?: { session_id: string; session_name?: string | null } | null
+): string | null | undefined {
+	return (live?.session_id === session.uuid && live.session_name) || session.session_name;
+}
+
+/**
+ * Check if a session has a real name or title (not slug/uuid fallback).
+ */
+export function sessionHasTitle(
+	sessionTitles?: string[],
+	chainTitle?: string,
+	sessionName?: string | null
+): boolean {
+	return (
+		!!sessionName ||
+		!!cleanSessionTitle(sessionTitles?.[0]) ||
+		!!cleanSessionTitle(chainTitle)
+	);
 }
 
 /**
@@ -1647,6 +1667,7 @@ export function toSessionWithContext(s: McpSessionSummary | SessionSummary): Ses
 		initial_prompt: s.initial_prompt ?? undefined,
 		git_branches: s.git_branches,
 		session_titles: s.session_titles,
+		session_name: s.session_name,
 		project_encoded_name: encoded,
 		project_path: encoded ?? '',
 		project_name: displayName || getProjectNameFromEncoded(encoded ?? ''),

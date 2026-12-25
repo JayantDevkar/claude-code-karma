@@ -72,7 +72,7 @@ api/
 │   ├── session.py       # Session conversation
 │   ├── agent.py         # Subagent conversations
 │   ├── message.py       # Message types
-│   ├── side_entries.py  # System notices and queued input (not messages)
+│   ├── side_entries.py  # System notices, queued input and the session name (not messages)
 │   ├── content.py       # Content blocks
 │   ├── usage.py         # Token stats
 │   ├── live_session.py  # Real-time state
@@ -157,6 +157,7 @@ Real-time state tracked in `~/.claude_karma/live-sessions/{slug}.json` via Claud
 | `/history` | Archived prompts from cleaned-up sessions (`/history/archived`) |
 | `/settings` | User preferences |
 | `/skills` | Skill usage tracking |
+| `/works` | Works from local-agent with their record (read-only), and a task's raw text (`/works/{key}/tasks/{task_id}`) |
 | `/desktop-app` | Install/manage the native desktop launcher — `GET status`, `POST install`, `PUT autostart`, `DELETE install` (localhost-only) |
 
 ### Key Endpoints
@@ -173,6 +174,8 @@ Real-time state tracked in `~/.claude_karma/live-sessions/{slug}.json` via Claud
 | GET | `/analytics/projects/{encoded_name}` | Project analytics |
 | GET | `/sessions/resolve/{short_id}` | Resolve a UUID/prefix to its project (short links) |
 | POST | `/sessions/{uuid}/resume-in-terminal` | Focus if live, else launch `claude --resume` in a new terminal |
+| GET | `/works` | Works from local-agent with their record; read-only |
+| GET | `/works/{key}/tasks/{task_id}` | A task's raw request and reply |
 
 ## Core Classes
 
@@ -183,6 +186,7 @@ Real-time state tracked in `~/.claude_karma/live-sessions/{slug}.json` via Claud
 | `Agent` | `models/agent.py` | Both standalone and subagent conversations |
 | `parse_message()` | `models/message.py` | Parses UserMessage, AssistantMessage, etc. |
 | `iter_side_entries()` | `models/side_entries.py` | Yields SystemEntry and QueuedCommandEntry (harness notices, queued input) |
+| `cached_session_name()` | `models/side_entries.py` | The name the user gave a session, reading only appended lines |
 | `build_agent_registry()` | `services/agent_registry.py` | Subagent names, types and colours from meta.json |
 | `parse_content_block()` | `models/content.py` | Parses TextBlock, ToolUseBlock, etc. |
 | `TokenUsage` | `models/usage.py` | Token stats with `__add__` for aggregation |

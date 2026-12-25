@@ -25,6 +25,7 @@
 	import type { Project } from '$lib/api-types';
 	import { getProjectName } from '$lib/utils';
 	import { projectHref } from '$lib/utils/project-url';
+	import { getSessionUrlIdentifier } from '$lib/utils/sessionIdentifier';
 	import { API_BASE } from '$lib/config';
 
 	interface Props {
@@ -44,7 +45,8 @@
 	// Sessions state
 	interface SessionItem {
 		uuid: string;
-		slug: string;
+		identifier: string;
+		name: string;
 		title: string;
 		initial_prompt?: string;
 		project_name: string;
@@ -142,7 +144,8 @@
 				const data = await response.json();
 				sessions = (data.sessions ?? []).map((s: any) => ({
 					uuid: s.uuid,
-					slug: s.slug,
+					identifier: getSessionUrlIdentifier(s),
+					name: s.session_name || '',
 					title: s.session_titles?.[0] || s.chain_title || '',
 					initial_prompt: s.initial_prompt,
 					project_name: s.project_name || s.project_display_name || '',
@@ -191,8 +194,9 @@
 
 	function getSessionLabel(s: SessionItem): string {
 		return (
+			s.name ||
 			s.title ||
-			(s.initial_prompt ? s.initial_prompt.slice(0, 60) : (s.slug || '').slice(0, 8))
+			(s.initial_prompt ? s.initial_prompt.slice(0, 60) : s.identifier.slice(0, 8))
 		);
 	}
 	// Handle keydown to ensure Escape always closes
@@ -291,7 +295,7 @@
 												/>
 											{:else}<Clock size={18} class="cmd-icon" />
 											{/if}
-											<span class="cmd-label">{item.label}</span>
+											<span class="cmd-label truncate">{item.label}</span>
 											<button
 												class="cmd-remove"
 												onclick={(e) => removeRecentItem(item.id, e)}
@@ -526,14 +530,14 @@
 								<Command.GroupItems>
 									{#each sessions as session}
 										<Command.Item
-											value={`${getSessionLabel(session)} ${session.initial_prompt || ''} ${session.project_name}`}
+											value={`${session.name} ${session.title} ${session.initial_prompt || ''} ${session.project_name} ${session.uuid}`}
 											onSelect={() => {
 												const href = projectHref(
 													{ slug: session.project_slug },
-													`/${session.slug}`
+													`/${session.identifier}`
 												);
 												handleSelect(() => goto(href), {
-													id: `session-${session.slug}`,
+													id: `session-${session.identifier}`,
 													label: getSessionLabel(session),
 													path: href,
 													icon: 'session'

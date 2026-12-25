@@ -33,18 +33,22 @@ def _skill_plugin_name(skill_name: str) -> str | None:
 
 
 def _enrich_chain_titles_by_slug(summaries: list[SessionSummary]) -> None:
-    """Propagate titles across sessions sharing the same slug+project (O(n))."""
-    # Build slug+project → first title found
+    """Propagate names and titles across sessions sharing the same slug+project (O(n))."""
+    # Build slug+project → first name found, and first title found
+    slug_names: dict[tuple[str, str], str] = {}
     slug_titles: dict[tuple[str, str], str] = {}
     for s in summaries:
-        if s.slug and s.project_encoded_name and s.session_titles:
+        if s.slug and s.project_encoded_name:
             key = (s.project_encoded_name, s.slug)
-            if key not in slug_titles:
-                slug_titles[key] = s.session_titles[0]
-    # Propagate to untitled siblings
+            if s.session_name:
+                slug_names.setdefault(key, s.session_name)
+            if s.session_titles:
+                slug_titles.setdefault(key, s.session_titles[0])
+    # Propagate to siblings with neither
     for s in summaries:
-        if s.slug and s.project_encoded_name and not s.session_titles:
-            title = slug_titles.get((s.project_encoded_name, s.slug))
+        if s.slug and s.project_encoded_name and not s.session_name and not s.session_titles:
+            key = (s.project_encoded_name, s.slug)
+            title = slug_names.get(key) or slug_titles.get(key)
             if title:
                 s.chain_title = title
 
@@ -86,6 +90,7 @@ from models import ApiErrorSummary, Session, ToolUseBlock
 from models.plan import load_plan
 from models.project import get_cached_jsonl_count
 from models.session import active_duration_seconds
+from models.side_entries import cached_session_name
 
 # Phase 4: Parallel processing
 from parallel import process_subagents_parallel
@@ -597,6 +602,7 @@ def _get_all_sessions_sqlite(
                 has_todos=False,
                 initial_prompt=row.get("initial_prompt"),
                 git_branches=row.get("git_branches", []),
+                session_name=row.get("session_name"),
                 session_titles=row.get("session_titles", [])
                 or title_cache.get_titles(row["project_encoded_name"], row["uuid"])
                 or [],
@@ -674,6 +680,8 @@ def _get_all_sessions_jsonl(
 
     Used as fallback when SQLite is unavailable or disabled.
     """
+    from services.session_roots import machine_for_path, session_jsonl_path
+
     all_sessions, project_options = _list_all_projects_with_sessions_optimized()
     project_options.sort(key=lambda p: p.session_count, reverse=True)
 
@@ -691,6 +699,12 @@ def _get_all_sessions_jsonl(
         branch=branch,
     )
     filter_without_status._search_lower = search_lower
+
+    if search and scope != SearchScope.PROMPTS:
+        for meta in all_sessions:
+            meta.session_name = cached_session_name(
+                session_jsonl_path(meta.encoded_name, meta.uuid)
+            )
 
     for meta in all_sessions:
         if filter_without_status.matches_metadata(meta):
@@ -739,8 +753,6 @@ def _get_all_sessions_jsonl(
         # Error fields only when the session is already loaded: no transcript read per row.
         api_errors = ApiErrorSummary.EMPTY
 
-        from services.session_roots import machine_for_path, session_jsonl_path
-
         jsonl_path = session_jsonl_path(meta.encoded_name, meta.uuid)
         project_dir = jsonl_path.parent
         subagent_count = _count_subagents_fast(project_dir, meta.uuid)
@@ -776,6 +788,7 @@ def _get_all_sessions_jsonl(
             has_todos=False,
             initial_prompt=meta.initial_prompt,
             git_branches=[meta.git_branch] if meta.git_branch else [],
+            session_name=meta.session_name or cached_session_name(jsonl_path),
             session_titles=session_titles,
             session_source=get_session_source(meta.uuid),
             machine=machine_for_path(jsonl_path),
@@ -1185,6 +1198,7 @@ def get_session(uuid: str, request: Request, fresh: bool = False):
         # Project context (summaries from PREVIOUS sessions)
         project_context_summaries=session.project_context_summaries or [],
         project_context_leaf_uuids=session.project_context_leaf_uuids or [],
+        session_name=cached_session_name(session.jsonl_path),
         # Session titles (generated names, NOT compaction)
         session_titles=session.session_titles
         or title_cache.get_titles(project_encoded_name, uuid)
