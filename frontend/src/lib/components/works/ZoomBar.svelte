@@ -40,7 +40,7 @@
 		<span
 			class="block max-w-[16rem] truncate text-xs {layer.chosen
 				? 'text-[var(--text-primary)]'
-				: 'text-[var(--text-muted)]'}"
+				: 'text-[var(--text-secondary)]'}"
 			title={layer.chosen ? layer.name : undefined}>{layer.name}</span
 		>
 	{/if}
@@ -69,7 +69,7 @@
 						{@render cell(layer)}
 					</span>
 				{:else}
-					<span class="block px-3 py-2 text-[var(--text-muted)]">
+					<span class="block px-3 py-2 text-[var(--text-secondary)]">
 						{@render cell(layer)}
 					</span>
 				{/if}

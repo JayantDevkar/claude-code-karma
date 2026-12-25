@@ -39,11 +39,11 @@
 						class="min-w-0 flex-1 basis-56 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]"
 						>{entry.text}</span
 					>
-					<span class="text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]"
-						>{[entry.work, entry.repo, entry.tool].filter(Boolean).join(' · ')} · {ago(
-							entry.at,
-							now
-						) || 'age unknown'}</span
+					<span
+						class="flex flex-wrap gap-x-3 text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]"
+						>{#each [entry.work, entry.repo, entry.tool, ago(entry.at, now) || 'age unknown'].filter(Boolean) as part, j (j)}<span
+								>{part}</span
+							>{/each}</span
 					>
 				</li>
 			{/each}

@@ -24,7 +24,7 @@
 	function detail(s: WorkSession): string {
 		return [howWords(s), count(s.commits), s.timing > 0 ? `${s.timing} by timing` : '']
 			.filter(Boolean)
-			.join(' · ');
+			.join(', ');
 	}
 </script>
 
@@ -50,7 +50,7 @@
 						>{s.name || s.id.slice(0, 8)}</span
 					>
 				{/if}
-				<span data-detail class="text-[var(--text-muted)]">{detail(s)}</span>
+				<span data-detail class="text-[var(--text-secondary)]">{detail(s)}</span>
 				{#if s.leads && !work.closed}
 					<span
 						class="rounded-full border border-[var(--text-primary)] px-1.5 text-[11px] leading-[18px] whitespace-nowrap text-[var(--text-primary)]"
@@ -62,7 +62,7 @@
 		{#if work.unknown_commits > 0}
 			<li
 				data-unknown
-				class="inline-flex min-w-0 items-center gap-1.5 text-xs text-[var(--text-muted)]"
+				class="inline-flex min-w-0 items-center gap-1.5 text-xs text-[var(--text-secondary)]"
 			>
 				<SessionMark mark="dashed" letter="" />
 				{count(work.unknown_commits)} with no session found

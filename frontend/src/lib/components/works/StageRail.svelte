@@ -48,7 +48,7 @@
 </script>
 
 {#if stages === null}
-	<p class="text-xs text-[var(--text-muted)]">Stages not read</p>
+	<p class="text-xs text-[var(--text-secondary)]">Stages not read</p>
 {:else}
 	<div role="img" aria-label={name} class="relative grid w-full grid-cols-4">
 		<span
@@ -80,18 +80,18 @@
 				<div
 					class="font-semibold {look.stage} {stop.state === 'filled'
 						? 'text-[var(--text-primary)]'
-						: 'text-[var(--text-muted)]'}"
+						: 'text-[var(--text-secondary)]'}"
 				>
 					{stop.label}
 				</div>
-				<div class="text-[var(--text-muted)] {look.date} {look.small}">{stop.date}</div>
+				<div class="text-[var(--text-secondary)] {look.date} {look.small}">{stop.date}</div>
 				{#if noted}
 					<div
 						data-note
 						title={size === 'box' && stop.note ? stop.note : undefined}
 						class="{look.note} {look.small} {stop.state === 'lost'
 							? 'text-[var(--warning)]'
-							: 'text-[var(--text-muted)]'}"
+							: 'text-[var(--text-secondary)]'}"
 					>
 						{stop.note}
 					</div>

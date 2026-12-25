@@ -3,14 +3,13 @@
 	import { LoaderCircle } from 'lucide-svelte';
 	import { browser } from '$app/environment';
 	import { page } from '$app/stores';
-	import DevLog from '$lib/components/works/DevLog.svelte';
-	import NeedsYou from '$lib/components/works/NeedsYou.svelte';
 	import StageBoard, { type BoardRow } from '$lib/components/works/StageBoard.svelte';
 	import WorkRowHead from '$lib/components/works/WorkRowHead.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import { getWorksCtx } from '$lib/utils/works-context';
 	import { readSeen } from '$lib/utils/works-seen';
-	import { allNeeds, nextUnknown } from '$lib/utils/works-view';
+	import { workWaits } from '$lib/utils/works-plan';
+	import { needItems } from '$lib/utils/works-view';
 
 	const ctx = getWorksCtx();
 
@@ -40,9 +39,8 @@
 	const works = $derived(ctx.res?.works ?? []);
 	const open = $derived(works.filter((w) => !w.closed));
 	const shown = $derived(showClosed ? [...open, ...works.filter((w) => w.closed)] : open);
-	const needs = $derived(allNeeds(open));
-	const unknownFor = $derived(open.filter((w) => nextUnknown(w)).map((w) => w.key));
-	const devLog = $derived(open.flatMap((w) => w.dev_log.map((e) => ({ ...e, work: w.key }))));
+	// The table is the page; what needs you sits in each Work's row
+	const waiting = $derived(open.filter((w) => workWaits(w, needItems(w)).length).length);
 	const rows = $derived<BoardRow[]>(
 		shown.map((work) => ({
 			id: work.key,
@@ -70,8 +68,9 @@
 			{#if ctx.status === 'ready'}
 				<p class="mt-1 text-sm text-[var(--text-secondary)]">
 					{open.length}
-					{open.length === 1 ? 'Work' : 'Works'} open · {needs.length}
-					{needs.length === 1 ? 'thing waits' : 'things wait'} on you
+					{open.length === 1 ? 'Work' : 'Works'} open{waiting
+						? `, ${waiting} ${waiting === 1 ? 'needs' : 'need'} you`
+						: ''}
 				</p>
 			{/if}
 		</div>
@@ -120,27 +119,18 @@
 			title="Could not load Works"
 			description="Karma's API did not answer. Check that it is running, then refresh."
 		/>
+	{:else if shown.length === 0}
+		<EmptyState
+			title={showClosed && ctx.hasClosed ? 'No Works yet' : 'No open Works'}
+			description="local-agent records a Work with `local-agent work sync`; it shows here once recorded."
+		/>
 	{:else}
-		<NeedsYou items={needs} scopeLabel="all Works" now={ctx.now} {unknownFor} />
-		<DevLog entries={devLog} now={ctx.now} />
-		{#if shown.length === 0}
-			<EmptyState
-				title={showClosed && ctx.hasClosed ? 'No Works yet' : 'No open Works'}
-				description="local-agent records a Work with `local-agent work sync`; it shows here once recorded."
-			/>
-		{:else}
-			<section aria-labelledby="works-heading" class="space-y-3">
-				<h2 id="works-heading" class="text-base font-semibold text-[var(--text-primary)]">
-					Works
-				</h2>
-				<StageBoard
-					{rows}
-					{head}
-					chip="repo"
-					now={ctx.now}
-					caption="How far every ticket has got"
-				/>
-			</section>
-		{/if}
+		<StageBoard
+			{rows}
+			{head}
+			chip="repo"
+			now={ctx.now}
+			caption="Every open Work, and how far each ticket has got"
+		/>
 	{/if}
 </div>

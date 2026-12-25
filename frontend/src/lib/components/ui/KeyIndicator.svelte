@@ -32,7 +32,7 @@
 <span class="inline-flex items-center gap-0.5 {className}">
 	{#each keys as key, i}
 		{#if i > 0 && !['cmd', 'ctrl', 'alt', 'shift'].includes(keys[i - 1].toLowerCase())}
-			<span class="text-[var(--text-faint)] text-[10px] mx-0.5">then</span>
+			<span class="text-[var(--text-secondary)] text-xs mx-0.5">then</span>
 		{/if}
 		<kbd
 			class="

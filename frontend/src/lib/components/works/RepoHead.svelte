@@ -37,7 +37,7 @@
 		aria-current={active ? 'true' : undefined}
 		class={heading
 			? 'block min-w-0 truncate text-base font-semibold text-[var(--text-primary)] hover:underline'
-			: 'min-w-0 truncate text-sm font-semibold text-[var(--text-primary)] hover:underline'}
+			: '-my-3 min-w-0 truncate py-3 text-sm font-semibold text-[var(--text-primary)] hover:underline'}
 		title={repo}>{repo}</a
 	>
 {/snippet}
@@ -73,7 +73,7 @@
 			>{names.join(', ')}</span
 		>
 		{#if others}
-			<span data-workers-more aria-hidden="true" class="shrink-0 text-[var(--text-muted)]"
+			<span data-workers-more aria-hidden="true" class="shrink-0 text-[var(--text-secondary)]"
 				>+{others}</span
 			>
 			<span class="sr-only"
@@ -81,7 +81,7 @@
 			>
 		{/if}
 	{:else}
-		<span class="text-[var(--text-muted)]">{joined ? 'No agent' : 'Agents not read'}</span>
+		<span class="text-[var(--text-secondary)]">{joined ? 'No agent' : 'Agents not read'}</span>
 	{/if}
 	{#if agent}
 		<span class={heading ? 'flex shrink-0' : 'ml-auto flex shrink-0'}

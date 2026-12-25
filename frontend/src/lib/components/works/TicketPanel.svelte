@@ -1,16 +1,15 @@
 <script lang="ts">
-	import { ExternalLink, GitPullRequest } from 'lucide-svelte';
+	import { ExternalLink } from 'lucide-svelte';
 	import type { Work } from '$lib/api-types';
-	import { linearUrl, ticketBranches } from '$lib/utils/works';
+	import { linearUrl } from '$lib/utils/works';
 	import { nextStep, ticketColumn } from '$lib/utils/works-chain';
 	import { latestFirst, needItems, nextUnknown, repoHref } from '$lib/utils/works-view';
 	import CommitList from './CommitList.svelte';
 	import DecisionList from './DecisionList.svelte';
 	import NeedsYou from './NeedsYou.svelte';
-	import StageRail from './StageRail.svelte';
+	import TicketStanding from './TicketStanding.svelte';
 	import StateChip from './StateChip.svelte';
 	import TaskDigest from './TaskDigest.svelte';
-	import TicketBranches from './TicketBranches.svelte';
 
 	interface Props {
 		work: Work;
@@ -32,7 +31,6 @@
 	const decisions = $derived(work.decisions.filter((d) => d.repo === repo && d.ticket === key));
 	const peers = $derived(work.peers.filter((p) => p.repo === repo));
 	const tracker = $derived(linearUrl(work, key));
-	const prs = $derived(ticket ? ticketBranches(ticket, joined).filter((b) => b.pr) : []);
 	const column = $derived(ticket ? ticketColumn(work, ticket) : null);
 	const next = $derived(nextStep(work, repo, key));
 </script>
@@ -82,19 +80,15 @@
 			{#if ticket.status}
 				<div><StateChip tone="idle" label={ticket.status} /></div>
 			{/if}
-			<StageRail
-				stages={column === null || column === 'unread' ? null : ticket.stages}
-				size="full"
-				label={ticket.key}
-			/>
 			{#if next}
 				<p data-next class="text-sm [overflow-wrap:anywhere]">
-					<span class="text-xs text-[var(--text-muted)]">Next</span>
+					<span class="text-xs text-[var(--text-secondary)]">Next</span>
 					<span class="text-[var(--text-primary)]">{next.text}</span>
 				</p>
 			{/if}
-			<TicketBranches {work} {ticket} {joined} rails />
 		</header>
+
+		<TicketStanding {ticket} {joined} unread={column === null || column === 'unread'} />
 
 		<div data-sveltekit-noscroll class="hidden has-[*]:block">
 			<NeedsYou
@@ -113,7 +107,7 @@
 					id="ticket-commits-heading"
 					class="text-base font-semibold text-[var(--text-primary)]"
 				>
-					Commits, latest first
+					Commits
 				</h2>
 				<CommitList
 					{work}
@@ -121,6 +115,7 @@
 					total={ticket.commit_count}
 					{now}
 					repo={ticket.repo}
+					limit={5}
 				/>
 			</section>
 		{/if}
@@ -130,16 +125,18 @@
 				id="ticket-tasks-heading"
 				class="text-base font-semibold text-[var(--text-primary)]"
 			>
-				Tasks, latest first
+				Tasks
 			</h2>
 			{#if tasks.length}
-				<ul class="space-y-3">
+				<ul class="divide-y divide-[var(--border)]">
 					{#each tasks as task (task.id)}
-						<li><TaskDigest {task} {work} {now} /></li>
+						<li class="py-4 first:pt-1"><TaskDigest {task} {work} {now} /></li>
 					{/each}
 				</ul>
 			{:else}
-				<p class="text-sm text-[var(--text-muted)]">No task recorded for this ticket yet</p>
+				<p class="text-sm text-[var(--text-secondary)]">
+					No task recorded for this ticket yet
+				</p>
 			{/if}
 		</section>
 
@@ -151,11 +148,11 @@
 				>
 					Decisions
 				</h2>
-				<DecisionList {decisions} all={work.decisions} {now} limit={5} />
+				<DecisionList {decisions} all={work.decisions} {now} limit={5} hideTicket />
 			</section>
 		{/if}
 
-		{#if peers.length || prs.length}
+		{#if peers.length}
 			<section aria-labelledby="ticket-deeper-heading" class="space-y-1">
 				<h2
 					id="ticket-deeper-heading"
@@ -173,7 +170,7 @@
 									class="inline-flex min-h-11 items-center text-sm font-medium text-[var(--text-primary)] underline underline-offset-2 [overflow-wrap:anywhere]"
 									>{peer.name || 'unnamed agent'}</a
 								>
-								<p class="text-xs text-[var(--text-muted)]">
+								<p class="text-xs text-[var(--text-secondary)]">
 									Every tool call and message behind this ticket
 								</p>
 							{:else}
@@ -181,26 +178,10 @@
 									class="text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]"
 									>{peer.name || 'unnamed agent'}</span
 								>
-								<p class="text-xs text-[var(--text-muted)]">
+								<p class="text-xs text-[var(--text-secondary)]">
 									This session is not in karma yet
 								</p>
 							{/if}
-						</li>
-					{/each}
-					{#each prs as branch, i (i)}
-						<li
-							class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-[var(--text-primary)]"
-						>
-							<GitPullRequest
-								size={14}
-								class="shrink-0 text-[var(--text-muted)]"
-								aria-hidden="true"
-							/>
-							{branch.pr}
-							<span
-								class="font-mono text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]"
-								>{branch.name}</span
-							>
 						</li>
 					{/each}
 				</ul>

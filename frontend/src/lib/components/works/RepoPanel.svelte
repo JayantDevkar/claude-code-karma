@@ -1,8 +1,20 @@
 <script lang="ts">
-	import { ChevronRight } from 'lucide-svelte';
-	import type { Work, WorkPeer } from '$lib/api-types';
+	import {
+		ArrowRightLeft,
+		ChevronRight,
+		GitMerge,
+		GitPullRequest,
+		GitPullRequestClosed
+	} from 'lucide-svelte';
+	import type { Work, WorkTicket } from '$lib/api-types';
 	import { exchangeTime } from '$lib/utils/works';
-	import { repoWorkers, STAGE_LABEL, stageDate, ticketColumn } from '$lib/utils/works-chain';
+	import {
+		railStops,
+		repoWorkers,
+		STAGE_LABEL,
+		stageDate,
+		ticketColumn
+	} from '$lib/utils/works-chain';
 	import type { RepoWorker } from '$lib/utils/works-chain';
 	import {
 		age,
@@ -13,17 +25,18 @@
 		latestTask,
 		needItems,
 		nextUnknown,
+		ownerWords,
 		peerState,
+		stepStatus,
 		repoHref,
 		workRepos
 	} from '$lib/utils/works-view';
 	import DecisionList from './DecisionList.svelte';
 	import NeedsYou from './NeedsYou.svelte';
-	import StageRail from './StageRail.svelte';
 	import StateChip from './StateChip.svelte';
 	import StepList from './StepList.svelte';
 	import TaskDigest from './TaskDigest.svelte';
-	import TicketBranches from './TicketBranches.svelte';
+	import { shortName } from './WorkLineMap.svelte';
 
 	interface Props {
 		work: Work;
@@ -38,7 +51,6 @@
 	const known = $derived(workRepos(work).includes(repo));
 	const part = $derived(work.parts.find((p) => p.repo === repo)?.part.trim() ?? '');
 	const needs = $derived(needItems(work, { repo }));
-	const hasSteps = $derived(work.steps.some((s) => s.repo === repo && s.kind !== 'check'));
 	const next = $derived(
 		work.steps
 			.filter((s) => s.repo === repo && s.kind !== 'check' && !isSettled(s))
@@ -52,53 +64,89 @@
 		)
 	);
 	const hands = $derived(handoffs(work).filter((s) => s.repo === repo || s.to_repo === repo));
-	const decisions = $derived(work.decisions.filter((d) => d.repo === repo));
+	// In a one-repo Work a decision that names no repo was made in that repo
+	const onlyRepo = $derived(workRepos(work).length === 1);
+	const decisions = $derived(
+		work.decisions.filter((d) => d.repo === repo || (onlyRepo && !d.repo))
+	);
 	const peers = $derived(work.peers.filter((p) => p.repo === repo));
 	// the live agents are drawn from `peers`; the rest of who worked here follow them
 	const others = $derived(repoWorkers(work, repo).filter((w) => !w.agent));
 	const dropped = $derived(work.dropped.filter((d) => d.repo === repo));
-	const missing = $derived(
-		[
-			hasSteps ? '' : 'next steps',
-			hands.length ? '' : 'hand-offs',
-			decisions.length ? '' : 'decisions'
-		].filter(Boolean)
-	);
 
-	const routineLine = (peer: WorkPeer) =>
-		peer.routine.map((r) => `${r.name} ${r.count}`).join(' · ');
+	// One section at a time; each tab says how much is behind it
+	const tabs = $derived([
+		{ id: 'tickets', label: 'Tickets', n: tickets.length },
+		{ id: 'tasks', label: 'Tasks', n: (latest ? 1 : 0) + loose.length },
+		{ id: 'decisions', label: 'Decisions', n: decisions.length + hands.length },
+		{ id: 'people', label: 'People', n: peers.length + others.length }
+	]);
+	let tab = $state('tickets');
 
-	const waitingLine = (on: string, since: string) =>
-		`waiting${on ? ` on ${on}` : ''} · ${age(since, now) || 'age unknown'}`;
-
-	const plural = (n: number) => `${n} commit${n === 1 ? '' : 's'}`;
-
-	/** What the record says of a session's work here; older output gives no counts and no last time */
-	function workerLine(w: RepoWorker): string {
-		const kept = work.read === 'kept';
-		const last = kept ? stageDate(w.lastAt) : '';
-		return [
-			kept && w.commits > 0 ? plural(w.commits) : '',
-			kept && w.timing > 0 ? `${w.timing} by timing` : '',
-			!kept && w.timing > 0 ? 'by timing' : '',
-			last ? `last ${last}` : '',
-			w.replacedAt ? ['replaced', stageDate(w.replacedAt)].filter(Boolean).join(' ') : '',
-			kept && !w.session ? "not in this Work's list" : ''
-		]
-			.filter(Boolean)
-			.join(' · ');
+	/** The ticket's PR, the way GitHub names its state */
+	function pr(t: WorkTicket) {
+		const text = t.branches.find((b) => b.pr)?.pr ?? '';
+		if (!text) return null;
+		const num = text.match(/#\d+/)?.[0] ?? '';
+		if (/merged/i.test(text))
+			return { word: 'Merged', num, icon: GitMerge, tone: 'text-[var(--accent)]' };
+		if (/closed/i.test(text))
+			return {
+				word: 'Closed',
+				num,
+				icon: GitPullRequestClosed,
+				tone: 'text-[var(--text-secondary)]'
+			};
+		return { word: 'Open', num, icon: GitPullRequest, tone: 'text-[var(--success)]' };
 	}
 
-	const reachedWord = (reached: string) =>
-		(STAGE_LABEL as Record<string, string>)[reached] ?? reached;
+	/** How far, in a word: "on dev", "PR", "not started" */
+	function stage(t: WorkTicket): string {
+		const col = ticketColumn(work, t);
+		if (col === null || col === 'unread') return 'not read';
+		if (col === 'none') return 'not started';
+		return (STAGE_LABEL as Record<string, string>)[col] ?? col;
+	}
 
-	/** "2 h ago · Dec 6, 1:05 PM" */
-	const when = (iso: string) =>
-		[ago(iso, now) || 'age unknown', exchangeTime(iso)].filter(Boolean).join(' · ');
+	/** What a session did here, as a short phrase */
+	function workerLine(w: RepoWorker): string {
+		const kept = work.read === 'kept';
+		const parts = [
+			kept && w.commits > 0 ? `${w.commits} commit${w.commits === 1 ? '' : 's'}` : '',
+			w.timing > 0 ? 'credited by timing' : '',
+			kept && stageDate(w.lastAt) ? `last on ${stageDate(w.lastAt)}` : '',
+			w.replacedAt ? 'since replaced' : '',
+			kept && !w.session ? "not in this Work's list" : ''
+		].filter(Boolean);
+		return parts.join(', ');
+	}
+
+	const label = 'text-[13px] text-[var(--text-secondary)]';
 </script>
 
 {#snippet empty(text: string)}
-	<p class="text-sm text-[var(--text-muted)]">{text}</p>
+	<p class="py-2 text-sm text-[var(--text-secondary)]">{text}</p>
+{/snippet}
+
+{#snippet dots(t: WorkTicket)}
+	{@const stops = railStops(t.stages)}
+	{@const far = stops.findIndex((s) => s.furthest)}
+	<span class="relative flex w-14 shrink-0 items-center justify-between" aria-hidden="true">
+		<span class="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-[var(--border)]"></span>
+		{#if far > 0}
+			<span
+				class="absolute top-1/2 left-0 h-px -translate-y-1/2 bg-[var(--text-primary)]"
+				style="width: {(far / 3) * 100}%"
+			></span>
+		{/if}
+		{#each stops as s, i (s.stage)}
+			<span
+				class="relative h-1.5 w-1.5 rounded-full {i <= far
+					? 'bg-[var(--text-primary)]'
+					: 'bg-[var(--border)]'}"
+			></span>
+		{/each}
+	</span>
 {/snippet}
 
 {#if !known}
@@ -109,301 +157,274 @@
 		{work.key} has no repo called {repo}
 	</h2>
 {:else}
-	<div class="space-y-6">
-		<header class="space-y-1">
+	<div class="space-y-5">
+		<header class="space-y-1.5">
 			<h2
 				tabindex="-1"
-				class="text-lg font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]"
+				class="font-mono text-xl font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere] focus:outline-none"
 			>
-				<span class="font-mono">{repo}</span>
-				<span class="text-sm font-normal text-[var(--text-secondary)]">in {work.key}</span>
+				{repo}
 			</h2>
 			{#if part}
 				<p
-					class="text-sm whitespace-pre-line text-[var(--text-primary)] [overflow-wrap:anywhere]"
+					class="line-clamp-3 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]"
+					title={part}
 				>
 					{part}
 				</p>
 			{:else}
-				{@render empty('No part recorded yet')}
+				<p class={label}>No part recorded for this repo yet</p>
 			{/if}
 		</header>
 
-		<div data-sveltekit-noscroll class="hidden has-[*]:block">
-			<NeedsYou
-				items={needs}
-				scopeLabel={repo}
-				{now}
-				nextKnown={nextUnknown(work) ? false : undefined}
-				expanded
-				here={repoHref(work, repo)}
-			/>
-		</div>
-
-		{#if latest}
-			<section aria-labelledby="repo-latest-heading" class="space-y-2">
-				<h2
-					id="repo-latest-heading"
-					class="text-base font-semibold text-[var(--text-primary)]"
-				>
-					Latest task
-				</h2>
-				<TaskDigest task={latest} {work} {now} />
-			</section>
+		{#if needs.length}
+			<div data-sveltekit-noscroll>
+				<NeedsYou
+					items={needs}
+					scopeLabel={repo}
+					{now}
+					nextKnown={nextUnknown(work) ? false : undefined}
+					expanded
+					here={repoHref(work, repo)}
+				/>
+			</div>
 		{/if}
 
-		{#if hasSteps}
-			<section aria-labelledby="repo-steps-heading" class="space-y-1">
-				<h2
-					id="repo-steps-heading"
-					class="text-base font-semibold text-[var(--text-primary)]"
-				>
-					Next steps
-				</h2>
-				{#if next.length}
-					<StepList steps={next} {now} closed={!!work.closed} />
-				{:else}
-					{@render empty('No steps waiting')}
-				{/if}
-			</section>
-		{/if}
-
-		<section aria-labelledby="repo-tickets-heading" class="space-y-1">
-			<h2
-				id="repo-tickets-heading"
-				class="text-base font-semibold text-[var(--text-primary)]"
+		<div>
+			<div
+				role="tablist"
+				aria-label={repo}
+				class="flex gap-1 border-b border-[var(--border)]"
 			>
-				Tickets
-			</h2>
-			{#if tickets.length}
-				<ul class="divide-y divide-[var(--border)]">
-					{#each tickets as ticket (ticket.key)}
-						{@const column = ticketColumn(work, ticket)}
-						<li class="space-y-1 py-1.5">
-							<div data-ticket-row class="flex items-start gap-2">
-								<a
-									data-ticket
-									data-sveltekit-noscroll
-									href={repoHref(work, repo, ticket.key)}
-									class="flex min-h-11 min-w-0 flex-1 items-baseline gap-2 rounded-md py-3 hover:underline"
-								>
-									<span
-										data-ticket-key
-										class="shrink-0 font-mono text-xs font-medium whitespace-nowrap text-[var(--text-secondary)]"
-										>{ticket.key}</span
+				{#each tabs as t (t.id)}
+					<button
+						type="button"
+						role="tab"
+						aria-selected={tab === t.id}
+						onclick={() => (tab = t.id)}
+						class="-mb-px inline-flex min-h-10 items-center gap-1.5 border-b-2 px-2.5 text-sm {tab ===
+						t.id
+							? 'border-[var(--text-primary)] font-medium text-[var(--text-primary)]'
+							: 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+					>
+						{t.label}
+						{#if t.n}<span
+								class="rounded-full bg-[var(--bg-subtle)] px-1.5 text-xs text-[var(--text-secondary)] tabular-nums"
+								>{t.n}</span
+							>{/if}
+					</button>
+				{/each}
+			</div>
+
+			<div role="tabpanel" aria-label={tab} class="pt-3" data-sveltekit-noscroll>
+				{#if tab === 'tickets'}
+					{#if tickets.length}
+						<ul
+							class="divide-y divide-[var(--border)] overflow-hidden rounded-lg border border-[var(--border)]"
+						>
+							{#each tickets as t (t.key)}
+								{@const p = pr(t)}
+								<li>
+									<a
+										data-ticket
+										href={repoHref(work, repo, t.key)}
+										class="flex min-h-12 items-center gap-3 px-3.5 py-2 hover:bg-[var(--bg-subtle)]"
 									>
-									<span
-										class="min-w-0 flex-1 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]"
-										>{ticket.title}</span
-									>
-									<ChevronRight
-										size={14}
-										class="shrink-0 self-center text-[var(--text-muted)]"
-										aria-hidden="true"
-									/>
-								</a>
-								{#if ticket.status}
-									<span class="mt-3 shrink-0"
-										><StateChip tone="idle" label={ticket.status} /></span
-									>
-								{/if}
-							</div>
-							<StageRail
-								stages={column === null || column === 'unread'
-									? null
-									: ticket.stages}
-								size="full"
-								label={ticket.key}
-							/>
-							<TicketBranches {work} {ticket} {joined} />
-						</li>
-					{/each}
-				</ul>
-			{:else}
-				{@render empty('No tickets in this repo')}
-			{/if}
-		</section>
-
-		{#if loose.length}
-			<section aria-labelledby="repo-loose-heading" class="space-y-2">
-				<h2
-					id="repo-loose-heading"
-					class="text-base font-semibold text-[var(--text-primary)]"
-				>
-					Tasks with no ticket
-				</h2>
-				<ul class="space-y-3">
-					{#each loose as task (task.id)}
-						<li><TaskDigest {task} {work} {now} /></li>
-					{/each}
-				</ul>
-			</section>
-		{/if}
-
-		{#if hands.length}
-			<section aria-labelledby="repo-handoffs-heading" class="space-y-1">
-				<h2
-					id="repo-handoffs-heading"
-					class="text-base font-semibold text-[var(--text-primary)]"
-				>
-					Hand-offs that touch this repo
-				</h2>
-				<StepList steps={hands} {now} closed={!!work.closed} />
-			</section>
-		{/if}
-
-		{#if decisions.length}
-			<section aria-labelledby="repo-decisions-heading" class="space-y-1">
-				<h2
-					id="repo-decisions-heading"
-					class="text-base font-semibold text-[var(--text-primary)]"
-				>
-					Decisions
-				</h2>
-				<DecisionList {decisions} all={work.decisions} {now} limit={5} />
-			</section>
-		{/if}
-
-		<section aria-labelledby="repo-agent-heading" class="space-y-2">
-			<h2 id="repo-agent-heading" class="text-base font-semibold text-[var(--text-primary)]">
-				Who worked here
-			</h2>
-			{#each peers as peer, i (i)}
-				<div data-agent class="space-y-1.5">
-					<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-						{#if peer.session}
-							<a
-								data-session
-								href="/s/{encodeURIComponent(peer.session_id)}"
-								class="inline-flex min-h-11 items-center text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere] hover:underline"
-								>{peer.name || 'unnamed agent'}</a
-							>
-						{:else}
-							<span
-								class="text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]"
-								title="This session is not in karma yet"
-								>{peer.name || 'unnamed agent'}</span
-							>
-						{/if}
-						<StateChip {...peerState(work, peer)} />
-						{#if peer.doing || peer.since}
-							<span
-								class="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]"
-							>
-								{#if peer.doing}<span data-agent-doing>{peer.doing}</span>{/if}
-								{#if peer.since}<span data-agent-since
-										>· {age(peer.since, now) || 'age unknown'}</span
-									>{/if}
-							</span>
-						{/if}
-					</div>
-					{#if peer.routine.length}
-						<p class="text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]">
-							Routine {routineLine(peer)}
-						</p>
+										<span class="min-w-0 flex-1">
+											<span
+												class="block truncate text-sm font-medium text-[var(--text-primary)]"
+												>{t.title || t.key}</span
+											>
+											<span
+												class="mt-0.5 flex items-center gap-2 text-xs text-[var(--text-secondary)]"
+											>
+												<span data-ticket-key class="font-mono"
+													>{t.key}</span
+												>
+												{#if p}
+													<span
+														class="inline-flex items-center gap-1 {p.tone}"
+														><p.icon
+															size={12}
+															aria-hidden="true"
+														/>{p.word}
+														{p.num}</span
+													>
+												{/if}
+											</span>
+										</span>
+										<span class="flex shrink-0 flex-col items-end gap-1">
+											{@render dots(t)}
+											<span class="text-xs text-[var(--text-secondary)]"
+												>{stage(t)}</span
+											>
+										</span>
+										<ChevronRight
+											size={14}
+											class="shrink-0 text-[var(--text-secondary)]"
+											aria-hidden="true"
+										/>
+									</a>
+								</li>
+							{/each}
+						</ul>
+					{:else}
+						{@render empty('No tickets in this repo')}
 					{/if}
-					{#each peer.routine.filter((r) => r.state === 'waiting') as step, j (j)}
-						<p class="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-							{waitingLine(step.on, step.since)}
-						</p>
-					{/each}
-					{#if !hasSteps && peer.asked}
-						<div class="space-y-1 text-xs">
-							<p class="text-[var(--text-muted)] [overflow-wrap:anywhere]">
-								Asked{peer.asked_by ? ` by ${peer.asked_by}` : ''} · {when(
-									peer.asked_at
-								)}
-							</p>
-							<p
-								title={peer.asked}
-								class="line-clamp-3 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]"
-							>
-								{peer.asked}
-							</p>
-							{#if peer.replied}
-								<p class="text-[var(--text-muted)]">
-									Replied · {when(peer.replied_at)}
-								</p>
-								<p
-									title={peer.replied}
-									class="line-clamp-3 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]"
-								>
-									{peer.replied}
-								</p>
-							{:else}
-								<p class="text-[var(--text-muted)]">No reply yet</p>
-							{/if}
+					{#if next.length}
+						<div class="mt-5">
+							<p class={label}>Next here</p>
+							<StepList steps={next} {now} closed={!!work.closed} />
 						</div>
 					{/if}
-				</div>
-			{/each}
-			{#if others.length}
-				<ul class="space-y-1">
-					{#each others as w (w.id)}
-						{@const name = w.who || w.id.slice(0, 8)}
-						{@const line = workerLine(w)}
-						<li
-							data-worker={w.id}
-							class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm"
-						>
-							{#if w.session?.ref}
-								<a
-									href="/s/{encodeURIComponent(w.id)}"
-									class="inline-flex min-h-11 items-center font-medium text-[var(--text-primary)] [overflow-wrap:anywhere] hover:underline"
-									>{name}</a
-								>
-							{:else}
-								<span
-									class="font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]"
-									>{name}</span
-								>
-							{/if}
-							{#if line}
-								<span class="text-xs text-[var(--text-secondary)]">{line}</span>
-							{/if}
-						</li>
-					{/each}
-				</ul>
-			{:else if !peers.length}
-				{@render empty(joined ? 'No agent' : 'Agents not read')}
-			{/if}
-		</section>
-
-		{#if dropped.length}
-			<section aria-labelledby="repo-dropped-heading" class="space-y-1">
-				<h2
-					id="repo-dropped-heading"
-					class="text-base font-semibold text-[var(--text-primary)]"
-				>
-					No longer in this Work
-				</h2>
-				<ul class="divide-y divide-[var(--border)]">
-					{#each dropped as d, i (i)}
-						<li
-							data-dropped={d.key}
-							class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 py-1.5"
-						>
-							<span
-								class="font-mono text-xs font-medium whitespace-nowrap text-[var(--text-secondary)]"
-								>{d.key}</span
-							>
-							<span
-								class="min-w-0 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]"
-								>{d.title}</span
-							>
-							{#if d.reached}
-								<span class="text-xs text-[var(--text-muted)]"
-									>reached {reachedWord(d.reached)}</span
-								>
-							{/if}
-						</li>
-					{/each}
-				</ul>
-			</section>
-		{/if}
-
-		{#if missing.length}
-			<p class="text-xs text-[var(--text-muted)]">Not recorded yet: {missing.join(', ')}</p>
-		{/if}
+					{#if dropped.length}
+						<div class="mt-5">
+							<p class={label}>No longer in this Work</p>
+							<ul class="mt-1 space-y-1 text-sm">
+								{#each dropped as d, i (i)}
+									<li
+										data-dropped={d.key}
+										class="flex items-baseline gap-2 text-[var(--text-secondary)]"
+									>
+										<span class="font-mono text-xs">{d.key}</span>
+										<span class="min-w-0 flex-1 truncate">{d.title}</span>
+									</li>
+								{/each}
+							</ul>
+						</div>
+					{/if}
+				{:else if tab === 'tasks'}
+					{#if latest || loose.length}
+						<ul class="divide-y divide-[var(--border)]">
+							{#each latest ? [latest, ...loose] : loose as task (task.id)}
+								<li class="py-4 first:pt-1">
+									<TaskDigest {task} {work} {now} showTicket />
+								</li>
+							{/each}
+						</ul>
+					{:else}{@render empty('No task sent to this repo yet')}{/if}
+				{:else if tab === 'decisions'}
+					{#if decisions.length}
+						<DecisionList
+							{decisions}
+							all={work.decisions}
+							{now}
+							limit={5}
+							ticketHref={(key) => repoHref(work, repo, key)}
+						/>
+					{/if}
+					{#if hands.length}
+						<p class="{label} {decisions.length ? 'mt-5' : ''}">Hand-offs</p>
+						<ul class="divide-y divide-[var(--border)]">
+							{#each hands as h (h.id)}
+								{@const st = stepStatus(h)}
+								<li data-step={h.id} class="flex gap-2.5 py-3">
+									<ArrowRightLeft
+										size={14}
+										class="mt-0.5 shrink-0 text-[var(--text-secondary)]"
+										aria-hidden="true"
+									/>
+									<div class="min-w-0 flex-1 space-y-1">
+										<p
+											class="font-mono text-[13px] text-[var(--text-secondary)]"
+										>
+											{h.repo} → {h.to_repo || 'another repo'}
+										</p>
+										<p
+											class="text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]"
+										>
+											{h.text}
+										</p>
+										<p class="text-xs text-[var(--text-secondary)]">
+											{#if h.state === 'claimed'}{st.label} by {h.claim_by ||
+													ownerWords(h) ||
+													'the lead'}{h.claim_how
+													? `: ${h.claim_how}`
+													: ''}{:else if isSettled(h)}Confirmed{:else}<span
+													class="text-[var(--warning)]">{st.label}</span
+												>{/if}
+										</p>
+									</div>
+									<time class="shrink-0 text-xs text-[var(--text-secondary)]"
+										>{ago(h.at, now) || ''}</time
+									>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+					{#if !decisions.length && !hands.length}{@render empty(
+							'No decisions or hand-offs recorded'
+						)}{/if}
+				{:else}
+					<ul class="divide-y divide-[var(--border)]">
+						{#each peers as peer, i (i)}
+							{@const st = peerState(work, peer)}
+							<li data-agent class="py-2.5">
+								<div class="flex items-center gap-2.5">
+									{#if peer.session}
+										<a
+											data-session
+											href="/s/{encodeURIComponent(peer.session_id)}"
+											class="text-sm font-medium text-[var(--text-primary)] hover:underline"
+											>{shortName(work, peer.name || 'unnamed agent')}</a
+										>
+									{:else}
+										<span class="text-sm font-medium text-[var(--text-primary)]"
+											>{shortName(work, peer.name || 'unnamed agent')}</span
+										>
+									{/if}
+									<span class="ml-auto"><StateChip {...st} /></span>
+								</div>
+								{#if peer.doing}
+									<p class="mt-0.5 text-sm text-[var(--text-secondary)]">
+										{peer.doing}{#if peer.since}, for {age(
+												peer.since,
+												now
+											)}{/if}
+									</p>
+								{/if}
+								{#if peer.asked}
+									<p
+										class="mt-1 text-sm text-[var(--text-secondary)]"
+										title={peer.asked}
+									>
+										Last asked {ago(peer.asked_at, now) ||
+											exchangeTime(peer.asked_at)}:
+										<span class="text-[var(--text-primary)]">{peer.asked}</span>
+									</p>
+									<p class="text-xs text-[var(--text-secondary)]">
+										{peer.replied
+											? `Replied ${ago(peer.replied_at, now)}`
+											: 'No reply yet'}
+									</p>
+								{/if}
+							</li>
+						{/each}
+						{#each others as w (w.id)}
+							{@const line = workerLine(w)}
+							<li data-worker={w.id} class="flex items-baseline gap-2.5 py-2.5">
+								{#if w.session?.ref}
+									<a
+										href="/s/{encodeURIComponent(w.id)}"
+										class="text-sm font-medium text-[var(--text-primary)] hover:underline"
+										>{shortName(work, w.who || w.id.slice(0, 8))}</a
+									>
+								{:else}
+									<span class="text-sm font-medium text-[var(--text-primary)]"
+										>{shortName(work, w.who || w.id.slice(0, 8))}</span
+									>
+								{/if}
+								{#if line}<span class="ml-auto text-xs text-[var(--text-secondary)]"
+										>{line}</span
+									>{/if}
+							</li>
+						{/each}
+					</ul>
+					{#if !peers.length && !others.length}{@render empty(
+							joined ? 'Nobody has worked here yet' : 'Agents not read'
+						)}{/if}
+				{/if}
+			</div>
+		</div>
 	</div>
 {/if}

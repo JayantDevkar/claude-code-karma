@@ -108,7 +108,7 @@
 		padding: 0.375rem 0.75rem;
 		font-size: 0.75rem;
 		font-weight: 500;
-		color: var(--text-muted);
+		color: var(--text-secondary);
 		background: transparent;
 		border: 1px solid var(--border);
 		border-radius: 0.5rem;
