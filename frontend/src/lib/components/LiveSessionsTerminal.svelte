@@ -4,7 +4,7 @@
 	import type { LiveSessionSummary } from '$lib/api-types';
 	import { projectHrefFromSession } from '$lib/utils/project-url';
 	import { getDisplayName, getProjectDisplayName } from '$lib/utils/live-session-display';
-	import { getSessionDisplayLabel } from '$lib/utils/sessionIdentifier';
+	import { getSessionPathSegment } from '$lib/utils/sessionIdentifier';
 	import { statusConfig, liveStatusTitle } from '$lib/live-session-config';
 	import { API_BASE } from '$lib/config';
 
@@ -90,7 +90,7 @@
 		if (!session.project_encoded_name) {
 			return '#'; // Can't link without project
 		}
-		const identifier = getSessionDisplayLabel(session.session_id, session.slug);
+		const identifier = getSessionPathSegment(session.session_id, session.slug);
 		return projectHrefFromSession(session, `/${identifier}`);
 	}
 

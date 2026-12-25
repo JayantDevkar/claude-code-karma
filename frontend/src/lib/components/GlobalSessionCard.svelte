@@ -15,7 +15,7 @@
 	import type { SessionWithContext, LiveSessionSummary } from '$lib/api-types';
 	import EndedByBadge from './EndedByBadge.svelte';
 	import { projectHrefFromSession } from '$lib/utils/project-url';
-	import { getSessionDisplayLabel } from '$lib/utils/sessionIdentifier';
+	import { getSessionPathSegment } from '$lib/utils/sessionIdentifier';
 	import { statusConfig } from '$lib/live-session-config';
 	import {
 		formatRelativeTime,
@@ -105,7 +105,7 @@
 			sessionName
 		)
 	);
-	const urlIdentifier = $derived(getSessionDisplayLabel(session.uuid, session.slug, displaySlug));
+	const urlIdentifier = $derived(getSessionPathSegment(session.uuid, session.slug, displaySlug));
 	const displayPrompt = $derived(
 		getSessionDisplayPrompt(session.initial_prompt, session.session_titles)
 	);

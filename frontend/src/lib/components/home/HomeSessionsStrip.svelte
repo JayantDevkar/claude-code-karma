@@ -8,7 +8,7 @@
 		liveBreakdown,
 		visibleLiveSessions
 	} from '$lib/utils/live-session-display';
-	import { getSessionDisplayLabel } from '$lib/utils/sessionIdentifier';
+	import { getSessionPathSegment } from '$lib/utils/sessionIdentifier';
 	import { statusConfig, liveStatusTitle } from '$lib/live-session-config';
 	import TerminalFocusButton from '$lib/components/TerminalFocusButton.svelte';
 	import { API_BASE } from '$lib/config';
@@ -80,7 +80,7 @@
 
 	function sessionUrl(session: LiveSessionSummary): string {
 		if (!session.project_encoded_name) return '#';
-		const identifier = getSessionDisplayLabel(session.session_id, session.slug);
+		const identifier = getSessionPathSegment(session.session_id, session.slug);
 		return projectHrefFromSession(session, `/${identifier}`);
 	}
 
