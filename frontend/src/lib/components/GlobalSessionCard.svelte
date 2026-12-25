@@ -151,7 +151,7 @@
 
 <a
 	href={projectHrefFromSession(session, `/${urlIdentifier}`)}
-	aria-label="Session {displayName}, {displayProjectName}, {displayMessageCount} messages{liveStatusText}"
+	aria-label="Session {shownName}, {displayProjectName}, {displayMessageCount} messages{liveStatusText}"
 	class="
 		flex flex-col h-full
 		border border-l-[3px] border-[var(--border)]

@@ -451,6 +451,16 @@
 						<ArrowLeft size={12} strokeWidth={2} />
 						All subagents
 					</a>
+					{#if titleIsType && effectiveSubagentType}
+						<a
+							href="/agents/{encodeURIComponent(
+								effectiveSubagentType
+							)}?tab=history&project={encodeURIComponent(encodedName)}"
+							class="inline-flex items-center rounded-md border border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
+						>
+							All {getSubagentTypeDisplayName(effectiveSubagentType)} sessions
+						</a>
+					{/if}
 					{#if showRefreshIndicator}
 						<div
 							class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--info)]/10 border border-[var(--info)]/30"

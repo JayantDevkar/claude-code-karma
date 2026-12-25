@@ -131,6 +131,11 @@ describe.each([
 		cleanup();
 		expect(card(session(), sibling).label).toContain('Session calm-fox,');
 	});
+
+	it('is announced by the prompt it shows when it has no name or title', () => {
+		const { label } = card(session({ initial_prompt: 'Fix the export' }));
+		expect(label).toContain('Session Fix the export,');
+	});
 });
 
 describe('live lists', () => {
@@ -199,9 +204,9 @@ describe('ConversationHeader', () => {
 
 	it('names every model it ran on, most used first', () => {
 		const { getByTitle } = header({ models_used: ['claude-fable-5-1', 'claude-opus-5-5'] });
-		expect(
-			getByTitle('Models, most used first: Fable 5.1, Opus 5.5')
-		).toHaveTextContent(/Fable 5\.1\s*Opus 5\.5/);
+		expect(getByTitle('Models, most used first: Fable 5.1, Opus 5.5')).toHaveTextContent(
+			/Fable 5\.1\s*Opus 5\.5/
+		);
 	});
 
 	it('shows a name with markup as plain text', () => {

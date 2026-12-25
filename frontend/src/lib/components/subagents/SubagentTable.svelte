@@ -76,6 +76,13 @@
 	</th>
 {/snippet}
 
+{#snippet statusPill(status: { tone: StatusTone; label: string })}
+	<span
+		class="inline-block rounded-full px-2 py-0.5 text-xs whitespace-nowrap {TONES[status.tone]}"
+		>{status.label}</span
+	>
+{/snippet}
+
 <div class="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--bg-base)]">
 	<table class="w-full table-fixed text-sm md:min-w-[58rem]">
 		<colgroup>
@@ -170,6 +177,9 @@
 											: ''}">{shown}</span
 									>
 								{/if}
+								{#if !wide.current && status.tone !== 'muted'}
+									<div class="mt-1">{@render statusPill(status)}</div>
+								{/if}
 								{#if !wide.current && task}
 									<div class="truncate text-xs text-[var(--text-muted)]">
 										{task}
@@ -191,11 +201,7 @@
 									{task || '—'}
 								</td>
 								<td class="px-3 py-2.5">
-									<span
-										class="inline-block rounded-full px-2 py-0.5 text-xs whitespace-nowrap {TONES[
-											status.tone
-										]}">{status.label}</span
-									>
+									{@render statusPill(status)}
 								</td>
 								<td
 									class="px-3 py-2.5 text-right tabular-nums text-[var(--text-secondary)]"

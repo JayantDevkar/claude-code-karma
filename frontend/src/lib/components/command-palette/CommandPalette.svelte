@@ -23,7 +23,7 @@
 	import { commandPalette } from '$lib/stores/commandPalette';
 	import KeyIndicator from '$lib/components/ui/KeyIndicator.svelte';
 	import type { Project } from '$lib/api-types';
-	import { getProjectName } from '$lib/utils';
+	import { cleanSessionTitle, getProjectName, promptTitle } from '$lib/utils';
 	import { projectHref } from '$lib/utils/project-url';
 	import { getSessionUrlIdentifier } from '$lib/utils/sessionIdentifier';
 	import { API_BASE } from '$lib/config';
@@ -195,8 +195,9 @@
 	function getSessionLabel(s: SessionItem): string {
 		return (
 			s.name ||
-			s.title ||
-			(s.initial_prompt ? s.initial_prompt.slice(0, 60) : s.identifier.slice(0, 8))
+			cleanSessionTitle(s.title) ||
+			promptTitle(s.initial_prompt, 60) ||
+			s.identifier.slice(0, 8)
 		);
 	}
 	// Handle keydown to ensure Escape always closes

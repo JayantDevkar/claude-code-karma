@@ -146,7 +146,7 @@
 
 <a
 	href="/projects/{projectEncodedName}/{urlIdentifier}"
-	aria-label="Session {displayName}, {displayMessageCount} messages{liveStatusText}"
+	aria-label="Session {shownName}, {displayMessageCount} messages{liveStatusText}"
 	class="
 		flex flex-col h-full
 		border border-l-[3px] border-[var(--border)]

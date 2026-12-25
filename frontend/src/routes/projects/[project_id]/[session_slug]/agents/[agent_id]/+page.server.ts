@@ -52,7 +52,8 @@ export async function load({ params, fetch }) {
 		sessionLookup.slug ?? undefined,
 		sessionUuid,
 		undefined,
-		sessionLookup.session_name
+		sessionLookup.session_name,
+		sessionLookup.initial_prompt
 	);
 	const agentBaseUrl = `${API_BASE}/agents/${encodedName}/${sessionUuid}/agents/${agent_id}`;
 
