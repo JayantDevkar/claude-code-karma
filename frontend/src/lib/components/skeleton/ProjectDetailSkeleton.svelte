@@ -14,7 +14,7 @@
 	<!-- Header -->
 	<div class="mb-6">
 		<SkeletonText width="250px" size="xl" class="mb-2" />
-		<SkeletonText width="350px" size="sm" />
+		<SkeletonText width="min(350px, 100%)" size="sm" />
 	</div>
 
 	<!-- Tabs -->
