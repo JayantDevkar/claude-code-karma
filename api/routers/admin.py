@@ -7,11 +7,13 @@ needing to restart the API server or delete the database file.
 
 import logging
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+
+from routers.live_sessions import reject_cross_origin
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/admin", tags=["admin"])
+router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(reject_cross_origin)])
 
 
 @router.post("/reindex")
