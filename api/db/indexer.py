@@ -1209,6 +1209,9 @@ async def run_periodic_sync(interval_seconds: int = 300) -> None:
         except Exception as e:
             logger.warning("Periodic reindex failed: %s", e)
             continue
+        if stats.get("status") == "already_running":
+            # Titling commits on the writer connection the running sync is using
+            continue
         try:
             from services.synced_titles import title_synced_sessions
 

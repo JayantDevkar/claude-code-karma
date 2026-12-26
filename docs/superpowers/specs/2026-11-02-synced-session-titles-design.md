@@ -48,8 +48,9 @@ A session is titled automatically when all of these hold:
 - `session_titles` is empty (no compaction summary, no earlier title).
 - `title_attempted_at IS NULL`.
 - `end_time` is within the last 24 hours (`AUTO_TITLE_WINDOW_HOURS = 24`).
-- The session's JSONL ends with a `cost-state` line (it ended cleanly, so it will not
-  grow further and its first prompt is final).
+- The session's JSONL ends with a `cost-state` line, not counting up to 7 bookkeeping
+  lines after it (it ended cleanly, so it will not grow further and its first prompt is
+  final).
 
 The 24-hour window bounds the cost of turning the flag on: at most one day of sessions.
 No "enabled at" timestamp needs to be stored. A session that the sync tool delivers more
@@ -83,8 +84,8 @@ the endpoint and the service call. It updates `SessionTitleCache` and SQLite.
   and at most `AUTO_TITLE_BATCH = 20` sessions per pass, so a pass stays bounded.
 - A new column `sessions.title_attempted_at TEXT` goes into `_SESSION_COLUMNS`, which
   adds it regardless of `SCHEMA_VERSION`, so no version bump (and no clash with the
-  v26/v27 PRs). The service sets it before calling Haiku, whatever the outcome, so each
-  session gets at most one call. The indexer's upsert does not touch it, so a reindex
+  v26/v27 PRs). The service sets it before calling Haiku and clears it again only after a
+  fallback, so a session gets one call, or up to 3 when they fail. The indexer's upsert does not touch it, so a reindex
   keeps it.
 - A session indexed from this machine (`source_root IS NULL`) is never touched; the
   hook owns it.
@@ -120,7 +121,10 @@ Haiku on the first prompt is used instead.
 
 ## Error handling
 
-- `claude` CLI missing or failing: the hook's fallback title (truncated prompt).
+- `claude` CLI missing: warn once, mark nothing.
+- `claude` CLI failing: the hook's fallback title (truncated prompt) is not stored, the
+  pass stops, and the session is retried in later passes, 3 calls in all
+  (`MAX_FALLBACKS`, counted in memory).
 - No `initial_prompt`: skip and mark attempted.
 - JSONL unreadable while checking for `cost-state`: skip without marking, retry next pass.
 - Any exception in a pass: log a warning; the periodic sync loop keeps running.

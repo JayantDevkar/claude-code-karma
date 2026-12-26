@@ -31,7 +31,8 @@ _CLAUDE_DIRS = (
     Path("/opt/homebrew/bin"),
     Path("/usr/local/bin"),
 )
-# Haiku fallbacks per session before it is marked attempted for good
+# Haiku fallbacks per session before it is marked attempted for good. Counted in memory: after a
+# restart a session still inside the window can get this many again, which costs a few calls at most.
 MAX_FALLBACKS = 3
 
 TitleGenerator = Callable[..., "tuple[Optional[str], str]"]
@@ -69,14 +70,22 @@ def find_claude_cli() -> Optional[str]:
 
 def _ended_cleanly(path: Path) -> Optional[bool]:
     """True if a cost-state record ends the JSONL, past trailing bookkeeping; None if unreadable."""
-    try:
-        with open(path, "rb") as f:
-            f.seek(0, os.SEEK_END)
-            f.seek(max(0, f.tell() - _TAIL_BYTES))
-            tail = f.read()
-    except OSError:
-        return None
-    lines = [line for line in tail.splitlines() if line.strip()]
+    window = _TAIL_BYTES
+    while True:
+        try:
+            with open(path, "rb") as f:
+                start = max(0, f.seek(0, os.SEEK_END) - window)
+                f.seek(start)
+                tail = f.read()
+        except OSError:
+            return None
+        lines = tail.splitlines()
+        if start:
+            lines = lines[1:]  # cut by the window
+        lines = [line for line in lines if line.strip()]
+        if not start or len(lines) >= _END_LOOKBACK:
+            break
+        window *= 4
     for line in reversed(lines[-_END_LOOKBACK:]):
         try:
             record = json.loads(line)
