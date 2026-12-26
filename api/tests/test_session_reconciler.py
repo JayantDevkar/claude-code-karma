@@ -293,6 +293,39 @@ def test_a_live_file_that_is_not_an_object_is_skipped_by_every_loader(live_dir, 
     assert live_model.load_live_session("not-a-file") is None
 
 
+def test_async_loader_reads_more_live_files_than_the_open_file_limit(live_dir, project_dir):
+    import asyncio
+
+    import models.live_session as live_model
+
+    resource = pytest.importorskip("resource")
+    expected = {f"session-{i:03d}" for i in range(300)}
+    for session_id in expected:
+        _write_state(live_dir, project_dir, session_id)
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (256, hard))
+    try:
+        loaded = asyncio.run(live_model.load_all_live_sessions_async())
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+    assert {s.session_id for s in loaded} == expected
+
+
+def test_async_loader_skips_a_live_file_deleted_after_listing(live_dir, project_dir, monkeypatch):
+    import asyncio
+
+    import models.live_session as live_model
+
+    _write_state(live_dir, project_dir, "kept")
+    listed = [live_dir / "deleted.json", live_dir / "kept.json"]
+    monkeypatch.setattr(live_model, "list_live_session_files", lambda: listed)
+
+    loaded = asyncio.run(live_model.load_all_live_sessions_async())
+    assert [s.session_id for s in loaded] == ["kept"]
+
+
 def test_terminal_that_is_not_a_dict_is_treated_as_pidless(live_dir, project_dir):
     _write_state(live_dir, project_dir, "odd", idle=300, terminal="oops")
 
