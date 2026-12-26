@@ -38,6 +38,9 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
+# Per request, so overlapping requests also stay under macOS's default limit of 256 open files
+_MAX_OPEN_STATE_FILES = 8
+
 
 def _parse_iso_timestamp(ts: str) -> datetime:
     """Parse ISO timestamp, handling Z suffix for UTC."""
@@ -528,9 +531,14 @@ async def load_all_live_sessions_async(
     if not state_files:
         return []
 
+    open_files = asyncio.Semaphore(_MAX_OPEN_STATE_FILES)
+
     async def load_one(path: Path) -> Optional[LiveSessionState]:
         try:
-            return await LiveSessionState.from_file_async(path)
+            async with open_files:
+                return await LiveSessionState.from_file_async(path)
+        except FileNotFoundError:
+            return None  # deleted after the listing
         except (json.JSONDecodeError, ValueError, KeyError, AttributeError, TypeError) as e:
             logger.warning(f"Failed to parse live session {path.stem}: {e}")
             return None
