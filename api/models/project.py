@@ -183,8 +183,10 @@ class Project(BaseModel):
         """
         Extract the real project path from session files.
 
-        Reads the first few lines of the first session file to find the 'cwd'
-        field which contains the actual project path.
+        Reads the first lines of the first few session files for the 'cwd' that
+        Claude Code named the directory after. A worktree session's first cwd is
+        often the parent repo, so the first one that encodes to the directory
+        name wins; without any, the first cwd found is returned.
 
         Args:
             project_dir: Path to the project's Claude data directory
@@ -204,6 +206,8 @@ class Project(BaseModel):
         if not session_files:
             return None
 
+        first_cwd: Optional[str] = None
+
         # Try multiple session files (some may be empty or lack cwd)
         for session_file in session_files[:5]:  # Try up to 5 session files
             try:
@@ -216,13 +220,16 @@ class Project(BaseModel):
                             cwd = data.get("cwd")
                             if cwd and _is_absolute_path(cwd):
                                 # Normalize Windows backslashes to forward slashes
-                                return cwd.replace("\\", "/")
+                                cwd = cwd.replace("\\", "/")
+                                if Project.encodes_to(cwd, project_dir.name):
+                                    return cwd
+                                first_cwd = first_cwd or cwd
                         except json.JSONDecodeError:
                             continue
             except (OSError, PermissionError, UnicodeDecodeError):
                 continue
 
-        return None
+        return first_cwd
 
     @classmethod
     def from_path(
