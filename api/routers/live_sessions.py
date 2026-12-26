@@ -720,6 +720,17 @@ def _reject_cross_origin(request: Request, config: Settings) -> None:
         )
 
 
+def reject_cross_origin(
+    request: Request, config: Annotated[Settings, Depends(get_settings)]
+) -> None:
+    """:func:`_reject_cross_origin` as a route dependency.
+
+    For POSTs that take no JSON body: a browser sends those without a CORS
+    preflight, so CORS alone hides the response but still runs the action.
+    """
+    _reject_cross_origin(request, config)
+
+
 @router.post("/{session_id}/focus-terminal", response_model=TerminalFocusResult)
 def focus_session_terminal(
     session_id: str,
@@ -1066,7 +1077,7 @@ OLD_SESSION_THRESHOLD = 4500  # 75 minutes in seconds
 GHOST_SESSION_THRESHOLD = 300  # 5 minutes
 
 
-@router.post("/cleanup-old", status_code=200)
+@router.post("/cleanup-old", status_code=200, dependencies=[Depends(reject_cross_origin)])
 async def cleanup_stuck_sessions(
     request: Request,
     config: Annotated[Settings, Depends(get_settings)],
@@ -1149,7 +1160,7 @@ async def cleanup_stuck_sessions(
     }
 
 
-@router.post("/cleanup", status_code=200)
+@router.post("/cleanup", status_code=200, dependencies=[Depends(reject_cross_origin)])
 def cleanup_duplicate_sessions(
     request: Request,
     config: Annotated[Settings, Depends(get_settings)],

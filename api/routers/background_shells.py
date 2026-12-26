@@ -21,7 +21,7 @@ import time
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from db.connection import get_writer_db, sqlite_read
 from db.queries_shells_cron import (
@@ -30,6 +30,7 @@ from db.queries_shells_cron import (
     get_shells_project_rollup,
 )
 from http_caching import index_unavailable_error
+from routers.live_sessions import reject_cross_origin
 
 logger = logging.getLogger(__name__)
 
@@ -148,7 +149,7 @@ def list_shells_for_session(
 # ---------------------------------------------------------------------------
 
 
-@router.post("/shells/{tool_use_id}/kill")
+@router.post("/shells/{tool_use_id}/kill", dependencies=[Depends(reject_cross_origin)])
 def kill_shell(tool_use_id: str) -> dict:
     """
     Attempt to terminate a running background shell by its tool_use_id.
