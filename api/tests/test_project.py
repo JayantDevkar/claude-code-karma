@@ -1181,6 +1181,32 @@ class TestExtractRealPathFromSessions:
 
         assert result == "/Users/test/myproject"
 
+    def test_prefers_the_cwd_the_directory_is_named_after(self, temp_claude_dir: Path):
+        """A worktree session starts in the parent repo; the worktree's own cwd wins."""
+        repo = "/Users/test/my-repo"
+        worktree = "/Users/test/my-repo-fix-late-refill"
+        encoded = Project.encode_path(worktree)
+        project_dir = temp_claude_dir / encoded
+        project_dir.mkdir(parents=True)
+        (project_dir / "aaa-uuid.jsonl").write_text(f'{{"cwd": "{repo}", "type": "user"}}\n')
+        (project_dir / "bbb-uuid.jsonl").write_text(
+            f'{{"cwd": "{repo}", "type": "user"}}\n{{"cwd": "{worktree}", "type": "user"}}\n'
+        )
+
+        assert Project._extract_real_path_from_sessions(project_dir) == worktree
+        project = Project.from_encoded_name(encoded, claude_projects_dir=temp_claude_dir)
+        assert project.path == worktree
+
+    def test_falls_back_to_the_first_cwd(self, temp_project_dir: Path):
+        """Without a cwd that encodes to the directory name, the first one is returned."""
+        (temp_project_dir / "test-uuid.jsonl").write_text(
+            '{"cwd": "/elsewhere/one", "type": "user"}\n{"cwd": "/elsewhere/two", "type": "user"}\n'
+        )
+
+        result = Project._extract_real_path_from_sessions(temp_project_dir)
+
+        assert result == "/elsewhere/one"
+
     def test_returns_none_for_empty_directory(self, temp_project_dir: Path):
         """Test that empty project directory returns None."""
         result = Project._extract_real_path_from_sessions(temp_project_dir)
