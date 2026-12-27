@@ -1,354 +1,296 @@
 #!/usr/bin/env python3
 """
-Detects drift between karma's vendored Claude Code settings snapshots and the
-live upstream sources. Used by .github/workflows/schema-drift.yml — not meant
-to be run standalone against real files outside that workflow's temp dir, but
-safe to run locally against any pair of schema/reference files for testing.
+Compare karma's vendored Claude Code settings snapshots with the live sources.
 
-The vendored snapshots (schema/claude-code-settings.schema.json,
-schema/settings-reference.md) are deliberately trimmed to only the ~12 keys
-in schema/watched-keys.json — the settings karma's Settings page actually
-reads or writes — not the full ~150-property upstream schema. The live
-sources fetched by the workflow are the full thing; this script trims them
-down to the same watched-key scope (filter_schema_to_watched_keys,
-filter_reference_to_watched_keys) before comparing, so the diff is always
-apples-to-apples and the snapshot-refresh step never re-inflates the vendored
-files back to full size.
+    python3 scripts/check_schema_drift.py            # report drift, change nothing
+    python3 scripts/check_schema_drift.py --update   # refresh schema/ from live
 
-Two kinds of drift get different treatment, both scoped to the watched keys:
+The snapshots cover only what schema/watched-keys.json lists, so both live
+sources are trimmed to the same scope before they are compared:
 
-  - "watched" drift: a watched key's JSON schema definition changed shape,
-    enum, or default, or disappeared from the schema entirely. High
-    priority: it can mean karma's UI shows a stale default, offers a value
-    Claude Code no longer accepts, or silently no-ops -- the exact
-    "spellcheck was on but did nothing" failure that motivated this
-    feature. -> a `schema-drift` issue.
+  - schema/claude-code-settings.schema.json, from SchemaStore. The API
+    validates settings.json writes against it (api/routers/settings.py).
+  - schema/settings-reference.md, from the official docs. SchemaStore is
+    community-kept and lags, so new options and changed defaults often show up
+    here first. Link targets and table padding are dropped: they change without
+    the setting changing.
 
-  - everything else that changed within the watched keys' own schema/doc
-    content but that the per-key structural comparison above wouldn't catch
-    (e.g. a $defs subschema a watched key references, like `permissionRule`,
-    or reference-doc wording changing without a schema shape change) -> a
-    low-priority `schema-drift-digest` issue.
-
-Prints `key=value` GitHub Actions output lines to stdout; the workflow
-redirects them into $GITHUB_OUTPUT. Writes issue body markdown files, plus
-the trimmed live schema/reference for the snapshot-refresh step to use, into
-the given output directory when there's something to report.
+.github/workflows/schema-drift.yml runs this weekly and keeps one GitHub issue
+in step with the result. Standard library only.
 """
 
 import argparse
 import difflib
+import hashlib
 import json
 import re
+import sys
+import urllib.request
 from pathlib import Path
 
-# The live upstream schema has 150+ top-level properties. Anything drastically
-# smaller is a sign of a bad fetch (a WAF interstitial that happens to be
-# valid JSON, a truncated response, an API error body) rather than a real
-# schema -- and per-key drift comparison can't tell the difference, since
-# from its point of view every watched key just looks "removed". Without this
-# check, a bad fetch would both fire a false schema-drift issue for every
-# watched key AND open a PR proposing the garbage as the new vendored
-# baseline, silently degrading api/routers/settings.py's live validator if
-# that PR is merged without close scrutiny.
-#
-# Only ever applied to the *raw, freshly-fetched* live schema, before it gets
-# trimmed down to the watched-key subset below -- the vendored schema on disk
-# is deliberately tiny now (only the watched keys), so this threshold would
-# never make sense applied to it.
-MIN_EXPECTED_SCHEMA_PROPERTIES = 50
+SCHEMA_URL = "https://www.schemastore.org/claude-code-settings.json"
+REFERENCE_URL = "https://code.claude.com/docs/en/settings-reference.md"
+
+SCHEMA_DIR = Path(__file__).resolve().parents[1] / "schema"
+
+# The live sources describe 150+ settings each. Far fewer means a bad fetch (an
+# error page, a cut-off response), which would otherwise look like every watched
+# key being removed upstream, and --update would save it as the new baseline.
+MIN_EXPECTED_SETTINGS = 50
+
+# GitHub refuses issue bodies over 65,536 characters.
+MAX_DIFF_CHARS = 28_000
+
+ISSUE_MARKER = "<!-- schema-drift-monitor -->"
+
+KEY_HEADING = re.compile(r"^### `([\w.]+)`")
+KEY_ROW = re.compile(r"^\|\s*\[`([\w.]+)`\]")
 
 
-def sanity_check_schema(schema: dict, source: str) -> None:
-    """Raise if `schema` doesn't look like a real, complete Claude Code settings schema."""
-    properties = schema.get("properties")
-    count = len(properties) if isinstance(properties, dict) else 0
-    if count < MIN_EXPECTED_SCHEMA_PROPERTIES:
+def sanity_check(count: int, source: str) -> None:
+    if count < MIN_EXPECTED_SETTINGS:
         raise ValueError(
-            f"{source} schema has only {count} top-level properties (expected at "
-            f"least {MIN_EXPECTED_SCHEMA_PROPERTIES}). This looks like a bad fetch, "
-            "not a real settings schema -- refusing to treat it as ground truth."
+            f"The live {source} describes only {count} settings (expected at least "
+            f"{MIN_EXPECTED_SETTINGS}). This looks like a bad fetch, so nothing was compared."
         )
 
 
-def filter_schema_to_watched_keys(schema: dict, watched_keys: list) -> dict:
-    """Trim a full settings schema down to only the properties karma actually
-    reads or writes, plus whatever `$defs` those properties transitively
-    `$ref` (so nested strict subschemas like `permissionRule` stay intact).
+def trim_schema(schema: dict, keys: list) -> dict:
+    """Keep only the watched properties and the `$defs` they reach.
 
-    Keeps everything else about the schema (title, description,
-    additionalProperties, etc.) untouched -- only `properties` and `$defs`
-    shrink. Silently drops any watched key the schema doesn't define (e.g.
-    `spellcheck`, which the community JSON schema doesn't model even though
-    it's a real, documented setting) rather than erroring, matching how
-    `diff_watched_keys` already treats a missing key as legitimate drift to
-    report, not a bug in this function.
+    A watched key the schema does not define is left out: SchemaStore does not
+    model every documented setting.
     """
-    all_props = schema.get("properties", {})
+    properties = {k: v for k, v in schema.get("properties", {}).items() if k in keys}
     all_defs = schema.get("$defs", {})
+    defs: dict = {}
+    pending = [properties]
+    while pending:
+        for name in re.findall(r"#/\$defs/(\w+)", json.dumps(pending.pop())):
+            if name in all_defs and name not in defs:
+                defs[name] = all_defs[name]
+                pending.append(all_defs[name])
 
-    kept_props = {k: all_props[k] for k in watched_keys if k in all_props}
-
-    # Walk $refs reachable from the kept properties (one level of $defs is
-    # enough for this schema -- $defs don't currently reference each other).
-    referenced_defs = set()
-    for prop_schema in kept_props.values():
-        referenced_defs.update(re.findall(r"#/\$defs/(\w+)", json.dumps(prop_schema)))
-    kept_defs = {k: all_defs[k] for k in referenced_defs if k in all_defs}
-
-    trimmed = dict(schema)
-    trimmed["properties"] = kept_props
-    if kept_defs:
-        trimmed["$defs"] = kept_defs
-    elif "$defs" in trimmed:
-        del trimmed["$defs"]
+    trimmed = {k: v for k, v in schema.items() if k not in ("properties", "$defs")}
+    trimmed["properties"] = properties
+    if defs:
+        trimmed["$defs"] = defs
     return trimmed
 
 
-def filter_reference_to_watched_keys(text: str, watched_keys: list) -> str:
-    """Trim the settings-reference markdown down to the overview-table rows
-    and `### `key`` detail sections for only the watched keys, in the same
-    format `schema/settings-reference.md` is vendored in. Mirrors the
-    hand-built trim that produced that file, so the live doc gets reduced to
-    an apples-to-apples shape before diffing against it.
-    """
-    lines = text.splitlines(keepends=True)
-    heading_idx = [
-        i
-        for i, line in enumerate(lines)
-        if line.startswith("## ") or line.startswith("### ")
-    ]
+def normalize_markdown(text: str) -> str:
+    """Drop formatting that changes without the documented setting changing."""
+    text = re.sub(r"\[([^\]]+)\]\((?:https?:|/|#)[^)\s]*\)", r"\1", text)
+    lines = []
+    for line in text.splitlines():
+        if line.startswith("|"):
+            cells = (cell.strip() for cell in line.strip().strip("|").split("|"))
+            line = "| " + " | ".join(re.sub(r"^:?-+:?$", "-", c) for c in cells) + " |"
+        lines.append(line.rstrip())
+    return "\n".join(lines).strip("\n")
 
-    table_rows = {}
-    for line in lines:
-        m = re.match(r"^\|\s*\[`([a-zA-Z0-9_]+)`\]", line)
-        if m and m.group(1) in watched_keys:
-            table_rows[m.group(1)] = line.rstrip("\n")
 
-    table_header_lines = []
-    for i, line in enumerate(lines):
-        if line.startswith("|") and set(line.strip()) <= set("|-: "):
-            table_header_lines = [lines[i - 1].rstrip("\n"), line.rstrip("\n")]
-            break
-
-    key_to_line = {}
-    for i in heading_idx:
-        m = re.match(r"^### `([a-zA-Z0-9_]+)`", lines[i])
-        if m and m.group(1) in watched_keys:
-            key_to_line[m.group(1)] = i
-
+def trim_reference(text: str, keys: list) -> str:
+    """Keep the overview-table rows and detail sections of the watched keys."""
+    lines = text.splitlines()
+    rows = {}
     sections = {}
-    for key, start in key_to_line.items():
-        end = next((h for h in heading_idx if h > start), len(lines))
-        sections[key] = "".join(lines[start:end]).rstrip("\n")
+    current = None
+    in_code = False
+    for line in lines:
+        if line.lstrip().startswith("```"):
+            in_code = not in_code
+        if not in_code and re.match(r"^#{2,3} ", line):
+            heading = KEY_HEADING.match(line)
+            current = heading.group(1) if heading else None
+            if current:
+                sections[current] = []
+        if current:
+            sections[current].append(line)
+        row = KEY_ROW.match(line)
+        if row and not in_code:
+            rows[row.group(1)] = line
+    sanity_check(len(sections), "settings reference")
 
     out = [
-        # Deliberately `## ` (not `# `): the workflow's JSX-preamble-stripping
-        # normalization (`awk '/^## /{f=1} f'`) runs over this file too, and
-        # would silently zero it out if it started with a level-1 heading.
-        "## Claude Code settings reference (trimmed)\n",
-        "\n",
-        "Curated subset of the live settings reference, trimmed to only the keys in "
-        "`schema/watched-keys.json` -- the settings karma's Settings page actually reads "
-        "or writes. Kept in sync by `.github/workflows/schema-drift.yml`.\n",
-        "\n",
+        "# Claude Code settings reference (trimmed)",
+        "",
+        "The parts of https://code.claude.com/docs/en/settings-reference that cover the "
+        "settings in `watched-keys.json`, without link targets. Generated by "
+        "`python3 scripts/check_schema_drift.py --update`; do not edit by hand.",
+        "",
+        "| Key | Description | Topic | Scope |",
+        "| - | - | - | - |",
+        *(normalize_markdown(rows[k]) for k in keys if k in rows),
     ]
-    if table_header_lines:
-        out += [table_header_lines[0] + "\n", table_header_lines[1] + "\n"]
-    for key in watched_keys:
-        if key in table_rows:
-            out.append(table_rows[key] + "\n")
-    out.append("\n")
-    for key in watched_keys:
+    for key in keys:
         if key in sections:
-            out.append(sections[key] + "\n\n")
-
-    return "".join(out)
-
-
-def load_json(path: Path) -> dict:
-    with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)
+            out += ["", normalize_markdown("\n".join(sections[key]))]
+    return "\n".join(out) + "\n"
 
 
-def load_lines(path: Path) -> list:
-    with open(path, "r", encoding="utf-8") as f:
-        return f.readlines()
+def dump_schema(schema: dict) -> str:
+    return json.dumps(schema, indent=2, sort_keys=True) + "\n"
 
 
-def diff_watched_keys(old_schema: dict, new_schema: dict, watched_keys: list) -> list:
-    old_props = old_schema.get("properties", {})
-    new_props = new_schema.get("properties", {})
-    drift = []
-    for key in watched_keys:
-        old_val = old_props.get(key)
-        new_val = new_props.get(key)
-        if old_val != new_val:
-            drift.append({"key": key, "old": old_val, "new": new_val})
-    return drift
+def changed_schema_keys(old: dict, new: dict, keys: list) -> list:
+    """One line per watched key whose definition differs."""
+    old_props, new_props = old.get("properties", {}), new.get("properties", {})
+    changes = []
+    for key in keys:
+        before, after = old_props.get(key), new_props.get(key)
+        if before == after:
+            continue
+        if after is None:
+            changes.append(
+                f"- `{key}` is no longer in SchemaStore. Check the settings reference "
+                "before treating it as removed: SchemaStore does not model every setting."
+            )
+            continue
+        if before is None:
+            changes.append(f"- `{key}` is new in SchemaStore.")
+            continue
+        details = []
+        old_sub, new_sub = before.get("properties", {}), after.get("properties", {})
+        for label, names in (
+            ("added", [k for k in new_sub if k not in old_sub]),
+            ("removed", [k for k in old_sub if k not in new_sub]),
+            (
+                "changed",
+                [k for k in new_sub if k in old_sub and new_sub[k] != old_sub[k]],
+            ),
+        ):
+            if names:
+                details.append(
+                    f"{label} " + ", ".join(f"`{key}.{n}`" for n in sorted(names))
+                )
+        changes.append(f"- `{key}`: " + ("; ".join(details) or "definition changed"))
+    return changes
 
 
-def render_watched_body(drift: list) -> str:
+def unified_diff(old: str, new: str) -> str:
+    diff = "".join(
+        difflib.unified_diff(
+            old.splitlines(keepends=True),
+            new.splitlines(keepends=True),
+            fromfile="karma's snapshot",
+            tofile="live",
+            n=1,
+        )
+    )
+    if len(diff) > MAX_DIFF_CHARS:
+        diff = (
+            diff[:MAX_DIFF_CHARS] + "\n[cut off; run the script locally for the rest]\n"
+        )
+    return diff
+
+
+def render_report(
+    old_schema: dict, new_schema: dict, old_ref: str, new_ref: str, keys: list
+):
+    """The issue body, or None when nothing drifted."""
+    schema_diff = unified_diff(dump_schema(old_schema), dump_schema(new_schema))
+    reference_diff = unified_diff(old_ref, new_ref)
+    if not schema_diff and not reference_diff:
+        return None
+
+    fingerprint = hashlib.sha256(
+        (dump_schema(new_schema) + new_ref).encode("utf-8")
+    ).hexdigest()[:12]
     lines = [
-        "Karma's vendored Claude Code settings schema snapshot changed shape "
-        "for a key the settings page actually reads or writes.",
+        ISSUE_MARKER,
+        f"<!-- fingerprint:{fingerprint} -->",
+        "Claude Code changed settings that karma's Settings page uses. This issue is "
+        "updated weekly and closes itself once `schema/` matches the live sources.",
         "",
-        "For each key below, check `frontend/src/lib/settings-manifest.ts` (or "
-        "the hand-written render in `frontend/src/routes/settings/+page.svelte` "
-        "for a bespoke section) and the typed Pydantic fields in "
-        "`api/routers/settings.py`.",
+        "**To resolve**",
+        "",
+        "1. Read the diff below and fix what it makes wrong: labels, options and defaults in "
+        "`frontend/src/lib/settings-manifest.ts`, `frontend/src/lib/api-types.ts` and "
+        "`frontend/src/routes/settings/+page.svelte`; typed fields in "
+        "`api/routers/settings.py`; the text in `docs/about/settings-guide.md`.",
+        "2. Run `python3 scripts/check_schema_drift.py --update`.",
+        "3. Open one PR with both.",
         "",
     ]
-    for entry in drift:
-        lines.append(f"## `{entry['key']}`")
-        lines.append("")
-        if entry["new"] is None:
-            lines.append(
-                "**No longer in the vendored schema.** This can mean the key was "
-                "removed upstream, or -- as happened with `spellcheck` when this "
-                "feature was first built -- the community schema simply hasn't "
-                "caught up yet. Check the official settings reference before "
-                "assuming removal. Previous definition:"
-            )
-            lines.append("```json")
-            lines.append(json.dumps(entry["old"], indent=2))
-            lines.append("```")
-        elif entry["old"] is None:
-            lines.append(
-                "**Newly appeared in the schema** (was previously unknown to it). Now:"
-            )
-            lines.append("```json")
-            lines.append(json.dumps(entry["new"], indent=2))
-            lines.append("```")
-        else:
-            lines.append("Old:")
-            lines.append("```json")
-            lines.append(json.dumps(entry["old"], indent=2))
-            lines.append("```")
-            lines.append("")
-            lines.append("New:")
-            lines.append("```json")
-            lines.append(json.dumps(entry["new"], indent=2))
-            lines.append("```")
-        lines.append("")
+    changes = changed_schema_keys(old_schema, new_schema, keys)
+    if changes:
+        lines += ["## Changed definitions", "", *changes, ""]
+    # Four backticks: the reference has ``` blocks of its own.
+    for title, diff in (
+        ("Schema", schema_diff),
+        ("Settings reference", reference_diff),
+    ):
+        if diff:
+            lines += [f"## {title} diff", "", "````diff", diff.rstrip("\n"), "````", ""]
     return "\n".join(lines)
 
 
-def render_digest_body(schema_diff: str, reference_diff: str) -> str:
-    lines = [
-        "Changes in the upstream Claude Code settings schema and/or settings "
-        "reference doc, outside the keys karma's settings page currently "
-        "watches. Low priority -- mostly useful as a feed of settings karma "
-        "could expose next.",
-        "",
-    ]
-    if schema_diff.strip():
-        lines += ["## Schema diff", "", "```diff", schema_diff.rstrip("\n"), "```", ""]
-    if reference_diff.strip():
-        lines += [
-            "## Settings reference diff",
-            "",
-            "```diff",
-            reference_diff.rstrip("\n"),
-            "```",
-            "",
-        ]
-    return "\n".join(lines)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("old_schema", type=Path)
-    parser.add_argument("new_schema", type=Path)
-    parser.add_argument("old_reference", type=Path)
-    parser.add_argument("new_reference", type=Path)
-    parser.add_argument("watched_keys", type=Path)
-    parser.add_argument("output_dir", type=Path)
-    args = parser.parse_args()
-
-    # `old_schema`/`old_reference` are the vendored files on disk -- already
-    # trimmed to the watched-key subset (see filter_schema_to_watched_keys /
-    # filter_reference_to_watched_keys), so no size sanity check applies to
-    # them the way it does to a network fetch.
-    old_schema = load_json(args.old_schema)
-    old_reference_text = args.old_reference.read_text(encoding="utf-8")
-    watched_keys = load_json(args.watched_keys)["keys"]
-
-    # `new_schema`/`new_reference` are the raw, freshly-fetched live sources
-    # -- the full ~150-property upstream schema and full reference doc, not
-    # yet trimmed. Sanity-check the raw fetch before trusting it for
-    # anything: a bad fetch (WAF page, truncated response) that happened to
-    # be valid JSON would otherwise both fire a false schema-drift issue for
-    # every watched key AND get proposed as the new vendored baseline.
-    new_schema_raw = load_json(args.new_schema)
-    sanity_check_schema(new_schema_raw, "live")
-    new_reference_text_raw = args.new_reference.read_text(encoding="utf-8")
-
-    # Trim the live fetch down to the same watched-key scope as the vendored
-    # files before comparing -- otherwise every run would show "everything
-    # outside our 12 keys just vanished" as spurious drift, and the
-    # snapshot-update step below would re-inflate the vendored files back to
-    # the full ~150-property schema the moment any real drift fires.
-    new_schema = filter_schema_to_watched_keys(new_schema_raw, watched_keys)
-    new_reference_text = filter_reference_to_watched_keys(
-        new_reference_text_raw, watched_keys
+def read_source(path, url: str) -> str:
+    if path:
+        return path.read_text(encoding="utf-8")
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "Mozilla/5.0 (schema check)"}
     )
-    # Serialize once and reuse for both the diff and the snapshot-update
-    # output below -- computing this separately in two places previously
-    # left the diffed text missing the trailing newline the vendored file
-    # (and the written-out snapshot) always has, which showed up as a
-    # spurious "no newline at end of file"-style line in every digest.
-    new_schema_text = json.dumps(new_schema, indent=2, sort_keys=True) + "\n"
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return response.read().decode("utf-8")
 
-    watched_drift = diff_watched_keys(old_schema, new_schema, watched_keys)
 
-    schema_diff = "".join(
-        difflib.unified_diff(
-            load_lines(args.old_schema),
-            new_schema_text.splitlines(keepends=True),
-            fromfile="vendored schema",
-            tofile="live schema (trimmed to watched keys)",
-        )
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Compare schema/ with the live sources."
     )
-    reference_diff = "".join(
-        difflib.unified_diff(
-            old_reference_text.splitlines(keepends=True),
-            new_reference_text.splitlines(keepends=True),
-            fromfile="vendored reference",
-            tofile="live reference (trimmed to watched keys)",
-        )
+    parser.add_argument(
+        "--update", action="store_true", help="refresh schema/ from live"
+    )
+    parser.add_argument(
+        "--report", type=Path, help="write the issue body here if there is drift"
+    )
+    parser.add_argument("--schema", type=Path, help="use this file instead of fetching")
+    parser.add_argument(
+        "--reference", type=Path, help="use this file instead of fetching"
+    )
+    parser.add_argument(
+        "--schema-dir", type=Path, default=SCHEMA_DIR, help=argparse.SUPPRESS
+    )
+    args = parser.parse_args(argv)
+
+    schema_file = args.schema_dir / "claude-code-settings.schema.json"
+    reference_file = args.schema_dir / "settings-reference.md"
+    watched = json.loads(
+        (args.schema_dir / "watched-keys.json").read_text(encoding="utf-8")
     )
 
-    has_watched_drift = bool(watched_drift)
-    has_digest_drift = bool(schema_diff.strip() or reference_diff.strip())
-
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-
-    # Trimmed live content, for the workflow's "update vendored snapshots"
-    # step to copy from -- never the raw fetch, which would defeat the whole
-    # point of trimming by re-growing the vendored files on the next drift.
-    (args.output_dir / "trimmed-live-schema.json").write_text(
-        new_schema_text, encoding="utf-8"
-    )
-    (args.output_dir / "trimmed-live-reference.md").write_text(
-        new_reference_text, encoding="utf-8"
+    live_schema = json.loads(read_source(args.schema, SCHEMA_URL))
+    sanity_check(len(live_schema.get("properties") or {}), "schema")
+    new_schema = trim_schema(live_schema, watched["keys"])
+    new_reference = trim_reference(
+        read_source(args.reference, REFERENCE_URL),
+        watched["keys"] + watched["reference_only"],
     )
 
-    if has_watched_drift:
-        (args.output_dir / "watched-drift-body.md").write_text(
-            render_watched_body(watched_drift), encoding="utf-8"
-        )
-    if has_digest_drift:
-        (args.output_dir / "digest-body.md").write_text(
-            render_digest_body(schema_diff, reference_diff), encoding="utf-8"
-        )
-
-    print(f"has_watched_drift={'true' if has_watched_drift else 'false'}")
-    print(f"has_digest_drift={'true' if has_digest_drift else 'false'}")
-    print(
-        f"has_any_drift={'true' if (has_watched_drift or has_digest_drift) else 'false'}"
+    report = render_report(
+        json.loads(schema_file.read_text(encoding="utf-8")),
+        new_schema,
+        reference_file.read_text(encoding="utf-8"),
+        new_reference,
+        watched["keys"],
     )
+    if report is None:
+        print("No drift: schema/ matches the live sources.")
+        return 0
+    if args.update:
+        schema_file.write_text(dump_schema(new_schema), encoding="utf-8")
+        reference_file.write_text(new_reference, encoding="utf-8")
+        print("Updated schema/ from the live sources. Review it with: git diff schema/")
+        return 0
+    if args.report:
+        args.report.write_text(report, encoding="utf-8")
+        print(f"Drift found; report written to {args.report}")
+    else:
+        print(report)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

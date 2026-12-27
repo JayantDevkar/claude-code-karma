@@ -29,10 +29,8 @@ logger = logging.getLogger(__name__)
 _settings_write_lock = asyncio.Lock()
 
 # Vendored snapshot of https://www.schemastore.org/claude-code-settings.json,
-# kept in sync by .github/workflows/schema-drift.yml. Its top-level
-# `additionalProperties: true` already lets unknown keys like `spellcheck`
-# (missing from this snapshot as of 2026-08-25, but real and documented)
-# pass through untouched.
+# trimmed to the keys karma uses. .github/workflows/schema-drift.yml reports
+# when it falls behind; `scripts/check_schema_drift.py --update` refreshes it.
 SETTINGS_SCHEMA_PATH = (
     Path(__file__).resolve().parents[2] / "schema" / "claude-code-settings.schema.json"
 )
@@ -183,14 +181,47 @@ def _deep_merge(base: dict, updates: dict) -> dict:
     return base
 
 
-def _validate_and_normalize(merged: dict) -> dict:
+def _schema_problems(data: dict) -> Dict[tuple, Any]:
+    """Map a stable identity for each schema error in `data` to the error.
+
+    Two versions of the same settings can then be compared. List positions are
+    left out, so an entry that only moves up when another is removed keeps its
+    identity, and each unknown key of an object is its own problem.
+
+    An unknown *top-level* key is not a problem: the vendored schema covers
+    only the keys karma uses. An unknown key inside a strict nested object is,
+    because Claude Code would ignore it without saying so.
+    """
+    problems: Dict[tuple, Any] = {}
+    if _SETTINGS_VALIDATOR is None:
+        return problems
+    for err in _SETTINGS_VALIDATOR.iter_errors(data):
+        path = tuple("*" if isinstance(part, int) else part for part in err.path)
+        if err.validator == "additionalProperties":
+            if not path:
+                continue
+            known = err.schema.get("properties", {})
+            for key in err.instance:
+                if key not in known:
+                    problems[(path, err.validator, key)] = err
+        elif isinstance(err.instance, list):
+            # The message quotes the whole list, which changes on every edit.
+            problems[(path, err.validator)] = err
+        else:
+            problems[(path, err.validator, err.message)] = err
+    return problems
+
+
+def _validate_and_normalize(merged: dict, current: dict) -> dict:
     """Round-trip through JSON and schema-validate before anything is written.
 
     Returns the JSON-normalized dict to write on success. Raises HTTP 422
-    (leaving the on-disk file untouched) on a hard validation failure.
-    Values for keys the vendored schema doesn't know about are passed
-    through untouched — Claude Code itself tolerates unknown keys, and the
-    vendored schema can lag behind real settings.json keys.
+    (leaving the on-disk file untouched) if this update adds a schema error.
+
+    Errors `current` already has do not block the save. Claude Code gains
+    settings faster than the vendored schema does, so they are usually keys or
+    values that are valid but newer than the snapshot, and refusing them would
+    stop the user from saving any setting at all.
     """
     try:
         normalized = json.loads(json.dumps(merged))
@@ -200,36 +231,26 @@ def _validate_and_normalize(merged: dict) -> dict:
             detail=f"Settings payload could not be serialized to JSON: {e}",
         ) from e
 
-    if _SETTINGS_VALIDATOR is not None:
-        # Only an *unknown top-level key* is tolerated (e.g. `spellcheck`,
-        # missing from this vendored snapshot but real) -- that's an
-        # additionalProperties error at the schema root (empty err.path).
-        # The same validator code fires for a typo'd/extra key inside a
-        # nested object that explicitly declares `additionalProperties:
-        # false` (e.g. a hook matcher), several levels down; suppressing
-        # those too would silently accept exactly the "quietly no-ops"
-        # failure this validation layer exists to catch.
-        hard_errors = [
-            err
-            for err in _SETTINGS_VALIDATOR.iter_errors(normalized)
-            if not (err.validator == "additionalProperties" and len(err.path) == 0)
-        ]
-        if hard_errors:
-            hard_errors.sort(key=lambda err: list(err.path))
-            first = hard_errors[0]
-            location = ".".join(str(p) for p in first.path) or "(root)"
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"Invalid value for '{location}': {first.message}",
-            )
+    already_there = _schema_problems(current)
+    added = [err for key, err in _schema_problems(normalized).items() if key not in already_there]
+    if added:
+        first = min(added, key=lambda err: [str(part) for part in err.path])
+        location = ".".join(str(p) for p in first.path) or "(root)"
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Invalid value for '{location}': {first.message}",
+        )
 
     return normalized
 
 
 class PermissionModeEnum(str, Enum):
     default = "default"
+    manual = "manual"  # alias for "default"
     acceptEdits = "acceptEdits"
     plan = "plan"
+    auto = "auto"
+    delegate = "delegate"  # agent team leads; not in the public docs
     bypassPermissions = "bypassPermissions"
     dontAsk = "dontAsk"
 
@@ -371,7 +392,7 @@ async def update_settings(updates: ClaudeSettingsUpdate):
         # in model_dump(), including ones explicitly set to null (deletions).
         new_values = updates.model_dump(exclude_unset=True)
         merged = _deep_merge(deepcopy(current_settings), new_values)
-        merged = _validate_and_normalize(merged)
+        merged = _validate_and_normalize(merged, current_settings)
 
         try:
             await run_in_thread(_write_settings_sync, settings_path, merged)

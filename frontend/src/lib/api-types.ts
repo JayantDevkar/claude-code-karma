@@ -589,7 +589,15 @@ export interface StatItem {
 // Claude Code Settings (~/.claude/settings.json)
 // ============================================
 
-export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'bypassPermissions' | 'dontAsk';
+export type PermissionMode =
+	| 'default'
+	| 'manual' // alias for 'default'
+	| 'acceptEdits'
+	| 'plan'
+	| 'auto'
+	| 'delegate' // undocumented, so not offered
+	| 'dontAsk'
+	| 'bypassPermissions';
 
 export interface PermissionsConfig {
 	allow?: string[];
@@ -636,6 +644,7 @@ export interface ClaudeSettings {
 	preferredNotifChannel?: NotifChannel;
 	editorMode?: EditorMode;
 	includeCoAuthoredBy?: boolean;
+	attribution?: false | { commit?: string; pr?: string; sessionUrl?: boolean };
 	autoUpdatesChannel?: AutoUpdatesChannel;
 	verbose?: boolean;
 }
@@ -646,33 +655,43 @@ export interface SettingsEnvironment {
 }
 
 // Permission mode options with labels and descriptions for the settings UI
-export const PERMISSION_MODE_OPTIONS = [
+export const PERMISSION_MODE_OPTIONS: {
+	label: string;
+	value: PermissionMode;
+	description: string;
+}[] = [
 	{
-		label: 'Default',
-		value: 'default' as PermissionMode,
-		description: 'Prompts for permission on first use of each tool'
+		label: 'Auto',
+		value: 'auto',
+		description:
+			'Runs without routine prompts. A background check reviews shell commands and network requests first'
+	},
+	{
+		label: 'Manual',
+		value: 'default',
+		description: 'Asks before most actions other than reading files in your project'
 	},
 	{
 		label: 'Auto-accept Edits',
-		value: 'acceptEdits' as PermissionMode,
-		description: 'Auto-approves file edits; other tools still prompt'
+		value: 'acceptEdits',
+		description: 'Approves file edits and common file commands; other actions still prompt'
 	},
 	{
 		label: 'Plan Mode',
-		value: 'plan' as PermissionMode,
-		description: 'Read-only — Claude can analyze but not modify files or run commands'
+		value: 'plan',
+		description: 'Claude reads and plans before it changes anything'
 	},
 	{
 		label: 'Pre-approved Only',
-		value: 'dontAsk' as PermissionMode,
-		description: 'Auto-denies tools unless explicitly allowed in the list below'
+		value: 'dontAsk',
+		description: 'Denies anything that would prompt, unless it is allowed in the list below'
 	},
 	{
 		label: 'Bypass All',
-		value: 'bypassPermissions' as PermissionMode,
+		value: 'bypassPermissions',
 		description: 'Skips all permission checks. Only use in isolated environments'
 	}
-] as const;
+];
 
 // Retention period options for the settings UI
 export const RETENTION_OPTIONS = [

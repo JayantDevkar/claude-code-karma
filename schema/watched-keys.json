@@ -1,5 +1,5 @@
 {
-	"_comment": "Top-level settings.json keys karma's settings page reads or writes (frontend/src/lib/settings-manifest.ts plus the hand-written sections in frontend/src/routes/settings/+page.svelte and api/routers/settings.py). Checked weekly by .github/workflows/schema-drift.yml against the live SchemaStore schema — keep this list in sync whenever a setting is added to or removed from the page.",
+	"_comment": "Settings karma's Settings page reads or writes (frontend/src/lib/settings-manifest.ts, frontend/src/routes/settings/+page.svelte, api/routers/settings.py). scripts/check_schema_drift.py compares them with the live sources every week. Keep this list in step with the page, then run the script with --update. `keys` are top-level settings, checked in the JSON schema and in the docs. `reference_only` are checked in the docs only.",
 	"keys": [
 		"cleanupPeriodDays",
 		"permissions",
@@ -13,5 +13,10 @@
 		"model",
 		"autoUpdatesChannel",
 		"verbose"
+	],
+	"reference_only": [
+		"permissions.defaultMode",
+		"permissions.allow",
+		"attribution"
 	]
 }

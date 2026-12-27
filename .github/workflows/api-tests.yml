@@ -3,10 +3,10 @@ name: API Tests
 on:
   push:
     branches: [main]
-    paths: ['api/**']
+    paths: ['api/**', 'schema/**']
   pull_request:
     branches: [main]
-    paths: ['api/**']
+    paths: ['api/**', 'schema/**']
 
 jobs:
   test:

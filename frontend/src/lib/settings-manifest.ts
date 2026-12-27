@@ -8,6 +8,8 @@
 // Bespoke settings (permissions, plugins, statusLine, retention) render from
 // hand-written markup in +page.svelte and are intentionally not forced in here.
 
+import { PERMISSION_MODE_OPTIONS, type ClaudeSettings } from './api-types';
+
 export type SettingValueType = 'boolean' | 'enum' | 'string';
 
 export interface SettingSelectOption {
@@ -90,7 +92,8 @@ export const SETTINGS_MANIFEST: SettingManifestEntry[] = [
 		type: 'boolean',
 		default: true,
 		title: 'Commit Attribution',
-		description: 'Removes the "Co-Authored-By: Claude" line from commits when turned off.',
+		description:
+			'Turn off to leave out the "Co-Authored-By" line in commits and the Claude Code line in pull requests.',
 		restartRequired: true,
 		section: 'Git',
 		docsUrl: 'https://code.claude.com/docs/en/settings-reference#includecoauthoredby'
@@ -103,16 +106,16 @@ export const SETTINGS_MANIFEST: SettingManifestEntry[] = [
 		description: 'Model used at session start — an alias like sonnet/opus, or a full model ID.',
 		restartRequired: true,
 		section: 'General',
-		placeholder: 'e.g. sonnet, opus, claude-sonnet-5',
+		placeholder: 'e.g. sonnet, opus, claude-opus-5-6',
 		datalist: [
 			'sonnet',
 			'opus',
 			'haiku',
 			'fable',
-			'claude-sonnet-5',
-			'claude-opus-5',
-			'claude-haiku-4-5-20251001',
-			'claude-fable-5'
+			'claude-sonnet-5-6',
+			'claude-opus-5-6',
+			'claude-haiku-5-5',
+			'claude-fable-5-2'
 		],
 		docsUrl: 'https://code.claude.com/docs/en/settings-reference#model'
 	},
@@ -165,4 +168,38 @@ export function buildSettingPayload(key: string, value: unknown): Record<string,
 		payload = { [parts[i]]: payload };
 	}
 	return payload;
+}
+
+/** Select value for "not set": Claude Code picks the mode. */
+export const UNSET_PERMISSION_MODE = '';
+
+/**
+ * The permission mode choices, and which one `mode` (the value in settings.json)
+ * selects. A mode this page does not know is listed as it is, so the select
+ * never shows a mode that is not in effect.
+ */
+export function permissionModeChoice(mode: string | undefined) {
+	const options: { label: string; value: string; description: string }[] = [
+		{
+			label: 'Claude Code default',
+			value: UNSET_PERMISSION_MODE,
+			description:
+				'Claude Code picks the mode: Auto on current versions where it is available'
+		},
+		...PERMISSION_MODE_OPTIONS
+	];
+	const value = mode === 'manual' ? 'default' : (mode ?? UNSET_PERMISSION_MODE);
+	if (!options.some((o) => o.value === value)) {
+		options.push({ label: value, value, description: 'Set in settings.json' });
+	}
+	return { options, value, description: options.find((o) => o.value === value)!.description };
+}
+
+/** True when `attribution` is set in a way that makes Claude Code ignore `includeCoAuthoredBy`. */
+export function attributionOverridesToggle(settings: ClaudeSettings): boolean {
+	const { attribution } = settings;
+	if (attribution === undefined) return false;
+	return (
+		attribution === false || attribution.commit !== undefined || attribution.pr !== undefined
+	);
 }
