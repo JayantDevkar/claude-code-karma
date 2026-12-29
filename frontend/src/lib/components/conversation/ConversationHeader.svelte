@@ -21,7 +21,6 @@
 		Ban,
 		CloudOff
 	} from 'lucide-svelte';
-	import { fade } from 'svelte/transition';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import TerminalFocusButton from '$lib/components/TerminalFocusButton.svelte';
 	import ResumeSessionButton from '$lib/components/ResumeSessionButton.svelte';
@@ -64,7 +63,6 @@
 		projectPath?: string;
 		parentSessionSlug?: string;
 		liveStatus?: LiveSessionSummary | null;
-		isRefreshing?: boolean;
 		/** Opens the conversation at this time: the banner's "Show where" */
 		onJumpTo?: (at: string) => void;
 	}
@@ -76,7 +74,6 @@
 		projectPath,
 		parentSessionSlug,
 		liveStatus,
-		isRefreshing = false,
 		onJumpTo
 	}: Props = $props();
 
@@ -90,37 +87,13 @@
 		)
 	);
 
-	// Debounced refresh indicator - ensures minimum visibility duration
-	const MIN_DISPLAY_MS = 600;
-	let showRefreshIndicator = $state(false);
-	let hideTimeout: ReturnType<typeof setTimeout> | null = null;
-	let showStartTime: number | null = null;
-
-	$effect(() => {
-		if (isRefreshing) {
-			// Clear any pending hide
-			if (hideTimeout) {
-				clearTimeout(hideTimeout);
-				hideTimeout = null;
-			}
-			showRefreshIndicator = true;
-			showStartTime = Date.now();
-		} else if (showRefreshIndicator) {
-			// Calculate remaining time to meet minimum display
-			const elapsed = showStartTime ? Date.now() - showStartTime : 0;
-			const remaining = Math.max(0, MIN_DISPLAY_MS - elapsed);
-
-			hideTimeout = setTimeout(() => {
-				showRefreshIndicator = false;
-				showStartTime = null;
-			}, remaining);
-		}
-
-		return () => {
-			if (hideTimeout) {
-				clearTimeout(hideTimeout);
-			}
-		};
+	// True for as long as this view updates itself, not once per poll, so the label
+	// does not flip every second
+	let isSyncing = $derived.by(() => {
+		if (!liveStatus || liveStatus.status === 'ended') return false;
+		if (!isSubagentSession(entity)) return true;
+		const agent = liveStatus.subagents?.[entity.agent_id];
+		return !agent || agent.status === 'running';
 	});
 
 	// Status configuration for live sessions
@@ -368,8 +341,25 @@
 	);
 </script>
 
-{#snippet models()}
+{#snippet modelsAndSync()}
 	<ModelBadge models={modelIds} max={4} size="md" />
+	<!-- Always here, so a change of state never moves the line -->
+	<span
+		class="inline-flex min-w-16 items-center gap-1.5"
+		title={isSyncing
+			? 'This page updates itself while the session runs'
+			: 'Up to date: the session is not running'}
+	>
+		<RefreshCw
+			size={12}
+			strokeWidth={2}
+			class="shrink-0 {isSyncing
+				? 'animate-spin [animation-duration:2s] motion-reduce:animate-none'
+				: ''}"
+			aria-hidden="true"
+		/>
+		{isSyncing ? 'Syncing' : 'Synced'}
+	</span>
 {/snippet}
 
 <!-- A failed ending gets a banner below the title -->
@@ -410,7 +400,14 @@
 
 {#if isSubagentSession(entity) && colorVars}
 	<div class="space-y-4">
-		<PageHeader {title} {breadcrumbs} {subtitle} {metadata} metaLead={models} class="mb-0">
+		<PageHeader
+			{title}
+			{breadcrumbs}
+			{subtitle}
+			{metadata}
+			metaLead={modelsAndSync}
+			class="mb-0"
+		>
 			{#snippet badges()}
 				{#if effectiveSubagentType && typeIcon && !titleIsType}
 					{@const TypeIconComponent = typeIcon}
@@ -461,20 +458,6 @@
 							All {getSubagentTypeDisplayName(effectiveSubagentType)} sessions
 						</a>
 					{/if}
-					{#if showRefreshIndicator}
-						<div
-							class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--info)]/10 border border-[var(--info)]/30"
-							title="Syncing live data..."
-							transition:fade={{ duration: 200 }}
-						>
-							<RefreshCw
-								size={12}
-								strokeWidth={2.5}
-								class="text-[var(--info)] animate-spin"
-							/>
-							<span class="text-xs font-medium text-[var(--info)]"> Syncing </span>
-						</div>
-					{/if}
 					<!-- Show subagent's own status (running/completed/error), not parent session's -->
 					{#if subagentLiveStatus}
 						{@const displayStatus = enhancedSubagentStatus || subagentLiveStatus.status}
@@ -511,21 +494,17 @@
 {:else}
 	<!-- Regular Session Header -->
 	<div class="space-y-4">
-		<PageHeader {title} {breadcrumbs} {subtitle} {metadata} metaLead={models} class="mb-0">
+		<PageHeader
+			{title}
+			{breadcrumbs}
+			{subtitle}
+			{metadata}
+			metaLead={modelsAndSync}
+			class="mb-0"
+		>
 			{#snippet badges()}
 				<!-- Badges Container - keeps slug and compaction badges side by side -->
 				<div class="flex items-center gap-2 flex-wrap">
-					<!-- Live-sync spinner — ambient "this view is updating" signal, kept
-					     beside the title rather than crowding the action row. -->
-					{#if showRefreshIndicator}
-						<span
-							class="inline-flex items-center justify-center p-1 rounded-full bg-[var(--info)]/10 text-[var(--info)]"
-							title="Syncing live session data…"
-							transition:fade={{ duration: 200 }}
-						>
-							<RefreshCw size={14} strokeWidth={2.5} class="animate-spin" />
-						</span>
-					{/if}
 					<!-- Desktop Badge (if session is from Claude Desktop) -->
 					{#if isMainSession(entity) && entity.session_source === 'desktop'}
 						<div

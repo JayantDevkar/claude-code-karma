@@ -202,6 +202,22 @@ describe('ConversationHeader', () => {
 		expect(getByLabelText('Copy session ID').title).toContain('Slug: calm-fox');
 	});
 
+	it('always shows the sync state: Syncing while live, Synced otherwise', async () => {
+		const props = {
+			entity: session() as SessionDetail,
+			encodedName: PROJECT,
+			sessionSlug: 'calm-fox'
+		};
+		const { getByText, rerender } = render(ConversationHeader, { props });
+		const state = getByText('Synced');
+		await rerender({ ...props, liveStatus: live() });
+		expect(getByText('Syncing')).toBe(state);
+		await rerender({ ...props, liveStatus: live({ message_count: 4 }) });
+		expect(getByText('Syncing')).toBe(state);
+		await rerender({ ...props, liveStatus: live({ status: 'ended' }) });
+		expect(getByText('Synced')).toBe(state);
+	});
+
 	it('names every model it ran on, most used first', () => {
 		const { getByTitle } = header({ models_used: ['claude-fable-5-1', 'claude-opus-5-5'] });
 		expect(getByTitle('Models, most used first: Fable 5.1, Opus 5.5')).toHaveTextContent(
