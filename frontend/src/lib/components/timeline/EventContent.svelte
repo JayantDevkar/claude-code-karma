@@ -12,7 +12,7 @@
 	interface Props {
 		event: TimelineEvent;
 		searchQuery?: string;
-		/** No grey box around the text; the caller gives the ground and the type size */
+		/** No grey box around the text, and line breaks kept as the terminal shows them; the caller gives the ground and the type size */
 		plain?: boolean;
 	}
 
@@ -57,7 +57,10 @@
 			sections.map((s) =>
 				s.format === 'markdown'
 					? sanitizeEventHtml(
-							marked.parse(s.content, { async: false, breaks: s.keepBreaks === true })
+							marked.parse(s.content, {
+								async: false,
+								breaks: plain || s.keepBreaks === true
+							})
 						)
 					: ''
 			)

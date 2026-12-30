@@ -70,6 +70,31 @@ describe('the whole conversation', () => {
 		expect(container.querySelectorAll('[data-mark]')).toHaveLength(2);
 	});
 
+	it('keeps the line breaks of an answer, as the terminal shows them', () => {
+		const { container } = view({
+			events: [prompt('Where are we?'), reply('Found: a\nNext: b')]
+		});
+		expect(container.querySelector('.answer p')?.innerHTML).toMatch(
+			/Found: a<br\/?>\s*Next: b/
+		);
+	});
+
+	it('says a cut notice once, and keeps a title that says something else', () => {
+		const long = 'You have hit your limit, and it resets at 10:20 in the evening.';
+		const cut = { ...ev('api_error', { full_text: long }, long), title: long.slice(0, 30) };
+		const own = { ...ev('api_error', {}, 'socket closed'), title: 'API error' };
+		const { container } = view({ events: [...second, cut, own] });
+		expect(text(container).split('You have hit your limit')).toHaveLength(2);
+		expect(text(container)).toContain('API error');
+		expect(text(container)).toContain('socket closed');
+	});
+
+	it('does not speak of an answer where nothing was asked', () => {
+		const { container } = view({ events: [tool('Bash', { command: 'ls' }, 'ls'), ...second] });
+		expect(text(turnsOf(container)[0])).toContain('Before the first prompt');
+		expect(text(container)).not.toContain('No answer to show');
+	});
+
 	it('opens the steps and file names one click away', async () => {
 		const { container, getByRole } = view({ events: first });
 		expect(text(container)).not.toContain('src/hold.ts');

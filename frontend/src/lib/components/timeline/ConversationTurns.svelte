@@ -391,6 +391,9 @@
 			<div data-at={notice.timestamp} class={cls}>{@render compactionLine(notice)}</div>
 		{/if}
 	{:else}
+		<!-- The API cuts a long message to make the title, so the title is often its start -->
+		{@const title = getDisplayTitle(notice)}
+		{@const summary = getDisplaySummary(notice) ?? ''}
 		<button
 			type="button"
 			onclick={() => (dialogEventId = notice.id)}
@@ -399,9 +402,11 @@
 		>
 			<AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" />
 			<span class="min-w-0 [overflow-wrap:anywhere]">
-				<span class="font-medium">{getDisplayTitle(notice)}</span>
-				{#if getDisplaySummary(notice) && getDisplaySummary(notice) !== getDisplayTitle(notice)}
-					<span class="block text-xs">{getDisplaySummary(notice)}</span>
+				{#if title && !summary.startsWith(title)}
+					<span class="font-medium">{title}</span>
+					{#if summary}<span class="block text-xs">{summary}</span>{/if}
+				{:else}
+					<span class="font-medium">{summary}</span>
 				{/if}
 			</span>
 		</button>
@@ -517,7 +522,7 @@
 									/>
 									Claude is working…
 								</p>
-							{:else}
+							{:else if turn.prompt}
 								<p class="quiet">
 									No answer to show. Karma leaves out replies of 50 characters or
 									fewer.
