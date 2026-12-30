@@ -352,4 +352,6 @@ export function promptRows(
 export interface Place {
 	id: string;
 	offset: number;
+	/** The first reply that was on screen in this turn: the offset counts it and those after */
+	from?: string;
 }

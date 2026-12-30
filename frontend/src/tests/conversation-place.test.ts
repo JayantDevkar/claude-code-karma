@@ -156,3 +156,24 @@ describe('a notice once shown', () => {
 		expect(notices(again.container)).toHaveLength(1);
 	});
 });
+
+describe('a running turn with several replies', () => {
+	it('shows the same replies after a reload, so the saved offset means the same line', async () => {
+		layout([2000]);
+		const asked = prompt('a');
+		const [one, two, three] = [reply('ONE'), reply('TWO'), reply('THREE')];
+		const { view, state } = mount([asked, one]);
+		await view.rerender({ events: [asked, one, two], running: true });
+		await view.rerender({ events: [asked, one, two, three], running: true });
+		await wait(100);
+		await fireEvent.wheel(window);
+		world.y = 600;
+		await fireEvent.scroll(window);
+		await wait(400);
+		expect(view.container.querySelectorAll('.answer')).toHaveLength(3);
+		expect(state.place?.from).toBe(one.id);
+		cleanup();
+		const again = mount([asked, one, two, three], state.place);
+		expect(again.view.container.querySelectorAll('.answer')).toHaveLength(3);
+	});
+});

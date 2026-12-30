@@ -102,7 +102,11 @@
 	// The first reply put on screen for a turn stays; later ones are added below it
 	const firstShown = new Map<string, string>();
 	function replies(turn: ConversationTurn): TimelineEvent[] {
-		if (turn.answer && !firstShown.has(turn.id)) firstShown.set(turn.id, turn.answer.id);
+		if (turn.answer && !firstShown.has(turn.id)) {
+			// After a reload, from the reply the saved offset was measured with
+			const kept = untrack(() => (place?.id === turn.id ? place.from : undefined));
+			firstShown.set(turn.id, kept ?? turn.answer.id);
+		}
 		return repliesFrom(turn, firstShown.get(turn.id) ?? null);
 	}
 
@@ -193,7 +197,7 @@
 			const el = article(readingId);
 			if (!el || hidden()) return;
 			const offset = Math.round(marginOf(el) - el.getBoundingClientRect().top);
-			last = { id: readingId!, offset };
+			last = { id: readingId!, offset, from: firstShown.get(readingId!) };
 			const usual = readingId === newestId && Math.abs(offset) < 40;
 			place = usual ? null : last;
 		}, 250);

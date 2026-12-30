@@ -275,7 +275,7 @@ describe('where the reader is', () => {
 		}
 		expect(written).toHaveLength(0);
 		await wait(300);
-		expect(written).toEqual([{ id: first[0].id, offset: 168 }]);
+		expect(written).toEqual([{ id: first[0].id, offset: 168, from: first[4].id }]);
 	});
 
 	it('jumps to a compaction', async () => {
