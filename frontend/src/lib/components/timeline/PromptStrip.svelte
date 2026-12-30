@@ -41,6 +41,7 @@
 	function words(row: PromptRow): string {
 		const parts = [row.clock, row.text];
 		if (row.waiting) parts.push('waiting on you');
+		if (row.running) parts.push('still running');
 		if (row.failed) parts.push(`${row.failed} failed`);
 		if (row.files) parts.push(plural(row.files, 'file'));
 		return parts.join(', ');
@@ -198,6 +199,7 @@
 
 {#snippet marks(row: PromptRow)}
 	{#if row.waiting}<span class="waiting">Waiting on you</span>{/if}
+	{#if row.running}<span class="running">Running</span>{/if}
 	{#if row.failed}<span class="failed">{row.failed} failed</span>{/if}
 	{#if row.files}<span>{plural(row.files, 'file')}</span>{/if}
 {/snippet}
@@ -233,6 +235,7 @@
 					class="mark"
 					class:failed={row.failed}
 					class:waiting={row.waiting}
+					class:running={row.running}
 					class:reading={row.id === readingId}
 					role="option"
 					aria-selected={row.id === (lookId ?? readingId)}
@@ -295,9 +298,11 @@
 			<option value={row.id}
 				>{row.clock}{row.waiting
 					? ' (waiting on you)'
-					: row.failed
-						? ` (${row.failed} failed)`
-						: ''}
+					: row.running
+						? ' (running)'
+						: row.failed
+							? ` (${row.failed} failed)`
+							: ''}
 				{row.text}</option
 			>
 		{/each}
@@ -369,6 +374,20 @@
 			background-color var(--duration-fast);
 	}
 
+	/* Pointing only lengthens a thin mark: thick and bright is where the reader is, and no other */
+	.mark[data-near='2']::before {
+		width: 14px;
+	}
+
+	.mark[data-near='1']::before {
+		width: 16px;
+	}
+
+	.mark[data-near='0']::before {
+		width: 20px;
+		background: var(--text-secondary);
+	}
+
 	.mark.reading::before {
 		width: 20px;
 		height: 4px;
@@ -379,21 +398,12 @@
 		background: var(--error);
 	}
 
+	.mark.running::before {
+		background: var(--success);
+	}
+
 	.mark.waiting::before {
 		background: var(--info);
-	}
-
-	.mark[data-near='2']::before {
-		width: 16px;
-	}
-
-	.mark[data-near='1']::before {
-		width: 21px;
-	}
-
-	.mark[data-near='0']::before {
-		width: 28px;
-		height: 4px;
 	}
 
 	.all {
@@ -460,6 +470,11 @@
 		color: var(--error);
 	}
 
+	small .running {
+		font-weight: 600;
+		color: var(--success);
+	}
+
 	small .waiting {
 		font-weight: 600;
 		color: var(--info);
@@ -500,8 +515,9 @@
 		cursor: pointer;
 	}
 
+	/* No ground on hover: only the row being read has one */
 	.list button:hover {
-		background: var(--bg-subtle);
+		color: var(--text-primary);
 	}
 
 	.list button[aria-current='true'] {

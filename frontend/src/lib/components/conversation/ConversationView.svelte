@@ -74,6 +74,7 @@
 		SessionTicketRow
 	} from '$lib/api-types';
 	import { isSubagentSession, isMainSession } from '$lib/api-types';
+	import WorkingLine from '$lib/components/timeline/WorkingLine.svelte';
 	import {
 		sessionOnlyTools,
 		formatTokens,
@@ -1419,6 +1420,10 @@
 							</div>
 
 							<div class="flex items-center gap-2">
+								<!-- First in the row, so the toggle and button stay put when it comes and goes -->
+								{#if timelineView === 'log' && turnRunning && !waitingFor}
+									<WorkingLine />
+								{/if}
 								<SegmentedControl
 									options={timelineViewOptions}
 									value={timelineView}
@@ -1478,6 +1483,7 @@
 							<TimelineRail
 								events={timelineEvents}
 								isLive={isCurrentlyLive}
+								running={turnRunning && !waitingFor}
 								{isTailing}
 								onToggleTailing={toggleTailing}
 								{currentAgentId}

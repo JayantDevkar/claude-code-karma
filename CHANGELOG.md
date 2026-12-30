@@ -63,6 +63,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   all of them behind "All". When a session waits for you, the turn shows
   the question, plan or permission it waits on. The browser's own find
   works there, and Back and reload return to where you were.
+- **A session that is still running says so in green**, at the end of
+  the conversation, on its mark in the strip and in the Event log,
+  whether Tail Events is on or off.
 - **Tail Events remembers your choice.** Turn it off in the Event log
   and it stays off in every session you open in that browser. It still
   starts on until you use the button.

@@ -21,6 +21,7 @@ const row = (id: string, extra: Partial<PromptRow> = {}): PromptRow => ({
 	files: 0,
 	failed: 0,
 	waiting: false,
+	running: false,
 	...extra
 });
 const rows = () => [row('a'), row('b', { failed: 2 }), row('c', { waiting: true })];

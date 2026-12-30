@@ -7,7 +7,6 @@
 		ChevronLeft,
 		ChevronRight,
 		Copy,
-		Loader2,
 		Minimize2
 	} from 'lucide-svelte';
 	import type { TimelineEvent } from '$lib/api-types';
@@ -20,6 +19,7 @@
 	import PromptStrip from './PromptStrip.svelte';
 	import TurnWork from './TurnWork.svelte';
 	import WaitingCard from './WaitingCard.svelte';
+	import WorkingLine from './WorkingLine.svelte';
 	import {
 		buildAgentHref,
 		getDisplaySummary,
@@ -92,7 +92,10 @@
 	});
 	const start = $derived(events[0]?.timestamp ?? '');
 	const newestId = $derived(turns[turns.length - 1]?.id ?? null);
-	const rows = $derived(promptRows(turns, waitingFor ? newestId : null, start));
+	const working = $derived(running && !waitingFor);
+	const rows = $derived(
+		promptRows(turns, waitingFor ? newestId : null, start, working ? newestId : null)
+	);
 
 	// The first reply put on screen for a turn stays; later ones are added below it
 	const firstShown = new Map<string, string>();
@@ -497,14 +500,7 @@
 						{:else}
 							{#if waitingFor && newest}
 								<p class="quiet">Claude stopped to ask you something first.</p>
-							{:else if unfinished}
-								<p class="quiet flex items-center gap-2">
-									<Loader2
-										class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none"
-									/>
-									Claude is working…
-								</p>
-							{:else if turn.prompt}
+							{:else if turn.prompt && !unfinished}
 								<p class="quiet">
 									No answer to show. Karma leaves out replies of 50 characters or
 									fewer.
@@ -532,6 +528,10 @@
 						{/if}
 					</article>
 				{/each}
+				<!-- Always takes its line, so the page keeps its height when the work ends -->
+				<div class="now">
+					{#if working}<WorkingLine />{/if}
+				</div>
 			</div>
 		</div>
 	{/if}
@@ -678,6 +678,13 @@
 		min-height: 24px;
 		border-radius: var(--radius-sm);
 		cursor: pointer;
+	}
+
+	.now {
+		max-width: 900px;
+		min-height: 24px;
+		margin: 20px auto 0;
+		padding: 0 4px;
 	}
 
 	.quiet {

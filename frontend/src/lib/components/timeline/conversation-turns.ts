@@ -301,12 +301,15 @@ export interface PromptRow {
 	files: number;
 	failed: number;
 	waiting: boolean;
+	/** Claude is still on this turn */
+	running: boolean;
 }
 
 export function promptRows(
 	turns: ConversationTurn[],
 	waitingId: string | null,
-	start: string
+	start: string,
+	runningId: string | null = null
 ): PromptRow[] {
 	return turns.map((turn) => {
 		const work = turnWork(turn);
@@ -322,7 +325,8 @@ export function promptRows(
 			}),
 			files: work.files.length,
 			failed: work.failedCommands.length,
-			waiting: turn.id === waitingId
+			waiting: turn.id === waitingId,
+			running: turn.id === runningId
 		};
 	});
 }

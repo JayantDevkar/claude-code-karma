@@ -13,10 +13,13 @@
 	import EventDetailTitle from './EventDetailTitle.svelte';
 	import EventDetailBody from './EventDetailBody.svelte';
 	import { buildAgentHref, getDisplayTitle, isEventExpandable } from './timeline-display';
+	import WorkingLine from './WorkingLine.svelte';
 
 	interface Props {
 		events: TimelineEvent[];
 		isLive?: boolean;
+		/** Claude is still working: the log has no end yet */
+		running?: boolean;
 		isTailing?: boolean;
 		onToggleTailing?: () => void;
 		/** Current agent ID - when set, events from this agent won't show subagent badges */
@@ -41,6 +44,7 @@
 	let {
 		events,
 		isLive = false,
+		running = false,
 		isTailing = false,
 		onToggleTailing,
 		currentAgentId = null,
@@ -420,7 +424,7 @@
 			tabindex="-1"
 			class="mt-2 pl-2 text-xs text-[var(--text-muted)] focus:outline-none focus-visible:underline"
 		>
-			End of timeline
+			{#if running}<WorkingLine />{:else}End of timeline{/if}
 		</p>
 	</div>
 {/if}

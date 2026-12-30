@@ -89,6 +89,21 @@ describe('the whole conversation', () => {
 		expect(text(container)).toContain('socket closed');
 	});
 
+	it('says at the end that Claude is still working, though it already replied', async () => {
+		const events = [...first, ...second];
+		const v = view({ events, running: true });
+		const marks = () => Array.from(v.container.querySelectorAll('[data-mark]'));
+		const running = () => marks().map((m) => m.classList.contains('running'));
+		expect(text(v.container)).toContain('Claude is working…');
+		expect(running()).toEqual([false, true]);
+		expect(marks()[1].getAttribute('aria-label')).toContain('still running');
+		await v.rerender({ events, running: true, waitingFor: 'unknown' });
+		expect(text(v.container)).not.toContain('Claude is working…');
+		await v.rerender({ events, running: false, waitingFor: null });
+		expect(text(v.container)).not.toContain('Claude is working…');
+		expect(running()).toEqual([false, false]);
+	});
+
 	it('does not speak of an answer where nothing was asked', () => {
 		const { container } = view({ events: [tool('Bash', { command: 'ls' }, 'ls'), ...second] });
 		expect(text(turnsOf(container)[0])).toContain('Before the first prompt');

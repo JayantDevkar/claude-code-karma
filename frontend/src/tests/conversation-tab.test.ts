@@ -144,6 +144,21 @@ describe('Tail Events', () => {
 		}
 	});
 
+	it('says that Claude is working whether tailing is on or off, until it stops', async () => {
+		await fireEvent.click(await button());
+		const log = () => document.body.textContent ?? '';
+		// Beside the button, and where the log ends for now
+		expect(log().split('Claude is working…')).toHaveLength(3);
+		expect(log()).not.toContain('End of timeline');
+		cleanup();
+		clearTabResourceCache();
+		live = { status: 'stopped', session_id: UUID };
+		const view = await open('?tab=timeline&view=log');
+		await view.findByRole('button', { name: 'Tail Events' });
+		expect(log()).not.toContain('Claude is working…');
+		expect(log()).toContain('End of timeline');
+	});
+
 	it('still works where the browser blocks storage', async () => {
 		const blocked = (key: string) => {
 			if (key === KEY) throw new Error('blocked');
