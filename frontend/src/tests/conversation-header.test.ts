@@ -83,4 +83,20 @@ describe('the slim header', () => {
 		});
 		expect(view.getByText('Running')).toBeTruthy();
 	});
+
+	// jsdom lays nothing out: what holds the height is checked, not the height
+	it('holds the room of the waiting button and of Resume while the session works', async () => {
+		const view = page(live('active'));
+		const slot = () => view.container.querySelector('[data-state-slot]')!.className;
+		const resume = () =>
+			view.container.querySelector('[aria-label="Resume this session in a terminal"]')!
+				.parentElement!;
+		const working = slot();
+		expect(working).toContain('min-h-7');
+		expect(working).toContain('max-md:min-h-11');
+		expect(resume().className).toContain('invisible');
+		await view.rerender({ liveStatus: live('waiting') });
+		expect(slot()).toBe(working);
+		expect(resume().className).not.toContain('invisible');
+	});
 });

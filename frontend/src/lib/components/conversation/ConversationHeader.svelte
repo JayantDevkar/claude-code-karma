@@ -348,17 +348,22 @@
 				>
 			{/if}
 		</div>
-		{#if waiting}
-			<button
-				type="button"
-				class="ml-auto min-h-7 shrink-0 text-[13px] font-semibold text-[var(--info)] underline max-md:min-h-11 max-md:text-sm"
-				onclick={() => onShowWaiting?.()}>{stateText}</button
+		<!-- One size for the short states and the button, so a change of state wraps nothing anew -->
+		{#if stateText}
+			<div
+				data-state-slot
+				class="ml-auto flex min-h-7 min-w-28 shrink-0 items-center justify-end text-[13px] max-md:min-h-11 max-md:text-sm"
 			>
-		{:else if stateText}
-			<span
-				class="ml-auto shrink-0 text-[13px] text-[var(--text-muted)] max-md:text-sm"
-				title={stateTitle}>{stateText}</span
-			>
+				{#if waiting}
+					<button
+						type="button"
+						class="min-h-7 font-semibold text-[var(--info)] underline max-md:min-h-11"
+						onclick={() => onShowWaiting?.()}>{stateText}</button
+					>
+				{:else}
+					<span class="text-[var(--text-muted)]" title={stateTitle}>{stateText}</span>
+				{/if}
+			</div>
 		{/if}
 		{#if !isSubagentSession(entity) && isRunning && liveStatus?.can_focus_terminal}
 			<TerminalFocusButton sessionId={liveStatus.session_id} variant="label" />
@@ -471,10 +476,6 @@
 					<Copy size={11} strokeWidth={2} />
 					<span>{copiedTarget === 'uuid' ? 'copied!' : mainSessionUuid.slice(0, 8)}</span>
 				</button>
-				{#if showResume}
-					<!-- Resume: focuses the terminal if still live, else opens a new one -->
-					<ResumeSessionButton sessionUuid={mainSessionUuid} machine={entity.machine} />
-				{/if}
 			{/if}
 			{#if liveStatus && isRunning && liveStatus.can_remote_control}
 				<!-- Toggle Claude Code Remote Control (reach this session from a phone) -->
@@ -483,6 +484,13 @@
 					remoteControl={liveStatus.remote_control}
 					sessionStatus={liveStatus.status}
 				/>
+			{/if}
+			<!-- Last, and its room held while the session works: waiting then adds no line -->
+			{#if mainSessionUuid && (showResume || isRunning)}
+				<span class="inline-flex" class:invisible={!showResume}>
+					<!-- Resume: focuses the terminal if still live, else opens a new one -->
+					<ResumeSessionButton sessionUuid={mainSessionUuid} machine={entity.machine} />
+				</span>
 			{/if}
 		{/if}
 	</div>
