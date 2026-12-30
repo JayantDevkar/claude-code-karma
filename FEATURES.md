@@ -174,7 +174,7 @@ Deep dive into individual Claude Code sessions with comprehensive analysis.
 
 #### Conversation Tab (Default)
 
-- **One turn at a time** — A list of every prompt; the picked turn shows the prompt, the answer, files changed, failed commands, subagents and all steps. A waiting session shows what it asks
+- **The whole conversation** — Scrolls like a chat: each prompt, one line of files changed, failed commands, subagents and steps, then the answer. A strip of marks jumps to any prompt. A waiting session shows what it asks
 - **Message types:**
   - User messages (prompts)
   - Assistant messages (responses)
