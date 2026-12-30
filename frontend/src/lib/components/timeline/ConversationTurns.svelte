@@ -186,7 +186,7 @@
 			if (!el || hidden()) return;
 			const offset = Math.round(marginOf(el) - el.getBoundingClientRect().top);
 			last = { id: readingId!, offset };
-			const usual = readingId === newestId && (atEnd() || Math.abs(offset) < 40);
+			const usual = readingId === newestId && Math.abs(offset) < 40;
 			place = usual ? null : last;
 		}, 250);
 	}
