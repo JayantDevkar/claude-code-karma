@@ -55,9 +55,6 @@
 		 * timeline first arrives, and written after scrolling settles.
 		 */
 		place?: Place | null;
-		/** Go to what the session waits for, then call onShownWaiting */
-		showWaiting?: boolean;
-		onShownWaiting?: () => void;
 		/** Ids of the notices put on screen; the caller keeps them for as long as the page is open */
 		shownNotices?: Set<string>;
 		currentAgentId?: string | null;
@@ -75,8 +72,6 @@
 		waitingFor = null,
 		terminalSessionId = null,
 		place = $bindable(null),
-		showWaiting = false,
-		onShownWaiting,
 		shownNotices = new Set<string>(),
 		currentAgentId = null,
 		projectPath = null,
@@ -223,7 +218,7 @@
 			readingId = from?.id ?? newestId;
 			pinned = readingId;
 			tick().then(() => {
-				if (!focusAt && !showWaiting) land(() => article(readingId), from?.offset ?? 0);
+				if (!focusAt) land(() => article(readingId), from?.offset ?? 0);
 			});
 		});
 	});
@@ -267,19 +262,6 @@
 		if (into) article(id)?.focus({ preventScroll: true });
 		save();
 	}
-
-	$effect(() => {
-		if (!showWaiting || !root || !turns.length) return;
-		untrack(() => {
-			go(newestId!);
-			tick().then(() => {
-				const card = () => root?.querySelector<HTMLElement>('.waiting-card');
-				if (card()) land(card);
-				card()?.focus({ preventScroll: true });
-				onShownWaiting?.();
-			});
-		});
-	});
 
 	// Waits for the events too: the Overview can ask before the conversation has loaded
 	$effect(() => {
@@ -782,8 +764,7 @@
 		}
 
 		/* The sticky picker stands under the top bar */
-		.turn,
-		.turns :global(.waiting-card) {
+		.turn {
 			scroll-margin-top: 124px;
 		}
 	}

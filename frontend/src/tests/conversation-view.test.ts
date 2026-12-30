@@ -260,20 +260,6 @@ describe('where the reader is', () => {
 		expect(scroll.mock.calls[0][0].top).toBe(832);
 	});
 
-	it('goes to the waiting card when asked', async () => {
-		layout([68, 900]);
-		const shown = vi.fn();
-		view({
-			events: [prompt('Push it'), tool('Bash', { has_result: undefined }, 'git push')],
-			waitingFor: 'permission',
-			showWaiting: true,
-			onShownWaiting: shown
-		});
-		await wait();
-		expect(shown).toHaveBeenCalled();
-		expect(document.activeElement?.className).toContain('waiting-card');
-	});
-
 	it('writes the place once scrolling settles, not per frame', async () => {
 		const tops = [68, 900];
 		layout(tops);

@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
-import type { LiveSessionSummary, SessionDetail } from '$lib/api-types';
+import type { SessionDetail } from '$lib/api-types';
 import { MemoryStorage } from './fixtures/memory-storage';
 import { prompt, reply, tool } from './fixtures/turn-events';
 import { layout, scrollingPage, VIEW, wait, world } from './fixtures/scrolling-page';
@@ -31,23 +31,19 @@ const entity = {
 	tools_used: []
 } as unknown as SessionDetail;
 
-// What the live-session poll answers; null when the session was never tracked
-let live: Partial<LiveSessionSummary> | null = null;
-
 beforeAll(() => {
 	globalThis.CSS ??= { escape: (s: string) => s } as unknown as typeof CSS;
 });
 beforeEach(() => {
 	scrollingPage();
 	layout([500, 500, 500, 2000]);
-	live = null;
 	vi.stubGlobal('sessionStorage', new MemoryStorage());
 	vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }));
 	vi.stubGlobal(
 		'fetch',
 		vi.fn(async (url: string) => {
 			const data = url.includes('/live-sessions/')
-				? live
+				? null
 				: url.includes('/timeline')
 					? events
 					: [];
@@ -114,13 +110,5 @@ describe('the session page around the conversation', () => {
 		await wait(350);
 		expect(url().searchParams.get('turn')).toBe(events[2].id);
 		expect(JSON.parse(sessionStorage.getItem(`karma:turn:${PATH}`)!).offset).toBe(90);
-	});
-
-	it("goes to what is waited for from the header's button", async () => {
-		live = { status: 'waiting', waiting_for: 'permission', session_id: UUID };
-		const view = await open('');
-		await fireEvent.click(await view.findByRole('button', { name: 'Waiting on you' }));
-		await waitFor(() => expect(document.activeElement?.className).toContain('waiting-card'));
-		expect(url().searchParams.get('tab')).toBe('timeline');
 	});
 });

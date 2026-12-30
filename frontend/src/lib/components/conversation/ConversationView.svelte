@@ -23,7 +23,8 @@
 		Search,
 		Activity,
 		AlarmClock,
-		ChevronDown
+		ChevronDown,
+		Ellipsis
 	} from 'lucide-svelte';
 	import TabsTrigger from '$lib/components/ui/TabsTrigger.svelte';
 	import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
@@ -678,9 +679,7 @@
 	// First to stay in the bar as it narrows; a cut-off tab is never shown
 	const BAR_PRIORITY = 'overview timeline agents files analytics tasks plan tickets'.split(' ');
 	const phoneUp = new MediaQuery('min-width: 390px', true);
-	// A tab is a word with a line under the open one
-	const TAB_LINE =
-		'rounded-none! px-0! py-1.5! text-[13px]! bg-transparent! shadow-none! border-b-2 border-transparent data-[state=active]:border-[var(--accent)] max-md:min-h-11 max-md:text-sm!';
+	const smUp = new MediaQuery('min-width: 640px', true);
 	const mdUp = new MediaQuery('min-width: 768px', true);
 	const lgUp = new MediaQuery('min-width: 1024px', true);
 	const xlUp = new MediaQuery('min-width: 1280px', true);
@@ -713,10 +712,13 @@
 	let timelineView = $state<'conversation' | 'log'>('conversation');
 	// An event the Overview asked the conversation to scroll to, by its timestamp
 	let focusAt = $state<string | null>(null);
+	const timelineViewOptions = [
+		{ value: 'conversation', label: 'Conversation' },
+		{ value: 'log', label: 'Event log' }
+	];
 	// Where the reader is in the conversation, when not at the newest turn; held here so it
 	// outlives the view switch, and written to the URL so Back and reload return to it
 	let place = $state<Place | null>(null);
-	let showWaiting = $state(false);
 	// Held here so a notice outlives the view switch too
 	const shownNotices = new Set<string>();
 	const placeKey = () => `karma:turn:${window.location.pathname}`;
@@ -1196,7 +1198,7 @@
 	</div>
 {/snippet}
 
-<div class={isStarting && liveSession ? 'space-y-6' : '-mt-6 space-y-2'}>
+<div class="space-y-6">
 	{#if isStarting && liveSession}
 		<!-- Starting Session Placeholder -->
 		<PageHeader
@@ -1265,26 +1267,23 @@
 				timelineView = 'conversation';
 				focusAt = at;
 			}}
-			onShowWaiting={() => {
-				activeTab = 'timeline';
-				timelineView = 'conversation';
-				showWaiting = true;
-			}}
 		/>
 
 		<!-- Tabs -->
 		{#if tabsReady}
-			<Tabs.Root bind:value={activeTab} class="space-y-2">
-				<div class="flex max-w-full items-center gap-4 border-b border-[var(--border)]">
-					<!-- The padding keeps the focus ring inside the scroll box -->
+			<Tabs.Root bind:value={activeTab} class="space-y-6">
+				<div
+					class="flex items-center gap-1 p-1 bg-[var(--bg-subtle)] rounded-lg w-fit mx-auto border border-[var(--border)] max-w-full"
+				>
 					<Tabs.List
 						bind:ref={tabListEl}
-						class="-m-1 flex min-w-0 items-center gap-4 overflow-x-auto p-1"
+						class="flex items-center gap-1 min-w-0 overflow-x-auto"
 					>
 						{#each primaryTabs as tab (tab.value)}
 							<TabsTrigger
 								value={tab.value}
-								class="{TAB_LINE} {BAR_HIDDEN_BELOW[barTabs.indexOf(tab.value)]}"
+								icon={smUp.current ? tab.icon : undefined}
+								class="max-sm:px-3 {BAR_HIDDEN_BELOW[barTabs.indexOf(tab.value)]}"
 							>
 								{tab.label}
 								{#if tab.badge}
@@ -1299,17 +1298,28 @@
 						<DropdownMenu.Root>
 							<DropdownMenu.Trigger
 								class="
-									flex shrink-0 items-center gap-1 whitespace-nowrap border-b-2 py-1.5 text-[13px] font-medium
-									focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] max-md:min-h-11 max-md:text-sm
+									px-3 py-2 text-sm font-medium rounded-md shrink-0 whitespace-nowrap
+									flex items-center gap-2 transition-all duration-200 ease-out
+									focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-base)]
 									{activeSecondary
-									? 'border-[var(--accent)] text-[var(--text-primary)]'
-									: 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}
+									? 'bg-[var(--bg-base)] text-[var(--text-primary)] shadow-sm'
+									: 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}
 								"
 								aria-label={activeSecondary
 									? `${activeSecondary.label}, more tabs`
 									: 'More tabs'}
 							>
-								{activeSecondary ? activeSecondary.label : 'More'}
+								{#if activeSecondary}
+									<activeSecondary.icon
+										size={16}
+										strokeWidth={2}
+										class="max-sm:hidden"
+									/>
+									{activeSecondary.label}
+								{:else}
+									<Ellipsis size={16} strokeWidth={2} class="max-sm:hidden" />
+									More
+								{/if}
 								<ChevronDown
 									size={14}
 									strokeWidth={2}
@@ -1347,20 +1357,6 @@
 							</DropdownMenu.Portal>
 						</DropdownMenu.Root>
 					{/if}
-					{#if activeTab === 'timeline'}
-						<button
-							type="button"
-							class="ml-auto shrink-0 border-b-2 py-1.5 text-[13px] font-medium whitespace-nowrap max-md:min-h-11 max-md:text-sm {timelineView ===
-							'log'
-								? 'border-[var(--accent)] text-[var(--text-primary)]'
-								: 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
-							aria-pressed={timelineView === 'log'}
-							onclick={() =>
-								(timelineView = timelineView === 'log' ? 'conversation' : 'log')}
-						>
-							Event log
-						</button>
-					{/if}
 				</div>
 
 				<!-- Overview Tab -->
@@ -1391,31 +1387,33 @@
 					aria-label={tabLabel('timeline')}
 					class="animate-fade-in"
 				>
-					<div class={timelineView === 'log' ? 'space-y-4' : ''}>
-						<div
-							class="flex flex-wrap items-start justify-between gap-4 {timelineView ===
-							'conversation'
-								? 'sr-only'
-								: ''}"
-						>
-							{#if timelineView === 'conversation'}
-								<h2 class="sr-only">Conversation</h2>
-							{:else}
-								<div>
-									<h2 class="text-lg font-semibold text-[var(--text-primary)]">
-										Event log
-									</h2>
-									<p class="text-sm text-[var(--text-muted)]">
-										{#if isTailing && timelineEventCount > TAIL_COUNT}
-											Showing {TAIL_COUNT} of {timelineEventCount} events
-										{:else}
-											Every event in this {entityLabel}, in order
-										{/if}
-									</p>
-								</div>
-							{/if}
+					<div class="space-y-4">
+						<div class="flex flex-wrap items-start justify-between gap-4">
+							<div>
+								<h2 class="text-lg font-semibold text-[var(--text-primary)]">
+									{timelineView === 'log' ? 'Event log' : 'Conversation'}
+								</h2>
+								<p class="text-sm text-[var(--text-muted)]">
+									{#if timelineView === 'conversation'}
+										Each prompt, the work it took, and Claude's answer
+									{:else if isTailing && timelineEventCount > TAIL_COUNT}
+										Showing {TAIL_COUNT} of {timelineEventCount} events
+									{:else}
+										Every event in this {entityLabel}, in order
+									{/if}
+								</p>
+							</div>
 
 							<div class="flex items-center gap-2">
+								<SegmentedControl
+									options={timelineViewOptions}
+									value={timelineView}
+									size="sm"
+									aria-label="Conversation view"
+									onchange={(v) => {
+										if (v === 'conversation' || v === 'log') timelineView = v;
+									}}
+								/>
 								{#if timelineView === 'log' && isCurrentlyLive && timelineEvents.length > 0}
 									<button
 										onclick={toggleTailing}
@@ -1454,8 +1452,6 @@
 									? liveStatus.session_id
 									: null}
 								bind:place
-								{showWaiting}
-								onShownWaiting={() => (showWaiting = false)}
 								{shownNotices}
 								{currentAgentId}
 								{projectPath}
