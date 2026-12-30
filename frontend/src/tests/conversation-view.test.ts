@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, beforeAll, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
 import type { TimelineEvent, TimelineEventType } from '$lib/api-types';
 import ConversationTurns from '$lib/components/timeline/ConversationTurns.svelte';
@@ -43,107 +43,77 @@ const first = [
 ];
 const second = [prompt('Now fix it'), reply('Fixed, the hold stays alive.')];
 
-const rows = (c: HTMLElement) => Array.from(c.querySelectorAll<HTMLElement>('[data-row]'));
-const shown = (c: HTMLElement) =>
-	(c.querySelector('article')!.textContent ?? '').replace(/\s+/g, ' ');
+const turnsOf = (c: HTMLElement) => Array.from(c.querySelectorAll<HTMLElement>('[data-turn-id]'));
+const text = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ');
+const NONE = 'No answer to show. Karma leaves out replies of 50 characters or fewer.';
+const view = (props: Record<string, unknown>) =>
+	render(ConversationTurns, { props: props as { events: TimelineEvent[] } });
+const fresh = (events: TimelineEvent[]) =>
+	events.map((e) => ({ ...e, metadata: { ...e.metadata } }));
+const wait = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const scroller = () => {
+	const scroll = vi.fn();
+	window.scrollBy = scroll as unknown as typeof window.scrollBy;
+	return scroll;
+};
+beforeEach(() => void scroller());
 
-describe('one turn at a time', () => {
-	it('lists every prompt and shows only the newest turn', () => {
-		const { container } = render(ConversationTurns, {
-			props: { events: [...first, ...second] }
-		});
-		expect(rows(container)).toHaveLength(2);
-		expect(rows(container)[0].textContent).toContain('1 file');
-		expect(rows(container)[0].textContent).toContain('1 failed');
-		expect(rows(container)[1].getAttribute('aria-current')).toBe('true');
-		expect(shown(container)).toContain('Fixed, the hold stays alive.');
-		expect(shown(container)).not.toContain('The hold ran out');
+describe('the whole conversation', () => {
+	it('shows every turn, each with its prompt, its line of work and its answer', () => {
+		const { container } = view({ events: [...first, ...second] });
+		const [a, b] = turnsOf(container);
+		expect(text(a)).toContain('Why was the seat sold twice?');
+		expect(text(a)).toContain('1 file changed');
+		expect(text(a)).toContain('1 command failed');
+		expect(text(a)).toContain('The hold ran out');
+		expect(text(b)).toContain('Fixed, the hold stays alive.');
+		expect(container.querySelectorAll('[data-mark]')).toHaveLength(2);
 	});
 
-	it('shows the picked turn with its files and failed command', async () => {
-		const { container } = render(ConversationTurns, {
-			props: { events: [...first, ...second] }
-		});
-		await fireEvent.click(rows(container)[0]);
-		expect(shown(container)).toContain('Changed 1 file');
-		expect(shown(container)).toContain('src/hold.ts ×2');
-		expect(shown(container)).toContain('1 command failed');
-		expect(shown(container)).toContain('All 3 steps');
+	it('opens the steps and file names one click away', async () => {
+		const { container, getByRole } = view({ events: first });
+		expect(text(container)).not.toContain('src/hold.ts');
+		await fireEvent.click(getByRole('button', { name: /1 file changed/ }));
+		expect(text(container)).toContain('src/hold.ts ×2');
 	});
 
-	it('moves with the arrow keys', async () => {
-		const { container } = render(ConversationTurns, {
-			props: { events: [...first, ...second] }
-		});
-		await fireEvent.keyDown(rows(container)[1], { key: 'ArrowUp' });
-		expect(rows(container)[0].getAttribute('aria-current')).toBe('true');
-		expect(rows(container)[0].tabIndex).toBe(0);
-		expect(rows(container)[1].tabIndex).toBe(-1);
+	it('shows a long prompt cut, and in full on request, through a poll', async () => {
+		const events = [prompt('long\n'.repeat(8)), reply('ok, that is noted.')];
+		const v = view({ events });
+		await fireEvent.click(v.getByRole('button', { name: 'Show all' }));
+		await v.rerender({ events: fresh(events) });
+		expect(v.getByRole('button', { name: 'Show less' })).toBeTruthy();
+		expect(v.container.querySelector('.cut')).toBeNull();
 	});
 
-	it('keeps an answered turn on screen when a new prompt arrives', async () => {
-		const view = render(ConversationTurns, { props: { events: first } });
-		await view.rerender({ events: [...first, ...second] });
-		expect(shown(view.container)).toContain('The hold ran out');
-		expect(rows(view.container)).toHaveLength(2);
-	});
-
-	it('follows a new prompt from a turn with nothing to read', async () => {
-		const open = [prompt('Start')];
-		const view = render(ConversationTurns, { props: { events: open } });
-		await view.rerender({ events: [...open, ...second] });
-		expect(shown(view.container)).toContain('Fixed, the hold stays alive.');
-	});
-
-	it('shows the pending question and its choices', () => {
+	it('shows the pending question in the turn that waits', () => {
 		const ask = tool('AskUserQuestion', {
 			has_result: undefined,
-			questions: [
-				{
-					question: 'Who keeps 14C?',
-					options: [{ label: 'First payer' }, { label: 'Neither' }]
-				}
-			]
+			questions: [{ question: 'Who keeps 14C?', options: [{ label: 'First payer' }] }]
 		});
-		const view = render(ConversationTurns, {
-			props: {
-				events: [prompt('Draft the email'), ask],
-				waitingFor: 'question',
-				terminalSessionId: 'abc'
-			}
+		const v = view({
+			events: [...first, prompt('Draft the email'), ask],
+			waitingFor: 'question',
+			terminalSessionId: 'abc'
 		});
-		expect(shown(view.container)).toContain('Who keeps 14C?');
-		expect(shown(view.container)).toContain('First payer');
-		expect(shown(view.container)).toContain('Claude stopped to ask you something first.');
-		expect(view.getByRole('button', { name: /Answer in terminal/ })).toBeTruthy();
-		expect(rows(view.container)[0].textContent).toContain('Waiting on you');
+		const [a, b] = turnsOf(v.container);
+		expect(text(b)).toContain('Who keeps 14C?');
+		expect(text(b)).toContain('Claude stopped to ask you something first.');
+		expect(text(a)).not.toContain('waiting for your answer');
+		expect(v.getByRole('button', { name: /Answer in terminal/ })).toBeTruthy();
+		expect(v.container.querySelectorAll('[data-mark]')[1].getAttribute('aria-label')).toContain(
+			'waiting on you'
+		);
 	});
 
 	it('names the pending command for a permission, without a button it cannot run', () => {
 		const call = tool('Bash', { has_result: undefined, command: 'git push' }, 'git push');
-		const view = render(ConversationTurns, {
-			props: { events: [prompt('Push it'), call], waitingFor: 'permission' }
-		});
-		expect(shown(view.container)).toContain('waiting for your permission');
-		expect(shown(view.container)).toContain('git push');
-		expect(view.queryByRole('button', { name: /Answer in terminal/ })).toBeNull();
-		expect(shown(view.container)).toContain('terminal that runs this session');
+		const v = view({ events: [prompt('Push it'), call], waitingFor: 'permission' });
+		expect(text(v.container)).toContain('waiting for your permission');
+		expect(text(v.container)).toContain('git push');
+		expect(v.queryByRole('button', { name: /Answer in terminal/ })).toBeNull();
 	});
 
-	it('opens the turn that holds a compaction', async () => {
-		const compact = ev('compaction', { trigger: 'auto' });
-		const view = render(ConversationTurns, {
-			props: { events: [...first, compact, ...second], focusAt: compact.timestamp }
-		});
-		await waitFor(() => expect(shown(view.container)).toContain('The hold ran out'));
-		expect(view.container.querySelector(`[data-at="${compact.timestamp}"]`)).toBeTruthy();
-	});
-});
-
-const said = (c: HTMLElement) => c.querySelector('[data-announce]')!.textContent;
-const NONE = 'No answer to show. Karma leaves out replies of 50 characters or fewer.';
-
-describe('after the review', () => {
 	it('shows a typed command once, with its body behind the dialog', () => {
 		const command = {
 			...ev('skill_invocation', {
@@ -154,19 +124,18 @@ describe('after the review', () => {
 			}),
 			actor_type: 'user' as const
 		};
-		const view = render(ConversationTurns, { props: { events: [...first, command] } });
-		expect(rows(view.container)).toHaveLength(2);
-		expect(shown(view.container).split('/prove the export bug')).toHaveLength(2);
-		expect(shown(view.container)).not.toContain('LONG SKILL BODY');
-		expect(view.getByRole('button', { name: 'Show the skill instructions' })).toBeTruthy();
+		const v = view({ events: [...first, command] });
+		expect(turnsOf(v.container)).toHaveLength(2);
+		expect(text(turnsOf(v.container)[1])).toContain('/prove the export bug');
+		expect(text(v.container)).not.toContain('LONG SKILL BODY');
+		expect(v.getByRole('button', { name: 'Show the skill instructions' })).toBeTruthy();
 	});
 
-	it('says why a finished turn has no answer, and names a reply that work followed', async () => {
-		const view = render(ConversationTurns, { props: { events: [prompt('Hi')] } });
-		expect(shown(view.container)).toContain(NONE);
-		await view.rerender({ events: [...first, tool('Bash', {}, 'ls')] });
-		expect(shown(view.container)).toContain("Claude's last long reply");
-		expect(shown(view.container)).not.toContain('Claude answered');
+	it('says why a finished turn has no answer, and notes a reply that work followed', async () => {
+		const v = view({ events: [prompt('Hi')] });
+		expect(text(v.container)).toContain(NONE);
+		await v.rerender({ events: [...first, tool('Bash', {}, 'ls')] });
+		expect(text(v.container)).toContain('Claude worked on after this reply.');
 	});
 
 	it('adds later replies below while running and keeps them when the turn ends', async () => {
@@ -174,70 +143,151 @@ describe('after the review', () => {
 		const one = reply('I will look at the files first.');
 		const work = tool('Read', {}, 'a.ts');
 		const two = reply('Both are done now.');
-		const view = render(ConversationTurns, { props: { events: [p, one], running: true } });
-		await view.rerender({ events: [p, one, work, two], running: true });
-		expect(shown(view.container)).toContain('I will look at the files first.');
-		expect(shown(view.container)).toContain('Both are done now.');
-		await view.rerender({ events: [p, one, work, two], running: false });
-		expect(shown(view.container)).toContain('I will look at the files first.');
-		expect(shown(view.container)).toContain('Both are done now.');
+		const v = view({ events: [p, one], running: true });
+		await v.rerender({ events: [p, one, work, two], running: true });
+		await v.rerender({ events: [p, one, work, two], running: false });
+		expect(text(v.container)).toContain('I will look at the files first.');
+		expect(text(v.container)).toContain('Both are done now.');
 	});
 
-	it('names a pending skill call that waits for permission', () => {
-		const call = ev(
-			'skill_invocation',
-			{ tool_name: 'Skill', tool_id: 's' },
-			'Invoked /deploy'
-		);
-		const view = render(ConversationTurns, {
-			props: { events: [prompt('Ship'), call], waitingFor: 'permission', running: true }
+	it('keeps the same elements, and an open fold, when a poll replaces the events', async () => {
+		const v = view({ events: first, running: true });
+		await fireEvent.click(v.getByRole('button', { name: /1 file changed/ }));
+		const before = turnsOf(v.container)[0];
+		const paragraph = before.querySelector('.markdown-preview p');
+		await v.rerender({ events: [...fresh(first), ...second], running: true });
+		expect(turnsOf(v.container)[0]).toBe(before);
+		expect(before.querySelector('.markdown-preview p')).toBe(paragraph);
+		expect(before.querySelector('.body.boxed')).toBeTruthy();
+	});
+
+	it('keeps the line under a prompt when a turn ends without a step', async () => {
+		const events = [prompt('Hello there')];
+		const v = view({ events, running: true });
+		expect(text(v.container)).toContain('No steps yet');
+		await v.rerender({ events: fresh(events), running: false });
+		expect(text(v.container)).toContain('No steps');
+	});
+
+	it('cuts a very long answer only far past what a reader meets', () => {
+		const v = view({ events: [prompt('Report'), reply(`${'word '.repeat(2000)}NEEDLE`)] });
+		expect(text(v.container)).toContain('NEEDLE');
+		expect(v.queryByRole('button', { name: 'Show all' })).toBeNull();
+	});
+});
+
+describe('where the reader is', () => {
+	// The page is 5000px tall; the two turns start at these tops
+	function layout(tops: number[]) {
+		vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(5000);
+		vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+			this: HTMLElement
+		) {
+			const all = Array.from(document.querySelectorAll('[data-turn-id]'));
+			const top = tops[all.indexOf(this)] ?? 0;
+			return { top, bottom: top + 100, height: 100 } as DOMRect;
 		});
-		expect(view.container.querySelector('.waiting-card')!.textContent).toContain(
-			'Invoked /deploy'
-		);
+	}
+
+	it('opens at the newest turn, or at the place it is given', async () => {
+		layout([68, 900]);
+		const scroll = scroller();
+		view({ events: [...first, ...second] });
+		await wait();
+		expect(scroll.mock.calls[0][0].top).toBe(832);
+		cleanup();
+		layout([500, 900]);
+		const again = scroller();
+		view({ events: [...first, ...second], place: { id: first[0].id, offset: 200 } });
+		await wait();
+		expect(again.mock.calls[0][0].top).toBe(632);
 	});
 
-	it('follows to a turn that arrived while the view was away', () => {
-		const open = prompt('Start');
-		const view = render(ConversationTurns, {
-			props: { events: [open, ...second], shownId: open.id, previousNewestId: open.id }
-		});
-		expect(shown(view.container)).toContain('Fixed, the hold stays alive.');
-	});
-
-	it('caps the list to the space below it', async () => {
-		vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
-			top: 400,
-			bottom: 700
-		} as DOMRect);
-		vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(800);
-		const view = render(ConversationTurns, { props: { events: [...first, ...second] } });
-		await waitFor(() =>
-			expect(view.container.querySelector('ol')!.style.maxHeight).toBe('384px')
-		);
-	});
-
-	it('does not scroll the page when a list entry is picked', async () => {
-		const scroll = vi.fn();
-		HTMLElement.prototype.scrollIntoView = scroll;
-		vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
-			top: -500,
-			bottom: 0
-		} as DOMRect);
-		const view = render(ConversationTurns, { props: { events: [...first, ...second] } });
-		await fireEvent.click(rows(view.container)[0]);
-		await new Promise((r) => setTimeout(r, 0));
+	it('does not move the page or the reading mark on a poll', async () => {
+		layout([68, 900]);
+		const events = [...first, ...second];
+		const v = view({ events, place: { id: first[0].id, offset: 0 } });
+		await wait();
+		const scroll = scroller();
+		await v.rerender({ events: [...fresh(events), prompt('And the refund?')] });
+		await wait(30);
 		expect(scroll).not.toHaveBeenCalled();
-		delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+		expect(v.container.querySelector('[aria-current="true"]')?.id).toBe(`mark-${first[0].id}`);
 	});
 
-	it('announces what the reader shows, never a poll', async () => {
-		const view = render(ConversationTurns, { props: { events: first } });
-		await view.rerender({ events: [...first, ...second] });
-		expect(said(view.container)).toBe('');
-		await fireEvent.click(rows(view.container)[1]);
-		expect(said(view.container)).toBe('Turn 2 of 2: Now fix it');
-		view.component.show(first[0].id);
-		await waitFor(() => expect(said(view.container)).toContain('Turn 1 of 2'));
+	it('goes to a picked prompt and says so, never on a poll', async () => {
+		layout([68, 900]);
+		const events = [...first, ...second];
+		const v = view({ events });
+		const said = () => v.container.querySelector('[data-announce]')!.textContent;
+		await wait();
+		await v.rerender({ events: fresh(events) });
+		expect(said()).toBe('');
+		const scroll = scroller();
+		await fireEvent.change(v.getByRole('combobox', { name: 'Prompt' }), {
+			target: { value: first[0].id }
+		});
+		expect(said()).toBe('Turn 1 of 2: Why was the seat sold twice?');
+		expect(scroll).not.toHaveBeenCalled();
+		await fireEvent.change(v.getByRole('combobox', { name: 'Prompt' }), {
+			target: { value: second[0].id }
+		});
+		expect(scroll.mock.calls[0][0].top).toBe(832);
+	});
+
+	it('goes to the waiting card when asked', async () => {
+		layout([68, 900]);
+		const shown = vi.fn();
+		view({
+			events: [prompt('Push it'), tool('Bash', { has_result: undefined }, 'git push')],
+			waitingFor: 'permission',
+			showWaiting: true,
+			onShownWaiting: shown
+		});
+		await wait();
+		expect(shown).toHaveBeenCalled();
+		expect(document.activeElement?.className).toContain('waiting-card');
+	});
+
+	it('writes the place once scrolling settles, not per frame', async () => {
+		const tops = [68, 900];
+		layout(tops);
+		const written: unknown[] = [];
+		let place: unknown = null;
+		view({
+			events: [...first, ...second],
+			get place() {
+				return place;
+			},
+			set place(value: unknown) {
+				place = value;
+				written.push(value);
+			}
+		});
+		await wait(300);
+		written.length = 0;
+		tops.splice(0, 2, -100, 700);
+		// The reader takes over from the landing
+		await fireEvent.wheel(window);
+		for (let i = 0; i < 5; i++) {
+			await fireEvent.scroll(window);
+			await wait(20);
+		}
+		expect(written).toHaveLength(0);
+		await wait(300);
+		expect(written).toEqual([{ id: first[0].id, offset: 168 }]);
+	});
+
+	it('jumps to a compaction', async () => {
+		layout([68, 900]);
+		const compact = ev('compaction', { trigger: 'auto' });
+		const done = vi.fn();
+		const v = view({
+			events: [...first, compact, ...second],
+			focusAt: compact.timestamp,
+			onFocused: done
+		});
+		await waitFor(() => expect(done).toHaveBeenCalled());
+		expect(v.container.querySelector(`[data-at="${compact.timestamp}"]`)).toBeTruthy();
 	});
 });

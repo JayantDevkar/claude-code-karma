@@ -8,9 +8,7 @@ import {
 	formatSpan,
 	turnWork,
 	waitingCalls,
-	nextShownTurn,
 	newestTurnId,
-	quietLine,
 	promptLine,
 	opensTurn,
 	commandLine,
@@ -180,32 +178,6 @@ describe('waitingCalls', () => {
 	});
 });
 
-describe('nextShownTurn', () => {
-	const p1 = ev('prompt');
-	const a1 = ev('response');
-	const p2 = ev('prompt');
-	const p3 = ev('prompt');
-	const answered = groupTurns([p1, a1, p2]);
-	const later = groupTurns([p1, a1, p2, p3]);
-
-	it('starts on the newest turn, and returns there when the shown one is gone', () => {
-		expect(nextShownTurn(answered, null, null, false)).toBe(p2.id);
-		expect(nextShownTurn(answered, 'gone', p2.id, false)).toBe(p2.id);
-		expect(nextShownTurn([], 'kept', null, false)).toBe('kept');
-	});
-
-	it('never moves a reader on an older turn', () => {
-		expect(nextShownTurn(later, p1.id, p2.id, false)).toBe(p1.id);
-	});
-
-	it('follows from the newest turn only when there was nothing to take away', () => {
-		expect(nextShownTurn(later, p2.id, p2.id, false)).toBe(p3.id);
-		expect(nextShownTurn(later, p2.id, p2.id, true)).toBe(p2.id);
-		const read = groupTurns([p1, a1, p2]);
-		expect(nextShownTurn(read, p1.id, p1.id, false)).toBe(p1.id);
-	});
-});
-
 describe('the lines around a turn', () => {
 	it('names the newest turn as groupTurns does', () => {
 		const notice = ev('system_notice');
@@ -213,19 +185,6 @@ describe('the lines around a turn', () => {
 		expect(newestTurnId([notice])).toBe(groupTurns([notice])[0].id);
 		expect(newestTurnId([notice, p])).toBe(p.id);
 		expect(newestTurnId([])).toBeNull();
-	});
-
-	it('says in one line that nothing waits', () => {
-		expect(quietLine('active', null, null)).toBe('Claude is working. Nothing waits on you.');
-		expect(quietLine('idle', null, '2026-12-29T09:00:00Z')).toBe('Nothing waits on you.');
-		expect(quietLine('interrupted', 'Stopped by usage limit', null)).toBe(
-			'Stopped by usage limit'
-		);
-		expect(quietLine('ended', null, '2026-12-29T09:00:00Z')).toMatch(/^Finished Dec 29, /);
-		expect(quietLine(null, null, '2026-12-29T09:00:00Z')).toMatch(
-			/^Last activity Dec 29, [^.]+\.$/
-		);
-		expect(quietLine(null, null, null)).toBe('');
 	});
 
 	it('has a line for a turn with no text of its own', () => {

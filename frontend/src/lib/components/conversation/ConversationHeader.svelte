@@ -488,3 +488,13 @@
 </header>
 
 {@render endingNotice()}
+
+<style>
+	/* The shared buttons set their own size; on a phone each is a 44px target with 14px text */
+	@media (max-width: 767px) {
+		header :global(button) {
+			min-height: 44px;
+			font-size: 14px !important;
+		}
+	}
+</style>

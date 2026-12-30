@@ -47,7 +47,7 @@
 	}
 </script>
 
-<section class="waiting-card" aria-label="Waiting on you">
+<section class="waiting-card" aria-label="Waiting on you" tabindex="-1">
 	<h3 class="kicker">{TITLES[waitingFor]}</h3>
 
 	{#if questions.length}
@@ -94,6 +94,7 @@
 <style>
 	.waiting-card {
 		margin-top: 20px;
+		scroll-margin-top: 68px;
 		padding: 16px 20px;
 		overflow-wrap: anywhere;
 		color: var(--text-primary);

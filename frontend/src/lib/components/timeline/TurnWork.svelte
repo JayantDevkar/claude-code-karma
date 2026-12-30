@@ -16,16 +16,24 @@
 		/** How long the turn took, already worded */
 		took: string | null;
 		start: string;
+		/** Still being worked on: the line keeps its place before there is anything to say */
+		unfinished: boolean;
 		open: boolean;
+		/** Opened while unfinished: the body is a box of one height, so new steps move nothing */
+		boxed: boolean;
 		onToggle: () => void;
 		onOpen: (id: string) => void;
 		agentHref: (agentId: string) => string | null;
 	}
 
-	let { turn, took, start, open, onToggle, onOpen, agentHref }: Props = $props();
+	let { turn, took, start, unfinished, open, boxed, onToggle, onOpen, agentHref }: Props =
+		$props();
 
 	const work = $derived(turnWork(turn));
 	const tools = $derived(summarizeSteps(work.all).tools);
+	// Once the line has held its place it stays, so a finished turn moves nothing
+	let held = false;
+	const slot = $derived((held ||= unfinished));
 
 	function plural(count: number, word: string): string {
 		return `${count} ${count === 1 ? word : `${word}s`}`;
@@ -55,103 +63,159 @@
 	{/if}
 {/snippet}
 
-<aside class="work" aria-label="What Claude did">
-	{#if work.files.length}
-		<h3>Changed {plural(work.files.length, 'file')}</h3>
-		<ul>
-			{#each work.files as file (file.path)}
-				<li class="mono" title={file.path}>
-					{file.label}{file.count > 1 ? ` ×${file.count}` : ''}
-				</li>
-			{/each}
-		</ul>
-	{:else}
-		<h3>No file edits{work.subagents.length ? ' by Claude itself' : ''}</h3>
-	{/if}
-
-	{#if work.failedCommands.length}
-		<h3 class="failed">{plural(work.failedCommands.length, 'command')} failed</h3>
-		<ul>
-			{#each work.failedCommands as call (call.id)}
-				<li>
-					<button type="button" class="item mono" onclick={() => onOpen(call.id)}>
-						{call.summary || getDisplayTitle(call)}
-					</button>
-				</li>
-			{/each}
-		</ul>
-	{/if}
-	{#if work.otherErrors > 0}
-		<h3 class="failed">{plural(work.otherErrors, 'other error')}</h3>
-	{/if}
-
-	{#if work.subagents.length}
-		<h3>{plural(work.subagents.length, 'subagent')}</h3>
-		<ul>
-			{#each work.subagents as spawn (spawn.id)}
-				{@const id = spawn.metadata?.spawned_agent_id}
-				{@const href = id ? agentHref(id) : null}
-				{@const name = spawn.summary || spawn.metadata?.subagent_type || 'Subagent'}
-				<li>
-					{#if href}
-						<a class="item" {href}>{name}</a>
-					{:else}
-						<button type="button" class="item" onclick={() => onOpen(spawn.id)}>
-							{name}
-						</button>
-					{/if}
-				</li>
-			{/each}
-		</ul>
-	{/if}
-
-	{#if work.all.length}
-		<button type="button" class="fold" aria-expanded={open} onclick={onToggle}>
-			<ChevronRight size={14} class="shrink-0 {open ? 'rotate-90' : ''}" />
-			<span>All {plural(work.all.length, 'step')}{took ? `, ${took}` : ''}</span>
+{#if work.all.length}
+	<div class="did">
+		<button type="button" class="line" aria-expanded={open} onclick={onToggle}>
+			<ChevronRight size={14} class="shrink-0 {open ? 'rotate-90' : ''}" aria-hidden="true" />
+			{#if work.files.length}
+				<b>{plural(work.files.length, 'file')} changed</b>
+			{/if}
+			{#if work.failedCommands.length}
+				<span class="failed">{plural(work.failedCommands.length, 'command')} failed</span>
+			{/if}
+			{#if work.otherErrors > 0}
+				<span class="failed">{plural(work.otherErrors, 'other error')}</span>
+			{/if}
+			{#if work.subagents.length}
+				<span>{plural(work.subagents.length, 'subagent')}</span>
+			{/if}
+			<span>{plural(work.all.length, 'step')}{took ? `, ${took}` : ''}</span>
 		</button>
 		{#if open}
-			<p class="tools">{tools.map((t) => `${t.name} ×${t.count}`).join(' · ')}</p>
-			<ol class="steps">
-				{#each work.all as step, i (step.id)}
-					{@const when = `${formatDate(step.timestamp)} (${formatOffset(step.timestamp, start)})`}
-					{#if turn.answer && i === turn.steps.length}
-						<li class="after">After the answer</li>
-					{/if}
-					<li>
-						{#if isEventExpandable(step)}
-							<button
-								type="button"
-								class="step"
-								title={when}
-								onclick={() => onOpen(step.id)}
-							>
-								{@render stepBody(step)}
-							</button>
-						{:else}
-							<div class="step" title={when}>{@render stepBody(step)}</div>
+			<div class="body" class:boxed>
+				{#if work.files.length}
+					<h3>Changed {plural(work.files.length, 'file')}</h3>
+					<ul>
+						{#each work.files as file (file.path)}
+							<li class="mono" title={file.path}>
+								{file.label}{file.count > 1 ? ` ×${file.count}` : ''}
+							</li>
+						{/each}
+					</ul>
+				{:else if work.subagents.length}
+					<p class="note">No file edits by Claude itself</p>
+				{/if}
+
+				{#if work.failedCommands.length}
+					<h3 class="failed">{plural(work.failedCommands.length, 'command')} failed</h3>
+					<ul>
+						{#each work.failedCommands as call (call.id)}
+							<li>
+								<button
+									type="button"
+									class="item mono"
+									onclick={() => onOpen(call.id)}
+								>
+									{call.summary || getDisplayTitle(call)}
+								</button>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				{#if work.otherErrors > 0}
+					<h3 class="failed">{plural(work.otherErrors, 'other error')}</h3>
+				{/if}
+
+				{#if work.subagents.length}
+					<h3>{plural(work.subagents.length, 'subagent')}</h3>
+					<ul>
+						{#each work.subagents as spawn (spawn.id)}
+							{@const id = spawn.metadata?.spawned_agent_id}
+							{@const href = id ? agentHref(id) : null}
+							{@const name =
+								spawn.summary || spawn.metadata?.subagent_type || 'Subagent'}
+							<li>
+								{#if href}
+									<a class="item" {href}>{name}</a>
+								{:else}
+									<button
+										type="button"
+										class="item"
+										onclick={() => onOpen(spawn.id)}
+									>
+										{name}
+									</button>
+								{/if}
+							</li>
+						{/each}
+					</ul>
+				{/if}
+
+				<p class="tools">{tools.map((t) => `${t.name} ×${t.count}`).join(' · ')}</p>
+				<ol class="steps">
+					{#each work.all as step, i (step.id)}
+						{@const when = `${formatDate(step.timestamp)} (${formatOffset(step.timestamp, start)})`}
+						{#if turn.answer && i === turn.steps.length}
+							<li class="after">After the answer</li>
 						{/if}
-					</li>
-				{/each}
-			</ol>
+						<li>
+							{#if isEventExpandable(step)}
+								<button
+									type="button"
+									class="step"
+									title={when}
+									onclick={() => onOpen(step.id)}
+								>
+									{@render stepBody(step)}
+								</button>
+							{:else}
+								<div class="step" title={when}>{@render stepBody(step)}</div>
+							{/if}
+						</li>
+					{/each}
+				</ol>
+			</div>
 		{/if}
-	{:else if took}
-		<p class="tools">Took {took}</p>
-	{/if}
-</aside>
+	</div>
+{:else if slot}
+	<div class="did"><p class="line">{unfinished ? 'No steps yet' : 'No steps'}</p></div>
+{/if}
 
 <style>
-	.work {
-		min-width: 0;
-		padding-left: 20px;
-		border-left: 1px solid var(--border);
+	.did {
+		margin: 12px 0 10px;
 		font-size: 13px;
-		color: var(--text-secondary);
+		color: var(--text-muted);
 		overflow-wrap: anywhere;
 	}
 
+	.line {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 2px 12px;
+		min-height: 28px;
+		text-align: left;
+	}
+
+	button.line {
+		cursor: pointer;
+	}
+
+	button.line:hover {
+		color: var(--text-primary);
+	}
+
+	b {
+		font-weight: 500;
+		color: var(--text-primary);
+	}
+
+	.body {
+		margin: 6px 0 4px 6px;
+		padding-left: 16px;
+		border-left: 1px solid var(--border);
+		color: var(--text-secondary);
+	}
+
+	.boxed {
+		height: 20rem;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+
 	h3 {
-		margin-top: 12px;
+		margin-top: 10px;
 		font-weight: 600;
 		color: var(--text-primary);
 	}
@@ -190,22 +254,8 @@
 		text-decoration: underline;
 	}
 
-	.fold {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		min-height: 32px;
-		margin-top: 8px;
-		text-align: left;
-		cursor: pointer;
-	}
-
-	.fold:hover {
-		color: var(--text-primary);
-	}
-
 	.tools {
-		margin: 2px 0 4px;
+		margin: 8px 0 4px;
 		font-size: 12px;
 	}
 
@@ -237,18 +287,18 @@
 	}
 
 	@container turns (max-width: 680px) {
-		.work {
-			padding-left: 0;
-			border-left: 0;
-		}
-
-		/* Nothing under 14px on a phone */
-		.work,
+		.did,
 		.mono,
 		.tools,
 		.step,
 		.after {
 			font-size: 14px;
+		}
+
+		.line,
+		.item,
+		.step {
+			min-height: 44px;
 		}
 	}
 </style>

@@ -31,8 +31,7 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import { TimelineRail, ConversationTurns } from '$lib/components/timeline/index';
-	import TurnStatus from '$lib/components/timeline/TurnStatus.svelte';
-	import { newestTurnId, type WaitingFor } from '$lib/components/timeline/conversation-turns';
+	import type { Place, WaitingFor } from '$lib/components/timeline/conversation-turns';
 	import { setSessionUuid } from '$lib/context/session';
 	import SummaryStrip, { type SummaryCell } from './SummaryStrip.svelte';
 	import { ToolsChart } from '$lib/components/charts/index';
@@ -211,8 +210,7 @@
 			tabLoaded = { timeline: false, 'file-activity': false, subagents: false };
 			requestedKinds = new Set();
 			staleKinds = new Set();
-			shownTurnId = null;
-			previousNewestTurn = null;
+			place = null;
 			toolsArray = getInitialTools();
 			tasksArray = initialTasks;
 			lastTasksFetchTime = null;
@@ -714,15 +712,23 @@
 	let timelineView = $state<'conversation' | 'log'>('conversation');
 	// An event the Overview asked the conversation to scroll to, by its timestamp
 	let focusAt = $state<string | null>(null);
-	// The turn the Conversation view shows; held here so it outlives the view switch
-	let shownTurnId = $state<string | null>(null);
-	// Beside it, so a turn that arrives while the event log shows is still seen as new
-	let previousNewestTurn = $state<string | null>(null);
-	let turnsView = $state<ReturnType<typeof ConversationTurns>>();
-	// In the URL only when it is an older turn, so a plain link opens on the newest
-	const newestTurn = $derived(
-		newestTurnId(timelineEvents, !(entity && isSubagentSession(entity)))
-	);
+	// Where the reader is in the conversation, when not at the newest turn; held here so it
+	// outlives the view switch, and written to the URL so Back and reload return to it
+	let place = $state<Place | null>(null);
+	let showWaiting = $state(false);
+	const placeKey = () => `karma:turn:${window.location.pathname}`;
+	// The URL names the turn; how far into it stays with this browser tab
+	function placeFrom(params: URLSearchParams): Place | null {
+		const id = params.get('turn');
+		if (!id) return null;
+		try {
+			const kept = JSON.parse(sessionStorage.getItem(placeKey()) ?? 'null') as Place | null;
+			if (kept?.id === id) return kept;
+		} catch {
+			// Storage blocked or garbled: the top of the turn will do
+		}
+		return { id, offset: 0 };
+	}
 	// Claude is still on the newest turn
 	const turnRunning = $derived.by(() => {
 		if (!entity || !liveStatus || liveStatus.status === 'ended') return false;
@@ -979,7 +985,7 @@
 		}
 		analyticsScope = params.get('scope') === 'total' ? 'total' : 'own';
 		timelineView = params.get('view') === 'log' ? 'log' : 'conversation';
-		shownTurnId = params.get('turn');
+		place = placeFrom(params);
 
 		const handlePopState = () => {
 			const params = new URLSearchParams(window.location.search);
@@ -991,11 +997,13 @@
 			}
 			analyticsScope = params.get('scope') === 'total' ? 'total' : 'own';
 			timelineView = params.get('view') === 'log' ? 'log' : 'conversation';
-			shownTurnId = params.get('turn');
+			place = placeFrom(params);
 		};
 
 		function handleKeydown(e: KeyboardEvent) {
-			if ((e.metaKey || e.ctrlKey) && e.key === 'f') {
+			// The conversation is all on the page, so the browser's own find works there
+			const reading = activeTab === 'timeline' && timelineView === 'conversation';
+			if ((e.metaKey || e.ctrlKey) && e.key === 'f' && !reading) {
 				e.preventDefault();
 				showConversationSearch = true;
 			}
@@ -1055,11 +1063,15 @@
 			url.searchParams.delete('view');
 		}
 
-		// Before the timeline arrives there is no newest turn to compare with: leave the link alone
-		if (tab !== 'timeline' || (newestTurn && (!shownTurnId || shownTurnId === newestTurn))) {
+		if (tab === 'timeline' && place) {
+			url.searchParams.set('turn', place.id);
+			try {
+				sessionStorage.setItem(placeKey(), JSON.stringify(place));
+			} catch {
+				// Storage blocked: a reload lands at the top of the turn
+			}
+		} else {
 			url.searchParams.delete('turn');
-		} else if (shownTurnId) {
-			url.searchParams.set('turn', shownTurnId);
 		}
 
 		try {
@@ -1253,13 +1265,13 @@
 			onShowWaiting={() => {
 				activeTab = 'timeline';
 				timelineView = 'conversation';
-				shownTurnId = newestTurn;
+				showWaiting = true;
 			}}
 		/>
 
 		<!-- Tabs -->
 		{#if tabsReady}
-			<Tabs.Root bind:value={activeTab} class="space-y-4">
+			<Tabs.Root bind:value={activeTab} class="space-y-2">
 				<div class="flex max-w-full items-center gap-4 border-b border-[var(--border)]">
 					<!-- The padding keeps the focus ring inside the scroll box -->
 					<Tabs.List
@@ -1376,22 +1388,15 @@
 					aria-label={tabLabel('timeline')}
 					class="animate-fade-in"
 				>
-					<div class="space-y-4">
-						<div class="flex flex-wrap items-start justify-between gap-4">
+					<div class={timelineView === 'log' ? 'space-y-4' : ''}>
+						<div
+							class="flex flex-wrap items-start justify-between gap-4 {timelineView ===
+							'conversation'
+								? 'sr-only'
+								: ''}"
+						>
 							{#if timelineView === 'conversation'}
-								<div class="min-w-0">
-									<h2 class="sr-only">Conversation</h2>
-									{#if entity && isMainSession(entity)}
-										<TurnStatus
-											{liveStatus}
-											endTime={entity.end_time}
-											waitingElsewhere={!!shownTurnId &&
-												shownTurnId !== newestTurn}
-											onShowWaiting={() =>
-												newestTurn && turnsView?.show(newestTurn)}
-										/>
-									{/if}
-								</div>
+								<h2 class="sr-only">Conversation</h2>
 							{:else}
 								<div>
 									<h2 class="text-lg font-semibold text-[var(--text-primary)]">
@@ -1439,15 +1444,15 @@
 							{@render tabSkeleton('Loading timeline')}
 						{:else if timelineEvents.length > 0 && timelineView === 'conversation'}
 							<ConversationTurns
-								bind:this={turnsView}
-								bind:previousNewestId={previousNewestTurn}
 								events={timelineEvents}
 								running={turnRunning}
 								{waitingFor}
 								terminalSessionId={liveStatus?.can_focus_terminal
 									? liveStatus.session_id
 									: null}
-								bind:shownId={shownTurnId}
+								bind:place
+								{showWaiting}
+								onShownWaiting={() => (showWaiting = false)}
 								{currentAgentId}
 								{projectPath}
 								projectEncoded={encodedName}

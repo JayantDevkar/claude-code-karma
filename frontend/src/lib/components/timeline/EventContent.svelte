@@ -21,7 +21,8 @@
 	let isCopied = $state(false);
 
 	// A body can be hundreds of thousands of characters; lay out only the start until asked.
-	const RENDER_LIMIT = 6000;
+	// The conversation skips drawing what is off screen, and browser find has to reach the text.
+	const RENDER_LIMIT = $derived(plain ? 60_000 : 6000);
 
 	let showAllFor = $state<string | null>(null);
 	const showAll = $derived(showAllFor === event.id);

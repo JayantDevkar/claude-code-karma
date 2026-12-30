@@ -243,49 +243,12 @@ export function waitingCalls(
 	return [];
 }
 
-/**
- * Which turn to show after the timeline changed. A reader on an older turn is never moved.
- * A reader on the newest follows to a newer one only when there was nothing to take away:
- * that turn has no answer and its steps are not open.
- */
-export function nextShownTurn(
-	turns: ConversationTurn[],
-	shownId: string | null,
-	previousNewestId: string | null,
-	stepsOpen: boolean
-): string | null {
-	const newest = turns[turns.length - 1];
-	if (!newest) return shownId;
-	const shown = turns.find((t) => t.id === shownId);
-	if (!shown) return newest.id;
-	const wasNewest = shown.id === previousNewestId && newest.id !== previousNewestId;
-	return wasNewest && !shown.answer && !stepsOpen ? newest.id : shown.id;
-}
-
 /** The id the newest turn has, without grouping the whole timeline. */
 export function newestTurnId(events: TimelineEvent[], commands = true): string | null {
 	for (let i = events.length - 1; i >= 0; i--) {
 		if (opensTurn(events[i], commands)) return events[i].id;
 	}
 	return events[0] ? `before-${events[0].id}` : null;
-}
-
-/** The one line shown while the session does not wait on the reader. */
-export function quietLine(
-	status: LiveSessionStatus | null,
-	stopReason: string | null,
-	endTime: string | null | undefined
-): string {
-	if (status === 'starting' || status === 'active') {
-		return 'Claude is working. Nothing waits on you.';
-	}
-	if (status === 'interrupted') return stopReason ?? 'Claude stopped on an error.';
-	// No live record: the session may be waiting unseen, so say only what is known
-	if (!status) return endTime ? `Last activity ${formatDate(endTime)}.` : '';
-	if (status === 'ended' && endTime) {
-		return `Finished ${formatDate(endTime)}. Nothing waits on you.`;
-	}
-	return 'Nothing waits on you.';
 }
 
 /** "2:02 PM", with the date in front when it is not the day the session started. */
