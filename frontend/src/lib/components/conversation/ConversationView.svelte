@@ -211,6 +211,7 @@
 			requestedKinds = new Set();
 			staleKinds = new Set();
 			place = null;
+			shownNotices.clear();
 			toolsArray = getInitialTools();
 			tasksArray = initialTasks;
 			lastTasksFetchTime = null;
@@ -716,6 +717,8 @@
 	// outlives the view switch, and written to the URL so Back and reload return to it
 	let place = $state<Place | null>(null);
 	let showWaiting = $state(false);
+	// Held here so a notice outlives the view switch too
+	const shownNotices = new Set<string>();
 	const placeKey = () => `karma:turn:${window.location.pathname}`;
 	// The URL names the turn; how far into it stays with this browser tab
 	function placeFrom(params: URLSearchParams): Place | null {
@@ -1453,6 +1456,7 @@
 								bind:place
 								{showWaiting}
 								onShownWaiting={() => (showWaiting = false)}
+								{shownNotices}
 								{currentAgentId}
 								{projectPath}
 								projectEncoded={encodedName}

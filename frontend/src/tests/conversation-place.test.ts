@@ -3,7 +3,7 @@ import { render, cleanup, fireEvent } from '@testing-library/svelte';
 import type { TimelineEvent } from '$lib/api-types';
 import ConversationTurns from '$lib/components/timeline/ConversationTurns.svelte';
 import type { Place } from '$lib/components/timeline/conversation-turns';
-import { prompt, reply, tool } from './fixtures/turn-events';
+import { ev, prompt, reply, tool } from './fixtures/turn-events';
 import { layout, scrollingPage, VIEW, wait, world } from './fixtures/scrolling-page';
 
 beforeAll(() => {
@@ -128,5 +128,31 @@ describe('a fold opened on a running turn', () => {
 		await fireEvent.click(fold);
 		expect(above().join()).toContain('Changed 1 file');
 		expect(above().join()).toContain('1 command failed');
+	});
+});
+
+describe('a notice once shown', () => {
+	it('stays when a later reply marks the error healed, through the view switch', async () => {
+		const asked = prompt('a');
+		const said = reply('ONE');
+		const error = ev('api_error', { healed: false }, 'limit');
+		const shownNotices = new Set<string>();
+		const props = { events: [asked, said, error], shownNotices };
+		const view = render(ConversationTurns, { props });
+		const notices = (c: HTMLElement) => c.querySelectorAll('[data-at]');
+		expect(notices(view.container)).toHaveLength(1);
+		const events = [
+			asked,
+			said,
+			{ ...error, metadata: { healed: true } },
+			prompt('go on'),
+			reply('TWO')
+		];
+		await view.rerender({ events });
+		expect(notices(view.container)).toHaveLength(1);
+		expect(view.container.textContent).not.toContain('1 step');
+		cleanup();
+		const again = render(ConversationTurns, { props: { events, shownNotices } });
+		expect(notices(again.container)).toHaveLength(1);
 	});
 });

@@ -58,6 +58,8 @@
 		/** Go to what the session waits for, then call onShownWaiting */
 		showWaiting?: boolean;
 		onShownWaiting?: () => void;
+		/** Ids of the notices put on screen; the caller keeps them for as long as the page is open */
+		shownNotices?: Set<string>;
 		currentAgentId?: string | null;
 		projectPath?: string | null;
 		projectEncoded?: string;
@@ -75,6 +77,7 @@
 		place = $bindable(null),
 		showWaiting = false,
 		onShownWaiting,
+		shownNotices = new Set<string>(),
 		currentAgentId = null,
 		projectPath = null,
 		projectEncoded,
@@ -86,7 +89,12 @@
 	// Below the sticky top bar; a turn counts as read once its top is this far under it
 	const TOP = 68;
 
-	const turns = $derived(groupTurns(events, !currentAgentId));
+	// A notice once shown stays, though a later reply marks its error healed
+	const turns = $derived.by(() => {
+		const grouped = groupTurns(events, !currentAgentId, shownNotices);
+		for (const turn of grouped) for (const n of turn.notices) shownNotices.add(n.id);
+		return grouped;
+	});
 	const start = $derived(events[0]?.timestamp ?? '');
 	const newestId = $derived(turns[turns.length - 1]?.id ?? null);
 	const rows = $derived(promptRows(turns, waitingFor ? newestId : null, start));

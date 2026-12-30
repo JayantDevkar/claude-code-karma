@@ -29,12 +29,17 @@ export interface StepSummary {
 
 const FILE_CHANGING_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 
-export function isTurnNotice(event: TimelineEvent): boolean {
-	if (event.event_type === 'compaction') return true;
+export function isTurnNotice(event: TimelineEvent, shown?: ReadonlySet<string>): boolean {
+	if (event.event_type === 'compaction' || shown?.has(event.id)) return true;
 	return event.event_type === 'api_error' && !event.metadata?.healed;
 }
 
-function buildTurn(prompt: TimelineEvent | null, body: TimelineEvent[]): ConversationTurn {
+function buildTurn(
+	prompt: TimelineEvent | null,
+	body: TimelineEvent[],
+	shown?: ReadonlySet<string>
+): ConversationTurn {
+	const notice = (e: TimelineEvent) => isTurnNotice(e, shown);
 	let answerAt = -1;
 	for (let i = body.length - 1; i >= 0; i--) {
 		if (body[i].event_type === 'response') {
@@ -48,9 +53,9 @@ function buildTurn(prompt: TimelineEvent | null, body: TimelineEvent[]): Convers
 		id: prompt?.id ?? `before-${body[0]?.id ?? 'start'}`,
 		prompt,
 		answer: answerAt >= 0 ? body[answerAt] : null,
-		steps: before.filter((e) => !isTurnNotice(e)),
-		trailing: after.filter((e) => !isTurnNotice(e)),
-		notices: body.filter(isTurnNotice)
+		steps: before.filter((e) => !notice(e)),
+		trailing: after.filter((e) => !notice(e)),
+		notices: body.filter(notice)
 	};
 }
 
@@ -74,21 +79,28 @@ export function commandLine(event: TimelineEvent): string | null {
 	return args ? `/${name} ${args}` : `/${name}`;
 }
 
-/** Every opener starts a turn; events before the first one form a turn of their own. */
-export function groupTurns(events: TimelineEvent[], commands = true): ConversationTurn[] {
+/**
+ * Every opener starts a turn; events before the first one form a turn of their own.
+ * `shown` names notices already on screen, which stay notices though since healed.
+ */
+export function groupTurns(
+	events: TimelineEvent[],
+	commands = true,
+	shown?: ReadonlySet<string>
+): ConversationTurn[] {
 	const turns: ConversationTurn[] = [];
 	let prompt: TimelineEvent | null = null;
 	let body: TimelineEvent[] = [];
 	for (const event of events) {
 		if (opensTurn(event, commands)) {
-			if (prompt || body.length) turns.push(buildTurn(prompt, body));
+			if (prompt || body.length) turns.push(buildTurn(prompt, body, shown));
 			prompt = event;
 			body = [];
 		} else {
 			body.push(event);
 		}
 	}
-	if (prompt || body.length) turns.push(buildTurn(prompt, body));
+	if (prompt || body.length) turns.push(buildTurn(prompt, body, shown));
 	return turns;
 }
 
