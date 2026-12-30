@@ -15,6 +15,7 @@
 		Info,
 		X,
 		ListTodo,
+		ListTree,
 		FileEdit,
 		RefreshCw,
 		Zap,
@@ -635,11 +636,23 @@
 		primary: boolean;
 	}
 
+	// The tools whose calls the API lists as file activity (FILE_TOOL_MAPPINGS in api/config.py)
+	const FILE_TOOLS = new Set(
+		'Read Write Edit StrReplace Delete Glob LS Grep SemanticSearch'.split(' ')
+	);
+	// Known from the tool counts, so an empty Files tab is out of the bar before it is ever loaded
+	const hasFiles = $derived(
+		fileActivities.length > 0 ||
+			toolsArray.some((t) => FILE_TOOLS.has(t.tool_name)) ||
+			Object.keys(entity?.tools_used ?? {}).some((name) => FILE_TOOLS.has(name))
+	);
+
 	let tabDefs = $derived.by<TabDef[]>(() => {
 		const doneTasks = tasksArray.filter((t) => t.status === 'completed').length;
 		const defs: TabDef[] = [
 			{ value: 'overview', label: 'Overview', icon: Info, primary: true },
 			{ value: 'timeline', label: 'Conversation', icon: MessageCircle, primary: true },
+			{ value: 'log', label: 'Event log', icon: ListTree, primary: true },
 			{
 				value: 'tasks',
 				label: 'Tasks',
@@ -649,7 +662,7 @@
 			}
 		];
 		if (plan) defs.push({ value: 'plan', label: 'Plan', icon: FileEdit, primary: true });
-		defs.push({ value: 'files', label: 'Files', icon: FileText, primary: true });
+		defs.push({ value: 'files', label: 'Files', icon: FileText, primary: hasFiles });
 		if (entity && isMainSession(entity)) {
 			const subagents = entity.subagent_count || 0;
 			defs.push({
@@ -691,8 +704,15 @@
 		return defs;
 	});
 	let validTabs = $derived(tabDefs.map((t) => t.value));
+	// The Event log was a view of the Conversation tab; links from then still open it
+	function tabIn(params: URLSearchParams): string | null {
+		const tab = params.get('tab');
+		return tab === 'timeline' && params.get('view') === 'log' ? 'log' : tab;
+	}
 	// First to stay in the bar as it narrows; a cut-off tab is never shown
-	const BAR_PRIORITY = 'overview timeline agents files analytics tasks plan tickets'.split(' ');
+	const BAR_PRIORITY = 'overview timeline log agents files analytics tasks plan tickets'.split(
+		' '
+	);
 	const phoneUp = new MediaQuery('min-width: 390px', true);
 	const smUp = new MediaQuery('min-width: 640px', true);
 	const mdUp = new MediaQuery('min-width: 768px', true);
@@ -723,14 +743,8 @@
 	let activeTab = $state('overview');
 	// Analytics tab: 'own' is the session's own work, 'total' adds every subagent
 	let analyticsScope = $state<'own' | 'total'>('own');
-	// Conversation tab: turns by default, the full event list on request
-	let timelineView = $state<'conversation' | 'log'>('conversation');
 	// An event the Overview asked the conversation to scroll to, by its timestamp
 	let focusAt = $state<string | null>(null);
-	const timelineViewOptions = [
-		{ value: 'conversation', label: 'Conversation' },
-		{ value: 'log', label: 'Event log' }
-	];
 	// Where the reader is in the conversation, when not at the newest turn; held here so it
 	// outlives the view switch, and written to the URL so Back and reload return to it
 	let place = $state<Place | null>(null);
@@ -821,7 +835,7 @@
 	}
 
 	function tabResourceKinds(tab: string): TabResourceKind[] {
-		if (tab === 'timeline') return ['timeline'];
+		if (tab === 'timeline' || tab === 'log') return ['timeline'];
 		if (tab === 'files')
 			return isMainEntity ? ['file-activity', 'subagents'] : ['file-activity'];
 		if (tab === 'agents' && isMainEntity) return ['subagents'];
@@ -999,30 +1013,28 @@
 
 		// Read tab from URL on mount (client-side only)
 		const params = new URLSearchParams(window.location.search);
-		const tabParam = params.get('tab');
+		const tabParam = tabIn(params);
 		if (tabParam && validTabs.includes(tabParam)) {
 			activeTab = tabParam;
 		}
 		analyticsScope = params.get('scope') === 'total' ? 'total' : 'own';
-		timelineView = params.get('view') === 'log' ? 'log' : 'conversation';
 		place = placeFrom(params);
 
 		const handlePopState = () => {
 			const params = new URLSearchParams(window.location.search);
-			const tabParam = params.get('tab');
+			const tabParam = tabIn(params);
 			if (tabParam && validTabs.includes(tabParam)) {
 				activeTab = tabParam;
 			} else {
 				activeTab = 'overview';
 			}
 			analyticsScope = params.get('scope') === 'total' ? 'total' : 'own';
-			timelineView = params.get('view') === 'log' ? 'log' : 'conversation';
 			place = placeFrom(params);
 		};
 
 		function handleKeydown(e: KeyboardEvent) {
 			// The conversation is all on the page, so the browser's own find works there
-			const reading = activeTab === 'timeline' && timelineView === 'conversation';
+			const reading = activeTab === 'timeline';
 			if ((e.metaKey || e.ctrlKey) && e.key === 'f' && !reading) {
 				e.preventDefault();
 				showConversationSearch = true;
@@ -1077,11 +1089,8 @@
 			url.searchParams.delete('scope');
 		}
 
-		if (tab === 'timeline' && timelineView === 'log') {
-			url.searchParams.set('view', 'log');
-		} else {
-			url.searchParams.delete('view');
-		}
+		// Only in links from before the Event log had its own tab
+		url.searchParams.delete('view');
 
 		if (tab === 'timeline' && place) {
 			url.searchParams.set('turn', place.id);
@@ -1279,7 +1288,6 @@
 			{liveStatus}
 			onJumpTo={(at) => {
 				activeTab = 'timeline';
-				timelineView = 'conversation';
 				focusAt = at;
 			}}
 		/>
@@ -1389,7 +1397,6 @@
 						onNavigate={(tab, at) => {
 							activeTab = tab;
 							if (at) {
-								timelineView = 'conversation';
 								focusAt = at;
 							}
 						}}
@@ -1402,83 +1409,76 @@
 					aria-label={tabLabel('timeline')}
 					class="animate-fade-in"
 				>
-					<div class="space-y-4">
-						<div class="flex flex-wrap items-start justify-between gap-4">
-							<div>
-								<h2 class="text-lg font-semibold text-[var(--text-primary)]">
-									{timelineView === 'log' ? 'Event log' : 'Conversation'}
-								</h2>
-								<p class="text-sm text-[var(--text-muted)]">
-									{#if timelineView === 'conversation'}
-										Each prompt, the work it took, and Claude's answer
-									{:else if isTailing && timelineEventCount > TAIL_COUNT}
-										Showing {TAIL_COUNT} of {timelineEventCount} events
-									{:else}
-										Every event in this {entityLabel}, in order
-									{/if}
-								</p>
-							</div>
+					<h2 class="sr-only">Conversation</h2>
+					{#if !tabLoaded.timeline}
+						{@render tabSkeleton('Loading timeline')}
+					{:else if timelineEvents.length > 0}
+						<ConversationTurns
+							events={timelineEvents}
+							running={turnRunning}
+							{waitingFor}
+							terminalSessionId={liveStatus?.can_focus_terminal
+								? liveStatus.session_id
+								: null}
+							bind:place
+							{shownNotices}
+							{currentAgentId}
+							{projectPath}
+							projectEncoded={encodedName}
+							{sessionSlug}
+							{focusAt}
+							onFocused={() => (focusAt = null)}
+						/>
+					{:else}
+						<EmptyState
+							icon={Clock}
+							title="No timeline events available"
+							description="Timeline events will appear here as they occur"
+						/>
+					{/if}
+				</Tabs.Content>
 
-							<div class="flex items-center gap-2">
-								<!-- First in the row, so the toggle and button stay put when it comes and goes -->
-								{#if timelineView === 'log' && turnRunning && !waitingFor}
-									<WorkingLine />
+				<!-- Event Log Tab -->
+				<Tabs.Content value="log" aria-label={tabLabel('log')} class="animate-fade-in">
+					<h2 class="sr-only">Event log</h2>
+					<!-- Built only while open: it follows the newest event when it appears -->
+					{#if activeTab === 'log'}
+						{#if isCurrentlyLive && timelineEvents.length > 0}
+							<div
+								class="mb-4 flex min-h-8 flex-wrap items-center justify-end gap-x-4 gap-y-2"
+							>
+								{#if isTailing && timelineEventCount > TAIL_COUNT}
+									<p class="text-sm text-[var(--text-muted)]">
+										Last {TAIL_COUNT} of {timelineEventCount} events
+									</p>
 								{/if}
-								<SegmentedControl
-									options={timelineViewOptions}
-									value={timelineView}
-									size="sm"
-									aria-label="Conversation view"
-									onchange={(v) => {
-										if (v === 'conversation' || v === 'log') timelineView = v;
-									}}
-								/>
-								{#if timelineView === 'log' && isCurrentlyLive && timelineEvents.length > 0}
-									<button
-										onclick={toggleTailing}
-										class="
+								{#if turnRunning && !waitingFor}<WorkingLine />{/if}
+								<button
+									onclick={toggleTailing}
+									class="
 										inline-flex items-center gap-1.5 px-3 py-1.5
 										text-xs font-medium rounded-[var(--radius-md)] border
 										transition-all duration-150 shrink-0
 										{isTailing
-											? 'bg-[var(--success-subtle)] border-[var(--success)]/50 text-[var(--success)]'
-											: 'bg-[var(--bg-base)] border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--success)]/30 hover:bg-[var(--success-subtle)]/50'}
+										? 'bg-[var(--success-subtle)] border-[var(--success)]/50 text-[var(--success)]'
+										: 'bg-[var(--bg-base)] border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--success)]/30 hover:bg-[var(--success-subtle)]/50'}
 									"
-										title={isTailing
-											? 'Showing last 3 events - click to show all'
-											: 'Click to show only last 3 events'}
-										aria-pressed={isTailing}
-									>
-										<ArrowDown
-											size={14}
-											strokeWidth={2}
-											class={isTailing ? 'animate-pulse' : ''}
-										/>
-										<span>Tail Events</span>
-									</button>
-								{/if}
+									title={isTailing
+										? 'Showing last 3 events - click to show all'
+										: 'Click to show only last 3 events'}
+									aria-pressed={isTailing}
+								>
+									<ArrowDown
+										size={14}
+										strokeWidth={2}
+										class={isTailing ? 'animate-pulse' : ''}
+									/>
+									<span>Tail Events</span>
+								</button>
 							</div>
-						</div>
-
+						{/if}
 						{#if !tabLoaded.timeline}
-							{@render tabSkeleton('Loading timeline')}
-						{:else if timelineEvents.length > 0 && timelineView === 'conversation'}
-							<ConversationTurns
-								events={timelineEvents}
-								running={turnRunning}
-								{waitingFor}
-								terminalSessionId={liveStatus?.can_focus_terminal
-									? liveStatus.session_id
-									: null}
-								bind:place
-								{shownNotices}
-								{currentAgentId}
-								{projectPath}
-								projectEncoded={encodedName}
-								{sessionSlug}
-								{focusAt}
-								onFocused={() => (focusAt = null)}
-							/>
+							{@render tabSkeleton('Loading events')}
 						{:else if timelineEvents.length > 0}
 							<TimelineRail
 								events={timelineEvents}
@@ -1508,7 +1508,7 @@
 								description="Timeline events will appear here as they occur"
 							/>
 						{/if}
-					</div>
+					{/if}
 				</Tabs.Content>
 
 				<!-- Tasks Tab -->

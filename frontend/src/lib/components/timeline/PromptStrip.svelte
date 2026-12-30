@@ -15,7 +15,7 @@
 	let { rows, readingId, onGo, onEnter }: Props = $props();
 
 	// Height of one mark, and the strip's own top padding
-	const MARK = 14;
+	const MARK = 16;
 	const PAD = 4;
 	const DELAY = 60;
 
@@ -191,7 +191,7 @@
 	function near(i: number): number | undefined {
 		if (lookAt < 0) return;
 		const d = Math.abs(i - lookAt);
-		return d <= 2 ? d : undefined;
+		return d <= 1 ? d : undefined;
 	}
 </script>
 
@@ -358,39 +358,46 @@
 	.mark {
 		display: flex;
 		align-items: center;
-		height: 14px;
+		height: 16px;
 		padding-left: 8px;
+		border-radius: var(--radius-md);
 	}
 
-	/* 3:1 on the page in both themes; --text-faint is not */
+	/* Thick enough to tell a colour by: at 2px red, green and grey look alike */
 	.mark::before {
 		content: '';
-		width: 12px;
-		height: 2px;
-		border-radius: 2px;
+		width: 18px;
+		height: 4px;
+		border-radius: 3px;
+		/* 3:1 on the page in both themes; --text-faint is not */
 		background: var(--text-muted);
 		transition:
 			width var(--duration-fast),
 			background-color var(--duration-fast);
 	}
 
-	/* Pointing only lengthens a thin mark: thick and bright is where the reader is, and no other */
-	.mark[data-near='2']::before {
-		width: 14px;
-	}
-
+	/* Pointing only lengthens a mark; the ground is where the reader is, and no other */
 	.mark[data-near='1']::before {
-		width: 16px;
+		width: 21px;
 	}
 
 	.mark[data-near='0']::before {
-		width: 20px;
+		width: 25px;
 		background: var(--text-secondary);
 	}
 
+	/* A state is larger as well as coloured, so it shows without the colour too */
+	.mark:is(.failed, .running, .waiting, .reading)::before {
+		width: 28px;
+		height: 7px;
+	}
+
+	.mark.reading {
+		background: var(--bg-muted);
+		box-shadow: inset 0 0 0 1px var(--border-hover);
+	}
+
 	.mark.reading::before {
-		width: 20px;
-		height: 4px;
 		background: var(--text-primary);
 	}
 

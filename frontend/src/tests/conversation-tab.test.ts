@@ -64,10 +64,10 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-async function open(query: string) {
+async function open(query: string, session = entity) {
 	window.history.replaceState(null, '', `${PATH}${query}`);
 	const view = render(ConversationView, {
-		props: { entity, encodedName: '-x-ferry', sessionSlug: 'ferry' }
+		props: { entity: session, encodedName: '-x-ferry', sessionSlug: 'ferry' }
 	});
 	if (query.includes('tab=timeline') && !query.includes('view=log')) {
 		await waitFor(() => expect(view.container.querySelector('[data-turn-id]')).toBeTruthy());
@@ -88,6 +88,35 @@ describe('the session page around the conversation', () => {
 		cleanup();
 		await open('');
 		expect(await find()).toBe(false);
+	});
+
+	it('has the Event log as a tab of its own, and opens it from the old link too', async () => {
+		const view = await open('?tab=timeline');
+		const tab = (name: RegExp) => view.getByRole('tab', { name });
+		expect(tab(/Conversation/).getAttribute('aria-selected')).toBe('true');
+		expect(tab(/Event log/).getAttribute('aria-selected')).toBe('false');
+		expect(view.queryByRole('radiogroup')).toBeNull();
+		expect(document.body.textContent).not.toContain('Each prompt, the work it took');
+		cleanup();
+		for (const link of ['?tab=log', '?tab=timeline&view=log']) {
+			const log = await open(link);
+			const opened = log.getByRole('tab', { name: /Event log/ });
+			await waitFor(() => expect(opened.getAttribute('aria-selected')).toBe('true'));
+			await waitFor(() => expect(url().searchParams.get('tab')).toBe('log'));
+			expect(url().searchParams.get('view')).toBeNull();
+			cleanup();
+		}
+	});
+
+	it('keeps Files in the bar only when the session touched a file', async () => {
+		const files = async (tools_used: Record<string, number>) => {
+			const view = await open('', { ...entity, tools_used } as unknown as SessionDetail);
+			const found = view.queryByRole('tab', { name: /Files/ });
+			cleanup();
+			return !!found;
+		};
+		expect(await files({ Bash: 4 })).toBe(false);
+		expect(await files({ Bash: 4, Edit: 1 })).toBe(true);
 	});
 
 	it('opens at the turn the URL names, at the line this tab kept', async () => {
@@ -146,7 +175,9 @@ describe('Tail Events', () => {
 
 	it('says that Claude is working whether tailing is on or off, until it stops', async () => {
 		await fireEvent.click(await button());
-		const log = () => document.body.textContent ?? '';
+		// The hidden Conversation panel says it too
+		const log = () =>
+			document.querySelector('[role="tabpanel"][aria-label="Event log"]')?.textContent ?? '';
 		// Beside the button, and where the log ends for now
 		expect(log().split('Claude is working…')).toHaveLength(3);
 		expect(log()).not.toContain('End of timeline');

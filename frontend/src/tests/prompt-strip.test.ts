@@ -72,7 +72,7 @@ describe('the strip of prompts', () => {
 		await vi.advanceTimersByTimeAsync(60);
 		await tick();
 		expect(card(container).textContent).toContain('prompt b');
-		await move(35);
+		await move(40);
 		expect(card(container).textContent).toContain('prompt c');
 	});
 
