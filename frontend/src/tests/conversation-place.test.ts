@@ -190,3 +190,68 @@ describe('the picker on a narrow page', () => {
 		expect(document.activeElement?.getAttribute('data-turn-id')).toBe(events[4].id);
 	});
 });
+
+const pick = (view: ReturnType<typeof mount>['view'], id: string) =>
+	fireEvent.change(view.getByRole('combobox', { name: 'Prompt' }), { target: { value: id } });
+const read = (c: HTMLElement) => c.querySelector('[data-mark][aria-current="true"]')?.id;
+
+describe('a jump', () => {
+	it('holds its turn though the page cannot bring it to the top', async () => {
+		layout([1000, 100, 100]);
+		const events = 'abc'.split('').flatMap((c) => [prompt(c), reply(c.toUpperCase())]);
+		const { view } = mount(events);
+		await wait(100);
+		await pick(view, events[2].id);
+		await wait(100);
+		expect(world.y).toBe(world.page - VIEW);
+		expect(read(view.container)).toBe(`mark-${events[2].id}`);
+	});
+
+	it('is corrected when the turns above get their real height', async () => {
+		layout([500, 500, 2000]);
+		const events = 'abc'.split('').flatMap((c) => [prompt(c), reply(c.toUpperCase())]);
+		const { view } = mount(events);
+		await wait(100);
+		await pick(view, events[2].id);
+		layout([900, 500, 2000]);
+		await wait(150);
+		expect(world.tops[1] - world.y).toBe(68);
+	});
+
+	it('is let go as soon as the reader scrolls', async () => {
+		layout([500, 500, 2000]);
+		const events = 'abc'.split('').flatMap((c) => [prompt(c), reply(c.toUpperCase())]);
+		const { view } = mount(events);
+		await wait(100);
+		await pick(view, events[2].id);
+		await fireEvent.wheel(window);
+		const left = world.y;
+		layout([900, 500, 2000]);
+		await wait(150);
+		expect(world.y).toBe(left);
+	});
+});
+
+describe('coming back from another tab', () => {
+	it('returns to the line the reader was at', async () => {
+		layout([500, 500, 500, 500, 2000]);
+		const deliver = resizeObserver();
+		const panel = tab();
+		mount(five(), null, panel);
+		deliver();
+		await wait(100);
+		await fireEvent.wheel(window);
+		world.y = world.tops[1] + 100;
+		await fireEvent.scroll(window);
+		await wait(400);
+		const left = world.y;
+		panel.hidden = true;
+		deliver();
+		world.y = 0;
+		panel.hidden = false;
+		deliver();
+		await wait(100);
+		expect(world.y).toBe(left);
+		panel.remove();
+	});
+});
