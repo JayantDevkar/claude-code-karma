@@ -177,3 +177,16 @@ describe('a running turn with several replies', () => {
 		expect(again.view.container.querySelectorAll('.answer')).toHaveLength(3);
 	});
 });
+
+describe('the picker on a narrow page', () => {
+	it('takes Tab into the chosen turn, only after a choice', async () => {
+		const events = five();
+		const { view } = mount(events);
+		const picker = view.getByRole('combobox', { name: 'Prompt' });
+		expect(await fireEvent.keyDown(picker, { key: 'Tab' })).toBe(true);
+		await fireEvent.change(picker, { target: { value: events[4].id } });
+		expect(await fireEvent.keyDown(picker, { key: 'Tab', shiftKey: true })).toBe(true);
+		expect(await fireEvent.keyDown(picker, { key: 'Tab' })).toBe(false);
+		expect(document.activeElement?.getAttribute('data-turn-id')).toBe(events[4].id);
+	});
+});

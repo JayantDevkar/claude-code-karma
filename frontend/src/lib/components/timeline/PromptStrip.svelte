@@ -8,9 +8,11 @@
 		readingId: string;
 		/** into: move the keyboard into the turn as well */
 		onGo: (id: string, into?: boolean) => void;
+		/** Move the keyboard into the turn without moving the page */
+		onEnter?: (id: string) => void;
 	}
 
-	let { rows, readingId, onGo }: Props = $props();
+	let { rows, readingId, onGo, onEnter }: Props = $props();
 
 	// Height of one mark, and the strip's own top padding
 	const MARK = 14;
@@ -166,6 +168,15 @@
 		row?.focus({ preventScroll: true });
 	}
 
+	// After a choice in the picker, Tab carries on in that turn, not in the first one
+	let picked = false;
+	function onPickerKeydown(e: KeyboardEvent) {
+		if (e.key !== 'Tab' || e.shiftKey || !picked || !onEnter) return;
+		e.preventDefault();
+		picked = false;
+		onEnter(readingId);
+	}
+
 	function closeList(e: KeyboardEvent) {
 		if (e.key !== 'Escape' || !open) return;
 		open = false;
@@ -274,7 +285,11 @@
 		class="picker"
 		aria-label="Prompt"
 		value={readingId}
-		onchange={(e) => onGo(e.currentTarget.value)}
+		onchange={(e) => {
+			picked = true;
+			onGo(e.currentTarget.value);
+		}}
+		onkeydown={onPickerKeydown}
 	>
 		{#each rows as row (row.id)}
 			<option value={row.id}

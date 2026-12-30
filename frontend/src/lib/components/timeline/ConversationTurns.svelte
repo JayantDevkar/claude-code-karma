@@ -412,7 +412,12 @@
 	<p class="sr-only" aria-live="polite" data-announce>{announcement}</p>
 	{#if turns.length}
 		<div class="columns">
-			<PromptStrip {rows} readingId={readingId ?? newestId!} onGo={go} />
+			<PromptStrip
+				{rows}
+				readingId={readingId ?? newestId!}
+				onGo={go}
+				onEnter={(id) => article(id)?.focus({ preventScroll: true })}
+			/>
 
 			<div class="read">
 				{#each turns as turn, i (turn.id)}
