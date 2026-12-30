@@ -222,6 +222,7 @@
 	let subagentState = $derived.by(() => {
 		if (!subagentLiveStatus) return null;
 		const shown = enhancedSubagentStatus || subagentLiveStatus.status;
+		if (shown === 'active') return 'Running';
 		return shown.charAt(0).toUpperCase() + shown.slice(1);
 	});
 	let stateText = $derived(

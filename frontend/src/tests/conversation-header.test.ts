@@ -60,4 +60,27 @@ describe('the slim header', () => {
 		expect(stateWords(null, null)).toBe('');
 		expect(stateWords('ended', '2026-12-01T10:00:00Z')).toMatch(/^Finished .*Dec 1/);
 	});
+
+	it('says Running for a subagent that is running', () => {
+		const agent = {
+			is_subagent: true,
+			agent_id: 'a1',
+			git_branches: [],
+			models_used: [],
+			tools_used: {},
+			end_time: new Date().toISOString()
+		} as unknown as ConversationEntity;
+		const view = render(ConversationHeader, {
+			props: {
+				entity: agent,
+				encodedName: '-x-ferry',
+				sessionSlug: 'ferry',
+				liveStatus: {
+					status: 'active',
+					subagents: { a1: { status: 'running' } }
+				} as unknown as LiveSessionSummary
+			}
+		});
+		expect(view.getByText('Running')).toBeTruthy();
+	});
 });
