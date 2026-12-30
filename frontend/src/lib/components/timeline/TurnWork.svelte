@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { ChevronRight } from 'lucide-svelte';
 	import type { TimelineEvent } from '$lib/api-types';
 	import { formatDate } from '$lib/utils';
@@ -30,7 +31,10 @@
 		$props();
 
 	const work = $derived(turnWork(turn));
-	const tools = $derived(summarizeSteps(work.all).tools);
+	// A fold opened on a running turn keeps what stands above its steps as it was then, so no
+	// step moves; the closed line stays current, and opening again reads it anew
+	const fixed = $derived(open && boxed);
+	const lists = () => ({ ...work, tools: summarizeSteps(work.all).tools });
 	// Once the line has held its place it stays, so a finished turn moves nothing
 	let held = false;
 	const slot = $derived((held ||= unfinished));
@@ -82,24 +86,25 @@
 			<span>{plural(work.all.length, 'step')}{took ? `, ${took}` : ''}</span>
 		</button>
 		{#if open}
+			{@const above = fixed ? untrack(lists) : lists()}
 			<div class="body" class:boxed>
-				{#if work.files.length}
-					<h3>Changed {plural(work.files.length, 'file')}</h3>
+				{#if above.files.length}
+					<h3>Changed {plural(above.files.length, 'file')}</h3>
 					<ul>
-						{#each work.files as file (file.path)}
+						{#each above.files as file (file.path)}
 							<li class="mono" title={file.path}>
 								{file.label}{file.count > 1 ? ` ×${file.count}` : ''}
 							</li>
 						{/each}
 					</ul>
-				{:else if work.subagents.length}
+				{:else if above.subagents.length}
 					<p class="note">No file edits by Claude itself</p>
 				{/if}
 
-				{#if work.failedCommands.length}
-					<h3 class="failed">{plural(work.failedCommands.length, 'command')} failed</h3>
+				{#if above.failedCommands.length}
+					<h3 class="failed">{plural(above.failedCommands.length, 'command')} failed</h3>
 					<ul>
-						{#each work.failedCommands as call (call.id)}
+						{#each above.failedCommands as call (call.id)}
 							<li>
 								<button
 									type="button"
@@ -112,14 +117,14 @@
 						{/each}
 					</ul>
 				{/if}
-				{#if work.otherErrors > 0}
-					<h3 class="failed">{plural(work.otherErrors, 'other error')}</h3>
+				{#if above.otherErrors > 0}
+					<h3 class="failed">{plural(above.otherErrors, 'other error')}</h3>
 				{/if}
 
-				{#if work.subagents.length}
-					<h3>{plural(work.subagents.length, 'subagent')}</h3>
+				{#if above.subagents.length}
+					<h3>{plural(above.subagents.length, 'subagent')}</h3>
 					<ul>
-						{#each work.subagents as spawn (spawn.id)}
+						{#each above.subagents as spawn (spawn.id)}
 							{@const id = spawn.metadata?.spawned_agent_id}
 							{@const href = id ? agentHref(id) : null}
 							{@const name =
@@ -141,7 +146,7 @@
 					</ul>
 				{/if}
 
-				<p class="tools">{tools.map((t) => `${t.name} ×${t.count}`).join(' · ')}</p>
+				<p class="tools">{above.tools.map((t) => `${t.name} ×${t.count}`).join(' · ')}</p>
 				<ol class="steps">
 					{#each work.all as step, i (step.id)}
 						{@const when = `${formatDate(step.timestamp)} (${formatOffset(step.timestamp, start)})`}

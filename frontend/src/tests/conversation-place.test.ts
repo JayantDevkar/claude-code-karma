@@ -3,7 +3,7 @@ import { render, cleanup, fireEvent } from '@testing-library/svelte';
 import type { TimelineEvent } from '$lib/api-types';
 import ConversationTurns from '$lib/components/timeline/ConversationTurns.svelte';
 import type { Place } from '$lib/components/timeline/conversation-turns';
-import { prompt, reply } from './fixtures/turn-events';
+import { prompt, reply, tool } from './fixtures/turn-events';
 import { layout, scrollingPage, VIEW, wait, world } from './fixtures/scrolling-page';
 
 beforeAll(() => {
@@ -95,5 +95,38 @@ describe('the place in a long conversation', () => {
 		await wait(100);
 		expect(world.y).toBe(world.tops[4] - 68);
 		panel.remove();
+	});
+});
+
+describe('a fold opened on a running turn', () => {
+	it('keeps its steps where they are on a poll, and shows the current lists on reopening', async () => {
+		const events = [prompt('a'), tool('Read', {}, 'r.ts'), tool('Bash', {}, 'ls')];
+		const view = render(ConversationTurns, { props: { events, running: true } });
+		const fold = view.getByRole('button', { name: /2 steps/ });
+		await fireEvent.click(fold);
+		const above = () => {
+			const all = Array.from(
+				view.container.querySelectorAll('.body > :not(.steps), .body li')
+			);
+			return all
+				.slice(0, all.indexOf(view.container.querySelector('.steps li')!))
+				.map((el) => el.textContent);
+		};
+		const before = above();
+		await view.rerender({
+			events: [
+				...events,
+				tool('Edit', { path: '/x/a.ts' }, 'a.ts'),
+				tool('Bash', { result_status: 'error' }, 'npm test')
+			],
+			running: true
+		});
+		expect(above()).toEqual(before);
+		expect(fold.textContent).toContain('1 file changed');
+		expect(fold.textContent).toContain('1 command failed');
+		await fireEvent.click(fold);
+		await fireEvent.click(fold);
+		expect(above().join()).toContain('Changed 1 file');
+		expect(above().join()).toContain('1 command failed');
 	});
 });
