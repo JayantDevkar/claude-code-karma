@@ -469,6 +469,8 @@
 		top: 16px;
 		padding: 6px;
 		overflow-y: auto;
+		scrollbar-width: thin;
+		scrollbar-color: var(--border-hover, var(--border)) transparent;
 		overscroll-behavior: contain;
 	}
 
