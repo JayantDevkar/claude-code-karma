@@ -23,8 +23,7 @@
 		Search,
 		Activity,
 		AlarmClock,
-		ChevronDown,
-		Ellipsis
+		ChevronDown
 	} from 'lucide-svelte';
 	import TabsTrigger from '$lib/components/ui/TabsTrigger.svelte';
 	import SegmentedControl from '$lib/components/ui/SegmentedControl.svelte';
@@ -680,7 +679,9 @@
 	// First to stay in the bar as it narrows; a cut-off tab is never shown
 	const BAR_PRIORITY = 'overview timeline agents files analytics tasks plan tickets'.split(' ');
 	const phoneUp = new MediaQuery('min-width: 390px', true);
-	const smUp = new MediaQuery('min-width: 640px', true);
+	// A tab is a word with a line under the open one
+	const TAB_LINE =
+		'rounded-none! px-0! py-1.5! text-[13px]! bg-transparent! shadow-none! border-b-2 border-transparent data-[state=active]:border-[var(--accent)] max-md:min-h-11 max-md:text-sm!';
 	const mdUp = new MediaQuery('min-width: 768px', true);
 	const lgUp = new MediaQuery('min-width: 1024px', true);
 	const xlUp = new MediaQuery('min-width: 1280px', true);
@@ -737,10 +738,6 @@
 			? (liveStatus.waiting_for ?? 'unknown')
 			: null
 	);
-	const timelineViewOptions = [
-		{ value: 'conversation', label: 'Conversation' },
-		{ value: 'log', label: 'Event log' }
-	];
 	const scopeOptions = [
 		{ value: 'own', label: 'This session' },
 		{ value: 'total', label: 'With subagents' }
@@ -1184,7 +1181,7 @@
 	</div>
 {/snippet}
 
-<div class="space-y-6">
+<div class={isStarting && liveSession ? 'space-y-6' : '-mt-6 space-y-2'}>
 	{#if isStarting && liveSession}
 		<!-- Starting Session Placeholder -->
 		<PageHeader
@@ -1253,23 +1250,26 @@
 				timelineView = 'conversation';
 				focusAt = at;
 			}}
+			onShowWaiting={() => {
+				activeTab = 'timeline';
+				timelineView = 'conversation';
+				shownTurnId = newestTurn;
+			}}
 		/>
 
 		<!-- Tabs -->
 		{#if tabsReady}
-			<Tabs.Root bind:value={activeTab} class="space-y-6">
-				<div
-					class="flex items-center gap-1 p-1 bg-[var(--bg-subtle)] rounded-lg w-fit mx-auto border border-[var(--border)] max-w-full"
-				>
+			<Tabs.Root bind:value={activeTab} class="space-y-4">
+				<div class="flex max-w-full items-center gap-4 border-b border-[var(--border)]">
+					<!-- The padding keeps the focus ring inside the scroll box -->
 					<Tabs.List
 						bind:ref={tabListEl}
-						class="flex items-center gap-1 min-w-0 overflow-x-auto"
+						class="-m-1 flex min-w-0 items-center gap-4 overflow-x-auto p-1"
 					>
 						{#each primaryTabs as tab (tab.value)}
 							<TabsTrigger
 								value={tab.value}
-								icon={smUp.current ? tab.icon : undefined}
-								class="max-sm:px-3 {BAR_HIDDEN_BELOW[barTabs.indexOf(tab.value)]}"
+								class="{TAB_LINE} {BAR_HIDDEN_BELOW[barTabs.indexOf(tab.value)]}"
 							>
 								{tab.label}
 								{#if tab.badge}
@@ -1284,28 +1284,17 @@
 						<DropdownMenu.Root>
 							<DropdownMenu.Trigger
 								class="
-									px-3 py-2 text-sm font-medium rounded-md shrink-0 whitespace-nowrap
-									flex items-center gap-2 transition-all duration-200 ease-out
-									focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-base)]
+									flex shrink-0 items-center gap-1 whitespace-nowrap border-b-2 py-1.5 text-[13px] font-medium
+									focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] max-md:min-h-11 max-md:text-sm
 									{activeSecondary
-									? 'bg-[var(--bg-base)] text-[var(--text-primary)] shadow-sm'
-									: 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}
+									? 'border-[var(--accent)] text-[var(--text-primary)]'
+									: 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}
 								"
 								aria-label={activeSecondary
 									? `${activeSecondary.label}, more tabs`
 									: 'More tabs'}
 							>
-								{#if activeSecondary}
-									<activeSecondary.icon
-										size={16}
-										strokeWidth={2}
-										class="max-sm:hidden"
-									/>
-									{activeSecondary.label}
-								{:else}
-									<Ellipsis size={16} strokeWidth={2} class="max-sm:hidden" />
-									More
-								{/if}
+								{activeSecondary ? activeSecondary.label : 'More'}
 								<ChevronDown
 									size={14}
 									strokeWidth={2}
@@ -1342,6 +1331,20 @@
 								</DropdownMenu.Content>
 							</DropdownMenu.Portal>
 						</DropdownMenu.Root>
+					{/if}
+					{#if activeTab === 'timeline'}
+						<button
+							type="button"
+							class="ml-auto shrink-0 border-b-2 py-1.5 text-[13px] font-medium whitespace-nowrap max-md:min-h-11 max-md:text-sm {timelineView ===
+							'log'
+								? 'border-[var(--accent)] text-[var(--text-primary)]'
+								: 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+							aria-pressed={timelineView === 'log'}
+							onclick={() =>
+								(timelineView = timelineView === 'log' ? 'conversation' : 'log')}
+						>
+							Event log
+						</button>
 					{/if}
 				</div>
 
@@ -1405,15 +1408,6 @@
 							{/if}
 
 							<div class="flex items-center gap-2">
-								<SegmentedControl
-									options={timelineViewOptions}
-									value={timelineView}
-									size="sm"
-									aria-label="Conversation view"
-									onchange={(v) => {
-										if (v === 'conversation' || v === 'log') timelineView = v;
-									}}
-								/>
 								{#if timelineView === 'log' && isCurrentlyLive && timelineEvents.length > 0}
 									<button
 										onclick={toggleTailing}

@@ -315,3 +315,24 @@ export function repliesFrom(turn: ConversationTurn, fromId: string | null): Time
 	const at = all.findIndex((e) => e.id === fromId);
 	return at >= 0 ? all.slice(at) : all.slice(-1);
 }
+
+/**
+ * The session's state in words, for the header. Without a live record it gives only the last
+ * activity: the session may be waiting unseen.
+ */
+export function stateWords(status: LiveSessionStatus | null, endTime: string | null | undefined) {
+	const WORDS: Partial<Record<LiveSessionStatus, string>> = {
+		starting: 'Starting',
+		active: 'Working',
+		idle: 'Idle',
+		waiting: 'Waiting on you',
+		stopped: 'Stopped',
+		stale: 'Stale',
+		interrupted: 'Stopped on an error'
+	};
+	if (status && WORDS[status]) return WORDS[status];
+	if (!endTime) return status === 'ended' ? 'Finished' : '';
+	// The date only when it is not today
+	const when = formatClock(endTime, new Date().toISOString());
+	return status === 'ended' ? `Finished ${when}` : `Last activity ${when}`;
+}

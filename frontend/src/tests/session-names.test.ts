@@ -192,12 +192,13 @@ describe('ConversationHeader', () => {
 			}
 		});
 
-	it('shows the name as title and last breadcrumb, and no slug beside it', () => {
+	// The last breadcrumb would only repeat the title on the line above
+	it('shows the name once, as the title, and no slug beside it', () => {
 		const { getByRole, getAllByText, getByLabelText, queryByText } = header({
 			session_name: NAME
 		});
 		expect(getByRole('heading', { level: 1 })).toHaveTextContent(NAME);
-		expect(getAllByText(NAME)).toHaveLength(2);
+		expect(getAllByText(NAME)).toHaveLength(1);
 		expect(queryByText('calm-fox')).toBeNull();
 		expect(getByLabelText('Copy session ID').title).toContain('Slug: calm-fox');
 	});

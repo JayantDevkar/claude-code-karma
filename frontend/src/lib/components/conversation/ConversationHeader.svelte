@@ -1,8 +1,6 @@
 <script lang="ts">
 	import { stopErrorReason } from '$lib/live-session-config';
 	import {
-		Calendar,
-		Clock,
 		ArrowLeft,
 		Bot,
 		Search,
@@ -15,13 +13,10 @@
 		Monitor,
 		Copy,
 		Laptop,
-		Hash,
-		GitBranch,
 		Hourglass,
 		Ban,
 		CloudOff
 	} from 'lucide-svelte';
-	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import TerminalFocusButton from '$lib/components/TerminalFocusButton.svelte';
 	import ResumeSessionButton from '$lib/components/ResumeSessionButton.svelte';
 	import ModelBadge from '$lib/components/ModelBadge.svelte';
@@ -29,12 +24,7 @@
 	import { endingBanner } from '$lib/utils/endedBy';
 	import { getNow } from '$lib/stores/clock.svelte';
 	import RemoteControlToggle from '$lib/components/RemoteControlToggle.svelte';
-	import type {
-		ConversationEntity,
-		LiveSessionSummary,
-		LiveSessionStatus,
-		SubagentStatus
-	} from '$lib/api-types';
+	import type { ConversationEntity, LiveSessionSummary } from '$lib/api-types';
 	import { isSubagentSession, isMainSession } from '$lib/api-types';
 	import {
 		activeTimeWasCapped,
@@ -55,6 +45,7 @@
 		getAgentLabel,
 		getTeamTag
 	} from '$lib/utils/agent-identity';
+	import { stateWords } from '$lib/components/timeline/conversation-turns';
 
 	interface Props {
 		entity: ConversationEntity;
@@ -65,6 +56,8 @@
 		liveStatus?: LiveSessionSummary | null;
 		/** Opens the conversation at this time: the banner's "Show where" */
 		onJumpTo?: (at: string) => void;
+		/** Opens the conversation at what the session waits for */
+		onShowWaiting?: () => void;
 	}
 
 	let {
@@ -74,7 +67,8 @@
 		projectPath,
 		parentSessionSlug,
 		liveStatus,
-		onJumpTo
+		onJumpTo,
+		onShowWaiting
 	}: Props = $props();
 
 	let ending = $derived(
@@ -95,42 +89,6 @@
 		const agent = liveStatus.subagents?.[entity.agent_id];
 		return !agent || agent.status === 'running';
 	});
-
-	// Status configuration for live sessions
-	const statusConfig: Record<
-		LiveSessionStatus,
-		{ color: string; textColor?: string; label: string; pulse: boolean }
-	> = {
-		starting: { color: 'var(--nav-purple)', label: 'starting', pulse: true },
-		active: { color: 'var(--success)', label: 'active', pulse: true },
-		idle: {
-			color: 'var(--status-idle)',
-			textColor: 'var(--status-idle-text)',
-			label: 'idle',
-			pulse: false
-		},
-		waiting: { color: 'var(--info)', label: 'waiting', pulse: false },
-		stopped: { color: 'var(--text-muted)', label: 'stopped', pulse: false },
-		stale: { color: 'var(--error)', label: 'stale', pulse: false },
-		interrupted: {
-			color: 'var(--nav-orange)',
-			textColor: 'var(--status-interrupted-text)',
-			label: 'interrupted',
-			pulse: false
-		},
-		ended: { color: 'var(--text-faint)', label: 'ended', pulse: false }
-	};
-
-	// Status configuration for subagents (independent from parent session)
-	const subagentStatusConfig: Record<
-		SubagentStatus,
-		{ color: string; textColor?: string; label: string; pulse: boolean }
-	> = {
-		running: { color: 'var(--success)', label: 'running', pulse: true },
-		completed: { color: 'var(--info)', label: 'completed', pulse: false },
-		error: { color: 'var(--error)', label: 'error', pulse: false },
-		interrupted: { color: 'var(--text-muted)', label: 'interrupted', pulse: false }
-	};
 
 	// Derive subagent's own status from parent session's liveStatus.subagents
 	let subagentLiveStatus = $derived.by(() => {
@@ -236,55 +194,47 @@
 		return [...base, { label: title }];
 	});
 
-	let metadata = $derived.by(() => {
-		const items: { icon: typeof Calendar; text: string; class: string; title?: string }[] = [];
+	// A running session has no end yet; its last message is not when it stopped
+	const isRunning = $derived(!!liveStatus && liveStatus.status !== 'ended');
 
-		const startTime = entity.start_time;
-		const duration = entity.duration_seconds;
-		// A running session has no end yet; its last message is not when it stopped
-		const isRunning = !!liveStatus && liveStatus.status !== 'ended';
-		const endTime = isRunning ? null : entity.end_time;
-
-		if (startTime) {
-			items.push({ icon: Calendar, text: formatTimeRange(startTime, endTime), class: '' });
-		}
-		if (duration) {
-			// Duration is active time (idle gaps capped), so say so and give the wall-clock span when they differ
-			const capped =
-				!!startTime &&
-				!!entity.end_time &&
-				activeTimeWasCapped(startTime, entity.end_time, duration);
-			items.push({
-				icon: Clock,
-				text: capped
-					? `${formatDuration(duration)} active over ${formatWallClock(startTime!, entity.end_time!)}`
-					: `${formatDuration(duration)} active`,
-				class: ''
-			});
-		}
-		if (entity.git_branches?.length) {
-			const [branch, ...others] = entity.git_branches;
-			items.push({
-				icon: GitBranch,
-				text: others.length ? `${branch} +${others.length} more` : branch,
-				title: entity.git_branches.join('\n'),
-				class: ''
-			});
-		}
-		if (!entity.ended_by && (entity.limit_hit_count ?? 0) > 0) {
-			items.push({
-				icon: Hourglass,
-				text: `hit limit ${entity.limit_hit_count}×, resumed`,
-				class: ''
-			});
-		}
-		// The title is the agent's name, so the full id is listed here for copying.
-		if (isSubagentSession(entity) && title !== entity.agent_id) {
-			items.push({ icon: Hash, text: entity.agent_id, class: 'font-mono break-all' });
-		}
-
-		return items;
+	// Duration is active time (idle gaps capped), so say so and give the wall-clock span when they differ
+	let activeText = $derived.by(() => {
+		const { start_time: start, end_time: end, duration_seconds: duration } = entity;
+		if (!duration) return null;
+		return start && end && activeTimeWasCapped(start, end, duration)
+			? `${formatDuration(duration)} active over ${formatWallClock(start, end)}`
+			: `${formatDuration(duration)} active`;
 	});
+
+	let branchText = $derived.by(() => {
+		const [branch, ...others] = entity.git_branches ?? [];
+		if (!branch) return null;
+		return others.length ? `${branch} +${others.length} more` : branch;
+	});
+
+	let timeRange = $derived(
+		entity.start_time
+			? formatTimeRange(entity.start_time, isRunning ? null : entity.end_time)
+			: null
+	);
+
+	// A subagent's state is its own, not its parent's
+	let subagentState = $derived.by(() => {
+		if (!subagentLiveStatus) return null;
+		const shown = enhancedSubagentStatus || subagentLiveStatus.status;
+		return shown.charAt(0).toUpperCase() + shown.slice(1);
+	});
+	let stateText = $derived(
+		isSubagentSession(entity)
+			? (subagentState ?? stateWords(null, entity.end_time))
+			: stateWords(liveStatus?.status ?? null, entity.end_time)
+	);
+	let waiting = $derived(!isSubagentSession(entity) && liveStatus?.status === 'waiting');
+	let stateTitle = $derived(
+		liveStatus?.status === 'interrupted'
+			? (stopErrorReason(liveStatus.stop_error) ?? undefined)
+			: undefined
+	);
 
 	// Subagent type badge (only for subagents)
 	function getTypeIcon(type: string | null | undefined) {
@@ -341,28 +291,7 @@
 	);
 </script>
 
-{#snippet modelsAndSync()}
-	<ModelBadge models={modelIds} max={4} size="md" />
-	<!-- Always here, so a change of state never moves the line -->
-	<span
-		class="inline-flex min-w-16 items-center gap-1.5"
-		title={isSyncing
-			? 'This page updates itself while the session runs'
-			: 'Up to date: the session is not running'}
-	>
-		<RefreshCw
-			size={12}
-			strokeWidth={2}
-			class="shrink-0 {isSyncing
-				? 'animate-spin [animation-duration:2s] motion-reduce:animate-none'
-				: ''}"
-			aria-hidden="true"
-		/>
-		{isSyncing ? 'Syncing' : 'Synced'}
-	</span>
-{/snippet}
-
-<!-- A failed ending gets a banner below the title -->
+<!-- A failed ending gets a banner below the header -->
 {#snippet endingNotice()}
 	{#if ending}
 		<div
@@ -398,217 +327,164 @@
 	{/if}
 {/snippet}
 
-{#if isSubagentSession(entity) && colorVars}
-	<div class="space-y-4">
-		<PageHeader
+<!-- One slim header: what it is, its state and its terminal; everything else on one quiet line -->
+<header class="space-y-1">
+	<div class="flex min-h-7 items-center gap-3 max-lg:flex-wrap">
+		<h1
+			class="min-w-0 truncate text-base font-semibold text-[var(--text-primary)] max-lg:grow max-lg:basis-40"
 			{title}
-			{breadcrumbs}
-			{subtitle}
-			{metadata}
-			metaLead={modelsAndSync}
-			class="mb-0"
 		>
-			{#snippet badges()}
-				{#if effectiveSubagentType && typeIcon && !titleIsType}
-					{@const TypeIconComponent = typeIcon}
-					<a
-						href="/agents/{encodeURIComponent(
-							effectiveSubagentType
-						)}?tab=history&project={encodeURIComponent(encodedName)}"
-						class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full transition-opacity hover:opacity-80"
-						style="background: color-mix(in srgb, {colorVars.color} 15%, var(--bg-base)); border: 1px solid color-mix(in srgb, {colorVars.color} 40%, transparent);"
-						title="View all sessions using {getSubagentTypeDisplayName(
-							effectiveSubagentType
-						)}"
-					>
-						<TypeIconComponent
-							size={14}
-							strokeWidth={2}
-							style="color: {colorVars.color}"
-						/>
-						<span class="text-xs font-medium" style="color: {colorVars.color}">
-							{getSubagentTypeDisplayName(effectiveSubagentType)}
-						</span>
-					</a>
-				{/if}
-				{#each agentTags as tag, i (i)}
-					<span
-						class="rounded bg-[var(--bg-base)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] [overflow-wrap:anywhere]"
-					>
-						{tag}
-					</span>
-				{/each}
-			{/snippet}
-			{#snippet headerRight()}
-				<div class="flex flex-wrap items-center gap-2">
-					<a
-						href="/projects/{encodedName}/{sessionSlug}?tab=agents"
-						class="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
-					>
-						<ArrowLeft size={12} strokeWidth={2} />
-						All subagents
-					</a>
-					{#if titleIsType && effectiveSubagentType}
-						<a
-							href="/agents/{encodeURIComponent(
-								effectiveSubagentType
-							)}?tab=history&project={encodeURIComponent(encodedName)}"
-							class="inline-flex items-center rounded-md border border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
-						>
-							All {getSubagentTypeDisplayName(effectiveSubagentType)} sessions
-						</a>
-					{/if}
-					<!-- Show subagent's own status (running/completed/error), not parent session's -->
-					{#if subagentLiveStatus}
-						{@const displayStatus = enhancedSubagentStatus || subagentLiveStatus.status}
-						{@const config =
-							displayStatus === 'active'
-								? statusConfig['active']
-								: displayStatus === 'idle'
-									? statusConfig['idle']
-									: subagentStatusConfig[subagentLiveStatus.status]}
-						<div
-							class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full"
-							style="background: color-mix(in srgb, {config.color} 10%, transparent); border: 1px solid color-mix(in srgb, {config.color} 30%, transparent);"
-							title="Agent status: {subagentLiveStatus.status}"
-						>
-							<span
-								class="w-2 h-2 rounded-full"
-								class:animate-pulse={config.pulse}
-								style="background: {config.color}"
-							></span>
-							<span
-								class="text-xs font-medium uppercase tracking-wide"
-								style="color: {config.textColor ?? config.color}"
-							>
-								{config.label}
-							</span>
-						</div>
-					{/if}
-				</div>
-			{/snippet}
-		</PageHeader>
+			{title}
+		</h1>
+		<div
+			class="flex items-center gap-3 text-[13px] text-[var(--text-muted)] max-lg:order-last max-lg:w-full max-lg:flex-wrap max-md:text-sm lg:grow lg:whitespace-nowrap"
+		>
+			<ModelBadge models={modelIds} max={4} />
+			{#if activeText}<span>{activeText}</span>{/if}
+			{#if branchText}
+				<span class="max-w-[18rem] truncate" title={entity.git_branches?.join('\n')}
+					>{branchText}</span
+				>
+			{/if}
+		</div>
+		{#if waiting}
+			<button
+				type="button"
+				class="ml-auto min-h-7 shrink-0 text-[13px] font-semibold text-[var(--info)] underline max-md:min-h-11 max-md:text-sm"
+				onclick={() => onShowWaiting?.()}>{stateText}</button
+			>
+		{:else if stateText}
+			<span
+				class="ml-auto shrink-0 text-[13px] text-[var(--text-muted)] max-md:text-sm"
+				title={stateTitle}>{stateText}</span
+			>
+		{/if}
+		{#if !isSubagentSession(entity) && isRunning && liveStatus?.can_focus_terminal}
+			<TerminalFocusButton sessionId={liveStatus.session_id} variant="label" />
+		{/if}
+	</div>
 
-		{@render endingNotice()}
-	</div>
-{:else}
-	<!-- Regular Session Header -->
-	<div class="space-y-4">
-		<PageHeader
-			{title}
-			{breadcrumbs}
-			{subtitle}
-			{metadata}
-			metaLead={modelsAndSync}
-			class="mb-0"
+	<div
+		class="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-muted)] max-md:text-sm"
+	>
+		<nav aria-label="Breadcrumb" class="flex min-w-0 flex-wrap items-center gap-x-1.5">
+			{#each breadcrumbs.slice(0, -1) as crumb, i (i)}
+				{#if i > 0}<span aria-hidden="true">/</span>{/if}
+				<a
+					href={'href' in crumb ? crumb.href : undefined}
+					class="min-w-0 [overflow-wrap:anywhere] hover:text-[var(--text-primary)] max-md:py-3"
+					>{crumb.label}</a
+				>
+			{/each}
+		</nav>
+		<!-- Always here, so a change of state never moves the line -->
+		<span
+			class="inline-flex min-w-16 items-center gap-1.5"
+			title={isSyncing
+				? 'This page updates itself while the session runs'
+				: 'Up to date: the session is not running'}
 		>
-			{#snippet badges()}
-				<!-- Badges Container - keeps slug and compaction badges side by side -->
-				<div class="flex items-center gap-2 flex-wrap">
-					<!-- Desktop Badge (if session is from Claude Desktop) -->
-					{#if isMainSession(entity) && entity.session_source === 'desktop'}
-						<div
-							class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg-muted)] border border-[var(--border)]"
-							title="Claude Desktop session"
-						>
-							<Monitor
-								size={12}
-								strokeWidth={2}
-								class="text-[var(--text-secondary)]"
-							/>
-							<span class="text-xs font-medium text-[var(--text-secondary)]"
-								>Desktop</span
-							>
-						</div>
-					{/if}
-					{#if isMainSession(entity) && entity.machine}
-						<div
-							class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg-muted)] border border-[var(--border)]"
-							title={`Synced from ${entity.machine}`}
-						>
-							<Laptop
-								size={12}
-								strokeWidth={2}
-								class="text-[var(--text-secondary)]"
-							/>
-							<span
-								class="text-xs font-medium text-[var(--text-secondary)] max-w-[12rem] truncate"
-								>{entity.machine}</span
-							>
-						</div>
-					{/if}
-				</div>
-			{/snippet}
-			{#snippet headerRight()}
-				<div class="flex flex-wrap items-center gap-3">
-					{#if liveStatus && liveStatus.status !== 'ended'}
-						{@const config = statusConfig[liveStatus.status]}
-						<div
-							class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full"
-							style="background: color-mix(in srgb, {config.color} 10%, transparent); border: 1px solid color-mix(in srgb, {config.color} 30%, transparent);"
-							title={liveStatus.status === 'interrupted'
-								? (stopErrorReason(liveStatus.stop_error) ?? undefined)
-								: undefined}
-						>
-							<span
-								class="w-2 h-2 rounded-full"
-								class:animate-pulse={config.pulse}
-								style="background: {config.color}"
-							></span>
-							<span
-								class="text-xs font-medium uppercase tracking-wide"
-								style="color: {config.textColor ?? config.color}"
-							>
-								{config.label}
-							</span>
-						</div>
-					{/if}
-					{#if liveStatus && liveStatus.status !== 'ended' && liveStatus.can_focus_terminal}
-						<!-- Open (focus) the terminal window running this live session -->
-						<TerminalFocusButton sessionId={liveStatus.session_id} variant="label" />
-					{/if}
-					{#if liveStatus && liveStatus.status !== 'ended' && liveStatus.can_remote_control}
-						<!-- Toggle Claude Code Remote Control (reach this session from a phone) -->
-						<RemoteControlToggle
-							sessionId={liveStatus.session_id}
-							remoteControl={liveStatus.remote_control}
-							sessionStatus={liveStatus.status}
-						/>
-					{/if}
-					{#if mainSessionUuid}
-						<!-- Divider between live-session actions and copy utilities. -->
-						{#if liveStatus && liveStatus.status !== 'ended' && (liveStatus.can_focus_terminal || liveStatus.can_remote_control)}
-							<span class="w-px h-4 self-center bg-[var(--border)]" aria-hidden="true"
-							></span>
-						{/if}
-						<!-- Copy session ID -->
-						<button
-							type="button"
-							onclick={() => handleCopy('uuid', mainSessionUuid!)}
-							aria-label="Copy session ID"
-							class="inline-flex items-center gap-1 py-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors font-mono"
-							title="Copy full session ID: {mainSessionUuid}{entity.slug
-								? `\nSlug: ${entity.slug}`
-								: ''}"
-						>
-							<Copy size={11} strokeWidth={2} />
-							{#if copiedTarget === 'uuid'}
-								<span>copied!</span>
-							{:else}
-								<span>{mainSessionUuid.slice(0, 8)}</span>
-							{/if}
-						</button>
-						{#if showResume}
-							<!-- Resume: focuses the terminal if still live, else opens a new one -->
-							<ResumeSessionButton
-								sessionUuid={mainSessionUuid}
-								machine={isMainSession(entity) ? entity.machine : null}
-							/>
-						{/if}
-					{/if}
-				</div>
-			{/snippet}
-		</PageHeader>
-		{@render endingNotice()}
+			<RefreshCw
+				size={12}
+				strokeWidth={2}
+				class="shrink-0 {isSyncing
+					? 'animate-spin [animation-duration:2s] motion-reduce:animate-none'
+					: ''}"
+				aria-hidden="true"
+			/>
+			{isSyncing ? 'Syncing' : 'Synced'}
+		</span>
+		{#if timeRange}<span>{timeRange}</span>{/if}
+		{#if !entity.ended_by && (entity.limit_hit_count ?? 0) > 0}
+			<span>hit limit {entity.limit_hit_count}×, resumed</span>
+		{/if}
+
+		{#if isSubagentSession(entity)}
+			{#if title !== entity.agent_id}
+				<span class="break-all font-mono">{entity.agent_id}</span>
+			{/if}
+			{#if subtitle}
+				<span class="max-w-[40ch] truncate" title={subtitle}>{subtitle}</span>
+			{/if}
+			{#each agentTags as tag, i (i)}
+				<span class="text-[var(--text-secondary)] [overflow-wrap:anywhere]">{tag}</span>
+			{/each}
+			{#if effectiveSubagentType && typeIcon && !titleIsType && colorVars}
+				{@const TypeIconComponent = typeIcon}
+				<a
+					href="/agents/{encodeURIComponent(
+						effectiveSubagentType
+					)}?tab=history&project={encodeURIComponent(encodedName)}"
+					class="inline-flex items-center gap-1 font-medium hover:underline"
+					style="color: {colorVars.color}"
+					title="View all sessions using {getSubagentTypeDisplayName(
+						effectiveSubagentType
+					)}"
+				>
+					<TypeIconComponent size={12} strokeWidth={2} />
+					{getSubagentTypeDisplayName(effectiveSubagentType)}
+				</a>
+			{/if}
+			<a
+				href="/projects/{encodedName}/{sessionSlug}?tab=agents"
+				class="inline-flex items-center gap-1 hover:text-[var(--text-primary)] max-md:min-h-11"
+			>
+				<ArrowLeft size={12} strokeWidth={2} />
+				All subagents
+			</a>
+			{#if titleIsType && effectiveSubagentType}
+				<a
+					href="/agents/{encodeURIComponent(
+						effectiveSubagentType
+					)}?tab=history&project={encodeURIComponent(encodedName)}"
+					class="hover:text-[var(--text-primary)] max-md:min-h-11"
+				>
+					All {getSubagentTypeDisplayName(effectiveSubagentType)} sessions
+				</a>
+			{/if}
+		{:else}
+			{#if entity.session_source === 'desktop'}
+				<span class="inline-flex items-center gap-1" title="Claude Desktop session">
+					<Monitor size={12} strokeWidth={2} aria-hidden="true" />Desktop
+				</span>
+			{/if}
+			{#if entity.machine}
+				<span
+					class="inline-flex min-w-0 items-center gap-1"
+					title={`Synced from ${entity.machine}`}
+				>
+					<Laptop size={12} strokeWidth={2} class="shrink-0" aria-hidden="true" />
+					<span class="max-w-[12rem] truncate">{entity.machine}</span>
+				</span>
+			{/if}
+			{#if mainSessionUuid}
+				<button
+					type="button"
+					onclick={() => handleCopy('uuid', mainSessionUuid!)}
+					aria-label="Copy session ID"
+					class="inline-flex min-h-6 items-center gap-1 font-mono hover:text-[var(--text-primary)] max-md:min-h-11"
+					title="Copy full session ID: {mainSessionUuid}{entity.slug
+						? `\nSlug: ${entity.slug}`
+						: ''}"
+				>
+					<Copy size={11} strokeWidth={2} />
+					<span>{copiedTarget === 'uuid' ? 'copied!' : mainSessionUuid.slice(0, 8)}</span>
+				</button>
+				{#if showResume}
+					<!-- Resume: focuses the terminal if still live, else opens a new one -->
+					<ResumeSessionButton sessionUuid={mainSessionUuid} machine={entity.machine} />
+				{/if}
+			{/if}
+			{#if liveStatus && isRunning && liveStatus.can_remote_control}
+				<!-- Toggle Claude Code Remote Control (reach this session from a phone) -->
+				<RemoteControlToggle
+					sessionId={liveStatus.session_id}
+					remoteControl={liveStatus.remote_control}
+					sessionStatus={liveStatus.status}
+				/>
+			{/if}
+		{/if}
 	</div>
-{/if}
+</header>
+
+{@render endingNotice()}
