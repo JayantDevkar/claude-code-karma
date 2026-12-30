@@ -148,4 +148,45 @@ describe('the strip of prompts', () => {
 		expect(strip.scrollTop).toBeGreaterThan(0);
 		vi.unstubAllGlobals();
 	});
+
+	it('follows the keys, not a pointer resting on the strip', async () => {
+		const { container, getByRole } = render(PromptStrip, {
+			props: { rows: rows(), readingId: 'a', onGo: vi.fn() }
+		});
+		const strip = getByRole('listbox');
+		vi.spyOn(strip, 'matches').mockReturnValue(true);
+		const move = (clientY: number) =>
+			fireEvent(strip, new MouseEvent('pointermove', { clientY, bubbles: true }));
+		await move(5);
+		await fireEvent.keyDown(strip, { key: 'End' });
+		// What a browser sends when the strip scrolls under the pointer
+		await fireEvent.scroll(strip);
+		await move(5);
+		expect(card(container).textContent).toContain('prompt c');
+		await move(22);
+		expect(card(container).textContent).toContain('prompt b');
+	});
+
+	it('moves through the open list with the arrows, and keeps it where it opened', async () => {
+		const view = render(PromptStrip, {
+			props: { rows: rows(), readingId: 'b', onGo: vi.fn() }
+		});
+		await fireEvent.click(view.getByRole('button', { name: 'All' }));
+		await tick();
+		const at = () => (document.activeElement as HTMLElement).dataset.row;
+		const key = (name: string) => fireEvent.keyDown(document.activeElement!, { key: name });
+		expect(at()).toBe('b');
+		await key('ArrowDown');
+		expect(at()).toBe('c');
+		await key('Home');
+		expect(at()).toBe('a');
+		const list = view.container.querySelector('ol')!;
+		const strip = view.getByRole('listbox');
+		Object.defineProperty(strip, 'scrollHeight', { value: 900 });
+		await view.rerender({ rows: [...rows(), row('d')] });
+		await tick();
+		await tick();
+		expect(strip.className).toContain('over');
+		expect(list.className).not.toContain('up');
+	});
 });

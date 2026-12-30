@@ -767,9 +767,14 @@
 		}
 		return { id, offset: 0 };
 	}
-	// Claude is still on the newest turn
+	// The live record can miss an interruption and go on as `idle`; the transcript has it
+	const interrupted = $derived.by(() => {
+		const last = timelineEvents.at(-1);
+		return last?.event_type === 'system_notice' && last.metadata?.kind === 'interrupted';
+	});
+	// Claude is still on the newest turn; `idle` is a turn that has been quiet for 30 seconds
 	const turnRunning = $derived.by(() => {
-		if (!entity || !liveStatus || liveStatus.status === 'ended') return false;
+		if (!entity || !liveStatus || liveStatus.status === 'ended' || interrupted) return false;
 		if (!isSubagentSession(entity)) {
 			return ['starting', 'active', 'idle', 'waiting'].includes(liveStatus.status);
 		}

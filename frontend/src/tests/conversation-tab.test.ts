@@ -210,6 +210,25 @@ describe('Tail Events', () => {
 		expect(log()).toContain('End of timeline');
 	});
 
+	it('counts a quiet turn as working, but not one that was interrupted', async () => {
+		live = { status: 'idle', session_id: UUID };
+		const working = () => waitFor(() => expect(document.body.textContent).toContain(WORKING));
+		const WORKING = 'Claude is working…';
+		await open('?tab=timeline');
+		await working();
+		cleanup();
+		clearTabResourceCache();
+		const stop = { ...reply('stop'), event_type: 'system_notice' as const };
+		events.push({ ...stop, metadata: { kind: 'interrupted' } });
+		try {
+			await open('?tab=timeline');
+			await wait(50);
+			expect(document.body.textContent).not.toContain(WORKING);
+		} finally {
+			events.pop();
+		}
+	});
+
 	it('keeps the way to the whole log when the session ends while tailing', async () => {
 		const tail = await button();
 		live = { status: 'ended', session_id: UUID };

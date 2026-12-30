@@ -30,8 +30,13 @@
 	let cardTop = $state(0);
 	let over = $state(false);
 	let open = $state(false);
+	// Which way the list opened; it stays so, though the strip may outgrow its box meanwhile
+	let listUp = $state(false);
 	let listMax = $state(360);
+	let pointerX = 0;
 	let pointerY = 0;
+	// The keys lead until the pointer really moves: scrolling under a resting one is no pointing
+	let byKey = false;
 	let timer: ReturnType<typeof setTimeout> | null = null;
 
 	const count = $derived(rows.length);
@@ -123,6 +128,9 @@
 	// The first look waits a moment; once a card is up it follows at once
 	function onPointerMove(e: PointerEvent) {
 		if (open || e.pointerType === 'touch') return;
+		if (byKey && e.clientX === pointerX && e.clientY === pointerY) return;
+		byKey = false;
+		pointerX = e.clientX;
 		pointerY = e.clientY;
 		const id = under();
 		if (lookId && id) show(id);
@@ -161,6 +169,7 @@
 		e.preventDefault();
 		const row = rows[to];
 		if (!row) return;
+		byKey = true;
 		reveal(row.id);
 		show(row.id);
 	}
@@ -169,8 +178,9 @@
 		hide();
 		open = !open;
 		if (!open || !allButton) return;
+		listUp = over;
 		// Never past the window's lower edge
-		const room = over
+		const room = listUp
 			? allButton.getBoundingClientRect().bottom
 			: window.innerHeight - (strip?.getBoundingClientRect().top ?? 0);
 		listMax = Math.max(120, Math.min(360, room - 16));
@@ -190,8 +200,17 @@
 		onEnter(readingId);
 	}
 
-	function closeList(e: KeyboardEvent) {
-		if (e.key !== 'Escape' || !open) return;
+	function onListKey(e: KeyboardEvent) {
+		if (!open) return;
+		const buttons = Array.from(list?.querySelectorAll('button') ?? []);
+		const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+		const to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: buttons.length - 1 }[e.key];
+		if (at >= 0 && to !== undefined) {
+			e.preventDefault();
+			buttons[to]?.focus();
+			return;
+		}
+		if (e.key !== 'Escape') return;
 		open = false;
 		allButton?.focus({ preventScroll: true });
 	}
@@ -207,7 +226,7 @@
 	}
 </script>
 
-<svelte:window onkeydown={closeList} onpointerdown={pointerOutside} onresize={measure} />
+<svelte:window onkeydown={onListKey} onpointerdown={pointerOutside} onresize={measure} />
 
 {#snippet marks(row: PromptRow)}
 	{#if row.waiting}<span class="waiting">Waiting on you</span>{/if}
@@ -230,9 +249,9 @@
 			onpointerenter={measure}
 			onpointermove={onPointerMove}
 			onpointerleave={hide}
+			onwheel={() => (byKey = false)}
 			onscroll={() => {
-				// Under a resting pointer only: arrows scroll the strip too
-				const id = strip?.matches(':hover') ? under() : undefined;
+				const id = !byKey && strip?.matches(':hover') ? under() : undefined;
 				if (lookId && id) show(id);
 			}}
 			onclick={onClick}
@@ -277,7 +296,7 @@
 			{/if}
 		</div>
 		{#if open}
-			<ol class="list" class:up={over} style:max-height="{listMax}px" bind:this={list}>
+			<ol class="list" class:up={listUp} style:max-height="{listMax}px" bind:this={list}>
 				{#each rows as row, i (row.id)}
 					{#if row.day !== rows[i - 1]?.day}<li class="day">{row.day}</li>{/if}
 					<li>
