@@ -230,8 +230,9 @@
 		let height: number | null = null;
 		const observer = new ResizeObserver(([entry]) => {
 			const now = entry.contentRect.height;
+			// Also the first box of a page whose timeline arrived behind another tab.
 			// A jump made while the tab was hidden keeps its own target
-			if (height === 0 && now && !pinned) {
+			if (!height && now && !pinned) {
 				land(() => article(last?.id ?? newestId), last?.offset ?? 0);
 			}
 			height = now;
