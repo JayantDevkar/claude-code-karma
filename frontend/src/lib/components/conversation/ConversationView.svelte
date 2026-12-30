@@ -288,6 +288,15 @@
 	let isTailing = $state(false);
 	let hasAutoEnabledTailing = $state(false);
 	const TAIL_COUNT = 3;
+	// The last choice made with the Tail Events button, kept by this browser; on until one is made
+	const TAIL_KEY = 'claude-code-karma-tail-events';
+	function tailChoice(): boolean {
+		try {
+			return localStorage.getItem(TAIL_KEY) !== 'false';
+		} catch {
+			return true;
+		}
+	}
 
 	// In-conversation search (Cmd+F)
 	let conversationSearchQuery = $state('');
@@ -300,7 +309,7 @@
 		if (isCurrentlyLive && !hasAutoEnabledTailing) {
 			// Defer state mutation to avoid unsafe_state_mutation during render
 			queueMicrotask(() => {
-				isTailing = true;
+				isTailing = tailChoice();
 				hasAutoEnabledTailing = true;
 			});
 		}
@@ -326,6 +335,11 @@
 
 	function toggleTailing() {
 		isTailing = !isTailing;
+		try {
+			localStorage.setItem(TAIL_KEY, String(isTailing));
+		} catch {
+			// Storage blocked: the choice holds for this session only
+		}
 	}
 
 	// Determine the UUID for polling

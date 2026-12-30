@@ -63,6 +63,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   all of them behind "All". When a session waits for you, the turn shows
   the question, plan or permission it waits on. The browser's own find
   works there, and Back and reload return to where you were.
+- **Tail Events remembers your choice.** Turn it off in the Event log
+  and it stays off in every session you open in that browser. It still
+  starts on until you use the button.
 - **Timeline filters are grouped by who acts:** you, Claude, tools,
   agents, and Claude Code. Todos and Tasks are one **Tasks** chip,
   **Commands** includes `!` shell commands, and there are new

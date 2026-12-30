@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
-import type { SessionDetail } from '$lib/api-types';
-import { MemoryStorage } from './fixtures/memory-storage';
+import type { LiveSessionSummary, SessionDetail } from '$lib/api-types';
+import { installMemoryStorage, MemoryStorage } from './fixtures/memory-storage';
 import { prompt, reply, tool } from './fixtures/turn-events';
 import { layout, scrollingPage, VIEW, wait, world } from './fixtures/scrolling-page';
 
@@ -31,19 +31,24 @@ const entity = {
 	tools_used: []
 } as unknown as SessionDetail;
 
+// What the live-session poll answers; null when the session was never tracked
+let live: Partial<LiveSessionSummary> | null = null;
+
 beforeAll(() => {
 	globalThis.CSS ??= { escape: (s: string) => s } as unknown as typeof CSS;
 });
 beforeEach(() => {
 	scrollingPage();
 	layout([500, 500, 500, 2000]);
+	live = null;
+	installMemoryStorage();
 	vi.stubGlobal('sessionStorage', new MemoryStorage());
 	vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }));
 	vi.stubGlobal(
 		'fetch',
 		vi.fn(async (url: string) => {
 			const data = url.includes('/live-sessions/')
-				? null
+				? live
 				: url.includes('/timeline')
 					? events
 					: [];
@@ -110,5 +115,44 @@ describe('the session page around the conversation', () => {
 		await wait(350);
 		expect(url().searchParams.get('turn')).toBe(events[2].id);
 		expect(JSON.parse(sessionStorage.getItem(`karma:turn:${PATH}`)!).offset).toBe(90);
+	});
+});
+
+describe('Tail Events', () => {
+	const button = async () => {
+		live = { status: 'active', session_id: UUID };
+		const view = await open('?tab=timeline&view=log');
+		const found = await view.findByRole('button', { name: 'Tail Events' });
+		await wait(20);
+		return found;
+	};
+	const KEY = 'claude-code-karma-tail-events';
+
+	it('starts on, and stores nothing until the button is used', async () => {
+		expect((await button()).getAttribute('aria-pressed')).toBe('true');
+		expect(localStorage.getItem(KEY)).toBeNull();
+	});
+
+	it('stays off in the next session once turned off, and on again once turned on', async () => {
+		for (const pressed of ['false', 'true']) {
+			await fireEvent.click(await button());
+			cleanup();
+			clearTabResourceCache();
+			expect((await button()).getAttribute('aria-pressed')).toBe(pressed);
+			cleanup();
+			clearTabResourceCache();
+		}
+	});
+
+	it('still works where the browser blocks storage', async () => {
+		const blocked = (key: string) => {
+			if (key === KEY) throw new Error('blocked');
+			return null;
+		};
+		vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked });
+		const tail = await button();
+		expect(tail.getAttribute('aria-pressed')).toBe('true');
+		await fireEvent.click(tail);
+		expect(tail.getAttribute('aria-pressed')).toBe('false');
 	});
 });

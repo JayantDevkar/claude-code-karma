@@ -181,7 +181,7 @@ Deep dive into individual Claude Code sessions with comprehensive analysis.
   - Tool calls and results
   - File history snapshots
   - Summary messages (for compacted sessions)
-- **Live tailing** — Auto-scroll for active sessions
+- **Live tailing** — Auto-scroll for active sessions. The browser remembers whether you left it on or off
 - **Markdown rendering** — Proper formatting with syntax highlighting
 - **Code blocks** — Syntax-highlighted code snippets
 - **Thinking blocks** — Claude's reasoning process (if available)
