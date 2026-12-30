@@ -32,6 +32,8 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import { TimelineRail, ConversationTurns } from '$lib/components/timeline/index';
+	import TurnStatus from '$lib/components/timeline/TurnStatus.svelte';
+	import { newestTurnId, type WaitingFor } from '$lib/components/timeline/conversation-turns';
 	import { setSessionUuid } from '$lib/context/session';
 	import SummaryStrip, { type SummaryCell } from './SummaryStrip.svelte';
 	import { ToolsChart } from '$lib/components/charts/index';
@@ -210,6 +212,8 @@
 			tabLoaded = { timeline: false, 'file-activity': false, subagents: false };
 			requestedKinds = new Set();
 			staleKinds = new Set();
+			shownTurnId = null;
+			previousNewestTurn = null;
 			toolsArray = getInitialTools();
 			tasksArray = initialTasks;
 			lastTasksFetchTime = null;
@@ -709,6 +713,30 @@
 	let timelineView = $state<'conversation' | 'log'>('conversation');
 	// An event the Overview asked the conversation to scroll to, by its timestamp
 	let focusAt = $state<string | null>(null);
+	// The turn the Conversation view shows; held here so it outlives the view switch
+	let shownTurnId = $state<string | null>(null);
+	// Beside it, so a turn that arrives while the event log shows is still seen as new
+	let previousNewestTurn = $state<string | null>(null);
+	let turnsView = $state<ReturnType<typeof ConversationTurns>>();
+	// In the URL only when it is an older turn, so a plain link opens on the newest
+	const newestTurn = $derived(
+		newestTurnId(timelineEvents, !(entity && isSubagentSession(entity)))
+	);
+	// Claude is still on the newest turn
+	const turnRunning = $derived.by(() => {
+		if (!entity || !liveStatus || liveStatus.status === 'ended') return false;
+		if (!isSubagentSession(entity)) {
+			return ['starting', 'active', 'idle', 'waiting'].includes(liveStatus.status);
+		}
+		const agent = liveStatus.subagents?.[entity.agent_id];
+		return !agent || agent.status === 'running';
+	});
+	// A subagent page polls its parent's status, which says nothing about this agent
+	const waitingFor = $derived<WaitingFor | null>(
+		entity && isMainSession(entity) && liveStatus?.status === 'waiting'
+			? (liveStatus.waiting_for ?? 'unknown')
+			: null
+	);
 	const timelineViewOptions = [
 		{ value: 'conversation', label: 'Conversation' },
 		{ value: 'log', label: 'Event log' }
@@ -954,6 +982,7 @@
 		}
 		analyticsScope = params.get('scope') === 'total' ? 'total' : 'own';
 		timelineView = params.get('view') === 'log' ? 'log' : 'conversation';
+		shownTurnId = params.get('turn');
 
 		const handlePopState = () => {
 			const params = new URLSearchParams(window.location.search);
@@ -965,6 +994,7 @@
 			}
 			analyticsScope = params.get('scope') === 'total' ? 'total' : 'own';
 			timelineView = params.get('view') === 'log' ? 'log' : 'conversation';
+			shownTurnId = params.get('turn');
 		};
 
 		function handleKeydown(e: KeyboardEvent) {
@@ -1026,6 +1056,13 @@
 			url.searchParams.set('view', 'log');
 		} else {
 			url.searchParams.delete('view');
+		}
+
+		// Before the timeline arrives there is no newest turn to compare with: leave the link alone
+		if (tab !== 'timeline' || (newestTurn && (!shownTurnId || shownTurnId === newestTurn))) {
+			url.searchParams.delete('turn');
+		} else if (shownTurnId) {
+			url.searchParams.set('turn', shownTurnId);
 		}
 
 		try {
@@ -1338,20 +1375,34 @@
 				>
 					<div class="space-y-4">
 						<div class="flex flex-wrap items-start justify-between gap-4">
-							<div>
-								<h2 class="text-lg font-semibold text-[var(--text-primary)]">
-									{timelineView === 'log' ? 'Event log' : 'Conversation'}
-								</h2>
-								<p class="text-sm text-[var(--text-muted)]">
-									{#if timelineView === 'conversation'}
-										Each prompt, the work it took, and Claude's answer
-									{:else if isTailing && timelineEventCount > TAIL_COUNT}
-										Showing {TAIL_COUNT} of {timelineEventCount} events
-									{:else}
-										Every event in this {entityLabel}, in order
+							{#if timelineView === 'conversation'}
+								<div class="min-w-0">
+									<h2 class="sr-only">Conversation</h2>
+									{#if entity && isMainSession(entity)}
+										<TurnStatus
+											{liveStatus}
+											endTime={entity.end_time}
+											waitingElsewhere={!!shownTurnId &&
+												shownTurnId !== newestTurn}
+											onShowWaiting={() =>
+												newestTurn && turnsView?.show(newestTurn)}
+										/>
 									{/if}
-								</p>
-							</div>
+								</div>
+							{:else}
+								<div>
+									<h2 class="text-lg font-semibold text-[var(--text-primary)]">
+										Event log
+									</h2>
+									<p class="text-sm text-[var(--text-muted)]">
+										{#if isTailing && timelineEventCount > TAIL_COUNT}
+											Showing {TAIL_COUNT} of {timelineEventCount} events
+										{:else}
+											Every event in this {entityLabel}, in order
+										{/if}
+									</p>
+								</div>
+							{/if}
 
 							<div class="flex items-center gap-2">
 								<SegmentedControl
@@ -1394,8 +1445,15 @@
 							{@render tabSkeleton('Loading timeline')}
 						{:else if timelineEvents.length > 0 && timelineView === 'conversation'}
 							<ConversationTurns
+								bind:this={turnsView}
+								bind:previousNewestId={previousNewestTurn}
 								events={timelineEvents}
-								isLive={isCurrentlyLive}
+								running={turnRunning}
+								{waitingFor}
+								terminalSessionId={liveStatus?.can_focus_terminal
+									? liveStatus.session_id
+									: null}
+								bind:shownId={shownTurnId}
 								{currentAgentId}
 								{projectPath}
 								projectEncoded={encodedName}

@@ -2,8 +2,11 @@
 	import { Check, SquareArrowOutUpRight, Terminal, X } from 'lucide-svelte';
 	import { API_BASE } from '$lib/config';
 
-	let { sessionId, variant = 'icon' }: { sessionId: string; variant?: 'icon' | 'label' } =
-		$props();
+	// answer: the filled button inside the Conversation tab's "waiting" card
+	let {
+		sessionId,
+		variant = 'icon'
+	}: { sessionId: string; variant?: 'icon' | 'label' | 'answer' } = $props();
 
 	const IDLE_TITLE = 'Bring the terminal window running this session to the front';
 	const FETCH_TIMEOUT_MS = 10_000;
@@ -62,7 +65,7 @@
 	type="button"
 	onclick={focusTerminal}
 	disabled={busy}
-	aria-label="Focus this session's terminal window"
+	aria-label={variant === 'answer' ? undefined : "Focus this session's terminal window"}
 	class="focus-btn {variant}"
 	class:ok={feedback === 'ok'}
 	class:err={feedback === 'err'}
@@ -77,7 +80,15 @@
 	{:else}
 		<SquareArrowOutUpRight size={11} strokeWidth={2} />
 	{/if}
-	{#if variant === 'label'}
+	{#if variant === 'answer'}
+		{#if feedback === 'ok'}
+			<span>Terminal opened</span>
+		{:else if feedback === 'err'}
+			<span>Could not open it</span>
+		{:else}
+			<span>Answer in terminal</span>
+		{/if}
+	{:else if variant === 'label'}
 		{#if feedback === 'ok'}
 			<span>opened!</span>
 		{:else if feedback === 'err'}
@@ -169,6 +180,32 @@
 
 	.focus-btn.icon.err {
 		background: var(--error-subtle);
+	}
+
+	.focus-btn.answer,
+	.focus-btn.answer:hover:not(:disabled),
+	.focus-btn.answer.ok,
+	.focus-btn.answer.err {
+		min-height: 36px;
+		/* Reserve width so the feedback text does not resize the button. */
+		min-width: 12rem;
+		padding: 0 14px;
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--bg-base);
+		background: var(--info);
+	}
+
+	.focus-btn.answer:hover:not(:disabled) {
+		text-decoration: underline;
+	}
+
+	/* The Conversation tab on a phone: a 44px target */
+	@container turns (max-width: 680px) {
+		.focus-btn.answer {
+			min-height: 44px;
+			font-size: 14px;
+		}
 	}
 
 	.sr-only {

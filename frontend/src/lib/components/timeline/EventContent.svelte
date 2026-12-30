@@ -12,9 +12,11 @@
 	interface Props {
 		event: TimelineEvent;
 		searchQuery?: string;
+		/** No grey box around the text; the caller gives the ground and the type size */
+		plain?: boolean;
 	}
 
-	let { event, searchQuery = '' }: Props = $props();
+	let { event, searchQuery = '', plain = false }: Props = $props();
 
 	let isCopied = $state(false);
 
@@ -72,7 +74,7 @@
 	}
 </script>
 
-<div class="rounded bg-[var(--bg-muted)]/50 p-3 relative">
+<div class="relative {plain ? '' : 'rounded bg-[var(--bg-muted)]/50 p-3'}">
 	<button
 		class="
 			md-global-copy
