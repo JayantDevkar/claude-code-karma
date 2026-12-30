@@ -56,6 +56,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The Conversation tab shows one turn at a time.** Your prompts and
+  the slash commands you typed are listed on the side, each with the
+  time, the files changed and the commands that failed. The turn you pick shows what you asked, what
+  Claude answered and what it did, with every step one click away. When
+  a session waits for you, the turn shows the question, plan or
+  permission it waits on. An older turn you are reading is in the URL.
 - **Timeline filters are grouped by who acts:** you, Claude, tools,
   agents, and Claude Code. Todos and Tasks are one **Tasks** chip,
   **Commands** includes `!` shell commands, and there are new

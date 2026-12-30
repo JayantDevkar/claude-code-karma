@@ -174,7 +174,7 @@ Deep dive into individual Claude Code sessions with comprehensive analysis.
 
 #### Conversation Tab (Default)
 
-- **Full conversation history** — All messages between user and Claude
+- **One turn at a time** — A list of every prompt; the picked turn shows the prompt, the answer, files changed, failed commands, subagents and all steps. A waiting session shows what it asks
 - **Message types:**
   - User messages (prompts)
   - Assistant messages (responses)
