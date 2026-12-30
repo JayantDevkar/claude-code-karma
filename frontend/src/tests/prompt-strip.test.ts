@@ -113,4 +113,39 @@ describe('the strip of prompts', () => {
 		await tick();
 		expect(strip.scrollTop).toBeGreaterThan(0);
 	});
+
+	it('goes to the current mark once its tab is shown, when it was built hidden', async () => {
+		let hidden = true;
+		let resized = () => {};
+		vi.stubGlobal(
+			'ResizeObserver',
+			class {
+				constructor(cb: () => void) {
+					resized = cb;
+				}
+				observe() {}
+				disconnect() {}
+			}
+		);
+		vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+			this: HTMLElement
+		) {
+			if (hidden) return { top: 0, bottom: 0 } as DOMRect;
+			return (
+				this.dataset.mark ? { top: 200, bottom: 216 } : { top: 0, bottom: 100 }
+			) as DOMRect;
+		});
+		const view = render(PromptStrip, {
+			props: { rows: rows(), readingId: 'c', onGo: vi.fn() }
+		});
+		const strip = view.container.querySelector<HTMLElement>('.strip')!;
+		await tick();
+		expect(strip.scrollTop).toBe(0);
+		hidden = false;
+		resized();
+		await tick();
+		await tick();
+		expect(strip.scrollTop).toBeGreaterThan(0);
+		vi.unstubAllGlobals();
+	});
 });

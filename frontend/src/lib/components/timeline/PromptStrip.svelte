@@ -55,14 +55,16 @@
 		return strip?.querySelector<HTMLElement>(`[data-mark="${CSS.escape(id)}"]`);
 	}
 
+	let missed = false;
 	// Moves only the strip, never the page
 	function reveal(id: string) {
 		const mark = markOf(id);
 		if (!strip || !mark) return;
 		const box = strip.getBoundingClientRect();
 		const at = mark.getBoundingClientRect();
-		// No box while the tab is hidden
-		if (!box.bottom) return;
+		// No box while the tab is hidden: done when it is shown
+		missed = !box.bottom;
+		if (missed) return;
 		if (at.bottom > box.bottom - 28) strip.scrollTop += at.bottom - box.bottom + 42;
 		else if (at.top < box.top + 28) strip.scrollTop -= box.top - at.top + 42;
 	}
@@ -80,6 +82,16 @@
 	$effect(() => {
 		void count;
 		if (strip) tick().then(measure);
+	});
+	$effect(() => {
+		if (!strip || typeof ResizeObserver === 'undefined') return;
+		const observer = new ResizeObserver(() => {
+			measure();
+			// A strip that scrolls gets its scroll box with the next render
+			if (missed) tick().then(() => reveal(reading));
+		});
+		observer.observe(strip);
+		return () => observer.disconnect();
 	});
 
 	async function show(id: string) {

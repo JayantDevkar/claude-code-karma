@@ -215,6 +215,7 @@
 			staleKinds = new Set();
 			place = null;
 			shownNotices.clear();
+			logOpened = false;
 			toolsArray = getInitialTools();
 			tasksArray = initialTasks;
 			lastTasksFetchTime = null;
@@ -636,10 +637,9 @@
 		primary: boolean;
 	}
 
-	// The tools whose calls the API lists as file activity (FILE_TOOL_MAPPINGS in api/config.py)
-	const FILE_TOOLS = new Set(
-		'Read Write Edit StrReplace Delete Glob LS Grep SemanticSearch'.split(' ')
-	);
+	// The tools whose calls the API lists as file activity (FILE_TOOL_MAPPINGS in api/config.py),
+	// but for Glob and LS: Claude Code's calls of those name no path that it reads
+	const FILE_TOOLS = new Set('Read Write Edit StrReplace Delete Grep SemanticSearch'.split(' '));
 	// Known from the tool counts, so an empty Files tab is out of the bar before it is ever loaded
 	const hasFiles = $derived(
 		fileActivities.length > 0 ||
@@ -741,6 +741,10 @@
 	let primaryTabs = $derived(tabDefs.filter((t) => barTabs.includes(t.value)));
 	let secondaryTabs = $derived(tabDefs.filter((t) => !barTabs.includes(t.value)));
 	let activeTab = $state('overview');
+	let logOpened = $state(false);
+	$effect(() => {
+		if (activeTab === 'log' && !logOpened) logOpened = true;
+	});
 	// Analytics tab: 'own' is the session's own work, 'total' adds every subagent
 	let analyticsScope = $state<'own' | 'total'>('own');
 	// An event the Overview asked the conversation to scroll to, by its timestamp
@@ -1092,7 +1096,8 @@
 		// Only in links from before the Event log had its own tab
 		url.searchParams.delete('view');
 
-		if (tab === 'timeline' && place) {
+		// The Event log keeps it as well: coming back from there returns to the same line
+		if ((tab === 'timeline' || tab === 'log') && place) {
 			url.searchParams.set('turn', place.id);
 			try {
 				sessionStorage.setItem(placeKey(), JSON.stringify(place));
@@ -1441,9 +1446,10 @@
 				<!-- Event Log Tab -->
 				<Tabs.Content value="log" aria-label={tabLabel('log')} class="animate-fade-in">
 					<h2 class="sr-only">Event log</h2>
-					<!-- Built only while open: it follows the newest event when it appears -->
-					{#if activeTab === 'log'}
-						{#if isCurrentlyLive && timelineEvents.length > 0}
+					<!-- Built on first opening, then kept, with its search and filters -->
+					{#if logOpened}
+						<!-- Still tailing when the session ends: the button is the way to the whole log -->
+						{#if (isCurrentlyLive || isTailing) && timelineEvents.length > 0}
 							<div
 								class="mb-4 flex min-h-8 flex-wrap items-center justify-end gap-x-4 gap-y-2"
 							>

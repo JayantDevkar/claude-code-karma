@@ -39,6 +39,8 @@ beforeAll(() => {
 });
 beforeEach(() => {
 	scrollingPage();
+	// jsdom has none; the Event log follows its newest event with it
+	Element.prototype.scrollIntoView = vi.fn();
 	layout([500, 500, 500, 2000]);
 	live = null;
 	installMemoryStorage();
@@ -51,7 +53,9 @@ beforeEach(() => {
 				? live
 				: url.includes('/timeline')
 					? events
-					: [];
+					: /\/sessions\/[^/?]+(\?|$)/.test(url)
+						? entity
+						: [];
 			return { ok: !!data, status: data ? 200 : 404, json: async () => data };
 		})
 	);
@@ -108,6 +112,22 @@ describe('the session page around the conversation', () => {
 		}
 	});
 
+	it('keeps the search of the Event log, and the place in the conversation, across tabs', async () => {
+		const view = await open(`?tab=timeline&turn=${events[2].id}`);
+		const go = async (name: RegExp) => {
+			await fireEvent.focus(view.getByRole('tab', { name }));
+			await wait(50);
+		};
+		await go(/Event log/);
+		expect(url().searchParams.get('tab')).toBe('log');
+		expect(url().searchParams.get('turn')).toBe(events[2].id);
+		const box = () => view.getByPlaceholderText(/Search events/) as HTMLInputElement;
+		await fireEvent.input(box(), { target: { value: 'push' } });
+		await go(/Overview/);
+		await go(/Event log/);
+		expect(box().value).toBe('push');
+	});
+
 	it('keeps Files in the bar only when the session touched a file', async () => {
 		const files = async (tools_used: Record<string, number>) => {
 			const view = await open('', { ...entity, tools_used } as unknown as SessionDetail);
@@ -115,7 +135,7 @@ describe('the session page around the conversation', () => {
 			cleanup();
 			return !!found;
 		};
-		expect(await files({ Bash: 4 })).toBe(false);
+		expect(await files({ Bash: 4, Glob: 2 })).toBe(false);
 		expect(await files({ Bash: 4, Edit: 1 })).toBe(true);
 	});
 
@@ -188,6 +208,18 @@ describe('Tail Events', () => {
 		await view.findByRole('button', { name: 'Tail Events' });
 		expect(log()).not.toContain('Claude is working…');
 		expect(log()).toContain('End of timeline');
+	});
+
+	it('keeps the way to the whole log when the session ends while tailing', async () => {
+		const tail = await button();
+		live = { status: 'ended', session_id: UUID };
+		await waitFor(() => expect(document.body.textContent).toContain('End of timeline'), {
+			timeout: 3000
+		});
+		expect(tail.isConnected).toBe(true);
+		expect(document.body.textContent).toContain(`Last 3 of ${events.length} events`);
+		await fireEvent.click(tail);
+		expect(document.body.textContent).not.toContain('Last 3 of');
 	});
 
 	it('still works where the browser blocks storage', async () => {
