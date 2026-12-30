@@ -336,3 +336,45 @@ export function stateWords(status: LiveSessionStatus | null, endTime: string | n
 	const when = formatClock(endTime, new Date().toISOString());
 	return status === 'ended' ? `Finished ${when}` : `Last activity ${when}`;
 }
+
+/** One prompt as the strip, its list and the narrow page's picker name it. */
+export interface PromptRow {
+	id: string;
+	text: string;
+	clock: string;
+	/** "Mon, Dec 28": the list's headings */
+	day: string;
+	files: number;
+	failed: number;
+	waiting: boolean;
+}
+
+export function promptRows(
+	turns: ConversationTurn[],
+	waitingId: string | null,
+	start: string
+): PromptRow[] {
+	return turns.map((turn) => {
+		const work = turnWork(turn);
+		const at = turn.prompt?.timestamp ?? start;
+		return {
+			id: turn.id,
+			text: promptLine(turn),
+			clock: formatClock(at, start),
+			day: new Date(at).toLocaleDateString('en-US', {
+				weekday: 'short',
+				month: 'short',
+				day: 'numeric'
+			}),
+			files: work.files.length,
+			failed: work.failedCommands.length,
+			waiting: turn.id === waitingId
+		};
+	});
+}
+
+/** Where a reader is who is not at the default place: a turn, and how far into it. */
+export interface Place {
+	id: string;
+	offset: number;
+}
