@@ -1,0 +1,126 @@
+import { describe, it, expect, afterEach, beforeAll, beforeEach, vi } from 'vitest';
+import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
+import type { LiveSessionSummary, SessionDetail } from '$lib/api-types';
+import { MemoryStorage } from './fixtures/memory-storage';
+import { prompt, reply, tool } from './fixtures/turn-events';
+import { layout, scrollingPage, VIEW, wait, world } from './fixtures/scrolling-page';
+
+const replaceState = vi.hoisted(() => vi.fn());
+vi.mock('$app/navigation', () => ({ replaceState, goto: vi.fn() }));
+vi.mock('$app/environment', () => ({ browser: true }));
+
+const { default: ConversationView } =
+	await import('$lib/components/conversation/ConversationView.svelte');
+const { clearTabResourceCache } = await import('$lib/components/conversation/tabData');
+
+const UUID = 'abcdef12-0000-0000-0000-000000000000';
+const PATH = '/projects/-x-ferry/ferry';
+const events = 'abc'
+	.split('')
+	.flatMap((c) => [prompt(c), reply(c.toUpperCase())])
+	.concat(prompt('push'), tool('Bash', { has_result: undefined }, 'git push'));
+const entity = {
+	uuid: UUID,
+	slug: 'ferry',
+	session_titles: [],
+	models_used: [],
+	git_branches: [],
+	message_count: 8,
+	start_time: '2026-12-29T09:00:00Z',
+	subagent_count: 0,
+	tools_used: []
+} as unknown as SessionDetail;
+
+// What the live-session poll answers; null when the session was never tracked
+let live: Partial<LiveSessionSummary> | null = null;
+
+beforeAll(() => {
+	globalThis.CSS ??= { escape: (s: string) => s } as unknown as typeof CSS;
+});
+beforeEach(() => {
+	scrollingPage();
+	layout([500, 500, 500, 2000]);
+	live = null;
+	vi.stubGlobal('sessionStorage', new MemoryStorage());
+	vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }));
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async (url: string) => {
+			const data = url.includes('/live-sessions/')
+				? live
+				: url.includes('/timeline')
+					? events
+					: [];
+			return { ok: !!data, status: data ? 200 : 404, json: async () => data };
+		})
+	);
+});
+afterEach(() => {
+	cleanup();
+	clearTabResourceCache();
+	replaceState.mockClear();
+	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
+});
+
+async function open(query: string) {
+	window.history.replaceState(null, '', `${PATH}${query}`);
+	const view = render(ConversationView, {
+		props: { entity, encodedName: '-x-ferry', sessionSlug: 'ferry' }
+	});
+	if (query.includes('tab=timeline') && !query.includes('view=log')) {
+		await waitFor(() => expect(view.container.querySelector('[data-turn-id]')).toBeTruthy());
+		await wait(100);
+	}
+	return view;
+}
+const find = () => fireEvent.keyDown(window, { key: 'f', metaKey: true });
+const url = () => new URL(replaceState.mock.lastCall![0]);
+
+describe('the session page around the conversation', () => {
+	it('leaves Cmd+F to the browser in the Conversation view only', async () => {
+		await open('?tab=timeline');
+		expect(await find()).toBe(true);
+		cleanup();
+		await open('?tab=timeline&view=log');
+		expect(await find()).toBe(false);
+		cleanup();
+		await open('');
+		expect(await find()).toBe(false);
+	});
+
+	it('opens at the turn the URL names, at the line this tab kept', async () => {
+		await open(`?tab=timeline&turn=${events[2].id}`);
+		expect(world.y).toBe(world.tops[1] - 68);
+		cleanup();
+		sessionStorage.setItem(
+			`karma:turn:${PATH}`,
+			JSON.stringify({ id: events[2].id, offset: 90 })
+		);
+		world.y = 0;
+		await open(`?tab=timeline&turn=${events[2].id}`);
+		expect(world.y).toBe(world.tops[1] - 68 + 90);
+	});
+
+	it('writes the turn to the URL once scrolling settles', async () => {
+		await open('?tab=timeline');
+		await wait(300);
+		replaceState.mockClear();
+		await fireEvent.wheel(window);
+		world.y = world.tops[1] - 68 + 90;
+		await fireEvent.scroll(window);
+		await wait(50);
+		expect(replaceState).not.toHaveBeenCalled();
+		await wait(350);
+		expect(url().searchParams.get('turn')).toBe(events[2].id);
+		expect(JSON.parse(sessionStorage.getItem(`karma:turn:${PATH}`)!).offset).toBe(90);
+	});
+
+	it("goes to what is waited for from the header's button", async () => {
+		live = { status: 'waiting', waiting_for: 'permission', session_id: UUID };
+		const view = await open('');
+		await fireEvent.click(await view.findByRole('button', { name: 'Waiting on you' }));
+		await waitFor(() => expect(document.activeElement?.className).toContain('waiting-card'));
+		expect(url().searchParams.get('tab')).toBe('timeline');
+	});
+});
