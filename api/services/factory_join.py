@@ -3,7 +3,7 @@
 import re
 from typing import Optional
 
-from services.factory_live import _stale, agent_view
+from services.factory_live import agent_view
 from services.factory_models import (
     Inputs,
     LeadState,
@@ -15,7 +15,6 @@ from services.factory_models import (
     StageView,
 )
 from services.factory_needs import (
-    HOST_MAX_AGE,
     WorkFacts,
     as_dict,
     as_str,
@@ -52,12 +51,8 @@ def _reached(pull: Pull, inp: Inputs) -> tuple[int, str]:
     """The step one pull request supports, and why it could be no higher."""
     if pull.stage == "main":
         return 6, ""
-    key = pull.repo, pull.number
-    source = inp.hosts.get(key)
-    # Even a merge needs a fresh answer before the bar claims it
-    if source is None or _stale(source.good_at, inp.now, HOST_MAX_AGE):
-        return 4, "not_read"
-    state, shown = host_state(key, inp)
+    state, shown = host_state((pull.repo, pull.number), inp)
+    # A merge is final, so an old answer still says it
     if state == "MERGED":
         return 6, ""
     if state == "CLOSED":
@@ -110,20 +105,21 @@ def _next(lead: LeadState, stage: StageView, need: Optional[Need]) -> NextView:
         return NextView(text=need.handle, need_id=need.id, inferred=False)
     if lead == "ended":
         return NextView(text="needs a lead", need_id=None, inferred=False)
-    if stage.known and stage.step + 1 < len(_STEPS):
+    stands = stage.known and stage.note not in ("closed", "not_read")
+    if stands and stage.step + 1 < len(_STEPS):
         return NextView(text=_STEPS[stage.step + 1], need_id=None, inferred=True)
     return NextView(text="not known", need_id=None, inferred=False)
 
 
-def _row(f: WorkFacts, need: Optional[Need], inp: Inputs) -> Row:
+def _row(f: WorkFacts, stage: StageView, need: Optional[Need], inp: Inputs) -> Row:
     lead = as_dict(f.work.get("lead"))
     raw = as_str(lead.get("state"))
     session = as_str(lead.get("session"))
     repos = f.work.get("repos")
     first_repo = repos[0] if isinstance(repos, list) and repos else ""
-    title = as_str(f.work.get("title")) or f.key
+    title = as_str(f.work.get("title"))
+    title = title if title.strip() else f.key
     wrote = wrote_recently(inp.diaries.get(f.key), inp.now)
-    stage = stage_for(f, inp)
     return Row(
         work_key=f.key,
         name=short_name(title),
@@ -151,12 +147,23 @@ def rows_for(facts: list[WorkFacts], needs: list[Need], inp: Inputs) -> tuple[li
     for index, need in enumerate(needs):
         first.setdefault(need.work_key, (index, need))
 
-    def order(f: WorkFacts) -> tuple[bool, int, str]:
+    def order(pair: tuple[WorkFacts, StageView]) -> tuple[int, int, str]:
+        f, stage = pair
         if f.key in first:
-            return False, first[f.key][0], f.key
-        return True, _LEAD_ORDER.index(f.lead), f.key
+            return 0, first[f.key][0], f.key
+        if stage.note == "stopped":
+            return 1, 0, f.key
+        return 2, _LEAD_ORDER.index(f.lead), f.key
 
-    listed = sorted((f for f in facts if f.lead != "ended" or f.key in first), key=order)
-    shown = listed[: max(MAX_ROWS, sum(f.key in first for f in listed))]
-    rows = [_row(f, first.get(f.key, (0, None))[1], inp) for f in shown]
+    staged = [(f, stage_for(f, inp)) for f in facts]
+    listed = sorted(
+        (
+            (f, stage)
+            for f, stage in staged
+            if f.lead != "ended" or f.key in first or stage.note == "stopped"
+        ),
+        key=order,
+    )
+    shown = listed[: max(MAX_ROWS, sum(f.key in first for f, _ in listed))]
+    rows = [_row(f, stage, first.get(f.key, (0, None))[1], inp) for f, stage in shown]
     return rows, len(listed) - len(shown)

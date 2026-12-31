@@ -559,3 +559,9 @@ def test_a_main_report_with_a_commit_alone_is_noted():
     assert not pulls(
         items(item("report", stage="pull request", commit="abc1234"))
     ).main_without_pull
+
+
+@pytest.mark.parametrize("commit", ["", 5, True, ["abc1234"]])
+def test_a_main_report_whose_commit_is_no_text_goes_to_bad(commit):
+    read = pulls(items(item("report", stage="main", commit=commit)))
+    assert not read.main_without_pull and len(read.bad) == 1

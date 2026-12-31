@@ -2,10 +2,9 @@
 
 import pytest
 
-from services import factory_join
 from services.factory_join import rows_for, short_name, stage_for
-from services.factory_models import Inputs, Need, NextView, Reading, Sourced, StageView
-from services.factory_needs import work_facts
+from services.factory_models import Inputs, Need, Reading, Sourced
+from services.factory_needs import needs_for, work_facts
 from tests.api.factory_fixtures import (
     NOW,
     SESSION_ID,
@@ -97,11 +96,12 @@ def test_no_reading_of_the_record_is_not_read():
         {},
         {PULL: Sourced(why="exited 1")},
         {PULL: answered(draft=False, age=241)},
-        {PULL: answered("MERGED", False, age=241)},
         {PULL: answered("CLOSED", age=241)},
         {PULL: sourced({"state": "OPEN"})},
+        {PULL: sourced("MERGED")},
+        {PULL: answered(draft=False, age=-60)},
     ],
-    ids=["absent", "failed", "old open", "old merged", "old closed", "no draft flag"],
+    ids=["absent", "failed", "old open", "old closed", "no draft flag", "no dict", "future"],
 )
 def test_a_pull_request_the_host_did_not_answer_for_stops_at_draft(hosts):
     assert stage_of(entry(), approved(), pr(), hosts=hosts) == (4, True, "not_read")
@@ -110,6 +110,11 @@ def test_a_pull_request_the_host_did_not_answer_for_stops_at_draft(hosts):
 def test_a_host_answer_of_240_seconds_is_still_used():
     hosts = {PULL: answered(draft=False, age=240)}
     assert stage_of(entry(), approved(), pr(), hosts=hosts) == (5, True, "none")
+
+
+def test_a_merge_is_final_however_old_the_answer():
+    hosts = {PULL: answered("MERGED", False, age=90_000)}
+    assert stage_of(entry(), approved(), pr(), hosts=hosts) == (6, True, "none")
 
 
 def test_note_closed():
@@ -163,6 +168,12 @@ def test_note_priority_not_read_over_closed():
     hosts = {PULL: answered("CLOSED")}
     got = stage_of(entry(), approved(), pr(), pr(number=8), hosts=hosts)
     assert got == (4, True, "not_read")
+
+
+def test_note_priority_held_over_in_advance_and_stopped():
+    assert stage_of(approved(advance=True), item("card-held")) == (0, False, "held")
+    got = stage_of(entry(), approved(), item("card-held"), state="not running")
+    assert got == (1, True, "held")
 
 
 def test_two_pull_requests_follow_the_one_furthest_back():
@@ -305,10 +316,70 @@ def test_next_is_the_first_need_then_needs_a_lead_then_the_usual_step():
     assert next_of(reading=Reading(state="none")) == ("not known", None, False)
 
 
-def test_an_ended_lead_with_no_need_needs_a_lead():
-    stage = StageView(step=3, known=True, note="stopped", prs=0, entry_newer=False)
-    got = factory_join._next("ended", stage, None)
-    assert got == NextView(text="needs a lead", need_id=None, inferred=False)
+def records_of(**works) -> dict:
+    return {
+        f"ZQX-{key[1:]}": Reading(state="read", items=items(*dicts)) for key, dicts in works.items()
+    }
+
+
+@pytest.mark.parametrize(
+    ("hosts", "note"),
+    [({PULL: answered("CLOSED")}, "closed"), ({}, "not_read")],
+)
+def test_next_does_not_guess_past_a_stage_it_cannot_stand_on(hosts, note):
+    records = records_of(w104=(entry(), approved(), pr()))
+    rows, _ = rows_of(work("ZQX-104"), records=records, hosts=hosts)
+    assert (rows[0].stage.note, rows[0].next.text, rows[0].next.inferred) == (
+        note,
+        "not known",
+        False,
+    )
+
+
+def test_a_stopped_build_gets_a_row_that_needs_a_lead():
+    building = (entry(), approved())
+    works = [
+        work("ZQX-101"),
+        work("ZQX-102", state="not running"),
+        work("ZQX-103", state="not running"),
+        work("ZQX-104", state="not running"),
+    ]
+    records = records_of(w102=building, w103=(entry(),), w104=building)
+    rows, more = rows_of(*works, needs=[need("ZQX-104")], records=records)
+    assert [row.work_key for row in rows] == ["ZQX-104", "ZQX-102", "ZQX-101"]
+    assert more == 0
+    stopped = rows[1]
+    assert stopped.stage.note == "stopped"
+    assert (stopped.next.text, stopped.next.need_id, stopped.next.inferred) == (
+        "needs a lead",
+        None,
+        False,
+    )
+
+
+def test_the_needs_of_a_board_land_on_their_rows():
+    step = {"what": "Sign in", "check": "a", "when": "now"}
+    records = records_of(
+        w104=(item("entry", needs=[step], pick="1"), approved()),
+        w105=(entry(), approved(), pr()),
+    )
+    works = [work("ZQX-104", state="idle"), work("ZQX-105", state="idle")]
+    facts, inp = row_inputs(*works, records=records, hosts={PULL: answered()})
+    needs = needs_for(facts, inp)
+    first = {}
+    for one in needs:
+        first.setdefault(one.work_key, one)
+    assert {key: one.kind for key, one in first.items()} == {"ZQX-104": "step", "ZQX-105": "review"}
+    rows, _ = rows_for(facts, needs, inp)
+    assert {row.work_key: row.next.need_id for row in rows} == {
+        key: one.id for key, one in first.items()
+    }
+
+
+@pytest.mark.parametrize("title", ["", "   "])
+def test_a_work_with_no_title_is_named_by_its_key(title):
+    rows, _ = rows_of(work("ZQX-104", title=title))
+    assert (rows[0].name, rows[0].title) == ("ZQX-104", "ZQX-104")
 
 
 def test_later_lists_after_steps():
@@ -360,3 +431,10 @@ def test_the_repo_is_the_leads_then_the_first_listed():
     own["lead"] = {**own["lead"], "repo": "zqx-app"}
     rows, _ = rows_of(own, work("ZQX-105", repos=("zqx-web", "zqx-app")))
     assert [row.repo for row in rows] == ["zqx-app", "zqx-web"]
+
+
+def test_a_repo_of_the_lead_that_is_not_text_is_passed_over():
+    own = work("ZQX-104", repos=("zqx-web",))
+    own["lead"] = {**own["lead"], "repo": 5}
+    rows, _ = rows_of(own)
+    assert rows[0].repo == "zqx-web"
