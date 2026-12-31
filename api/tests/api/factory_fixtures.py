@@ -1,15 +1,20 @@
-"""Builds factory records for tests: items, the SQLite file, and a home to put it in."""
+"""Builds what the factory view reads for tests: records, boards, command answers and a clock."""
 
 import json
 import sqlite3
+import threading
+import time
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional, Union
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
-from services import factory_record
+from routers import factory
+from services import factory_cli, factory_record, factory_sources
 from services.factory_cli import Ran
 from services.factory_join import build_view
 from services.factory_models import Inputs, Item, Reading, Sourced
@@ -210,3 +215,111 @@ def unread(view) -> list[tuple]:
 
 def view_of(*works, **given):
     return build_view(whole(*works, **given))
+
+
+BOARD = ("board", "--json")
+FIND = ("manager", "--find")
+
+
+def ran(out: str = "", code: int = 0, why: Optional[str] = None) -> Ran:
+    why = (f"exited {code}" if code else "") if why is None else why
+    return Ran(not why, code, out, why, 0.0)
+
+
+def board_ran(*works: dict, problems=()) -> Ran:
+    return ran(json.dumps(board(*works, problems=problems)))
+
+
+class Gate:
+    """An answer that is given only once the gate is opened."""
+
+    def __init__(self, answer: Ran):
+        self.answer = answer
+        self.reached = threading.Event()
+        self.opened = threading.Event()
+
+    def __call__(self) -> Ran:
+        self.reached.set()
+        self.opened.wait(10)
+        return self.answer
+
+
+class FakeRun:
+    """Stands in for `factory_cli.run`; a command with no planned answer fails the test."""
+
+    def __init__(self):
+        self.answers: dict[tuple[str, ...], Union[Ran, Callable[[], Ran]]] = {
+            BOARD: board_ran(),
+            FIND: ran("zqx-manager\n"),
+        }
+        self.calls: list[tuple[str, ...]] = []
+        self.limits: dict[tuple[str, ...], float] = {}
+        self.unplanned: list[tuple[str, ...]] = []
+        self.gates: list[Gate] = []
+
+    def __call__(self, cmd: list[str], limit: float) -> Ran:
+        args = tuple(cmd[1:])
+        self.calls.append(args)
+        self.limits[args] = limit
+        if args not in self.answers:
+            self.unplanned.append(args)
+            raise AssertionError(f"unplanned command: {cmd}")
+        answer = self.answers[args]
+        return answer() if callable(answer) else answer
+
+    def hold(self, args: tuple[str, ...], answer: Ran) -> Gate:
+        gate = Gate(answer)
+        self.gates.append(gate)
+        self.answers[args] = gate
+        return gate
+
+
+class Clock:
+    def __init__(self):
+        self.now = NOW
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def tick(self, seconds: float) -> None:
+        self.now += timedelta(seconds=seconds)
+
+
+def until(true: Callable[[], bool], within: float = 5.0) -> None:
+    end = time.monotonic() + within
+    while not true():
+        assert time.monotonic() < end, "it never became true"
+        time.sleep(0.002)
+
+
+def settle() -> None:
+    """Waits for every refresh under way to finish."""
+    until(lambda: not any(src.running() for src in list(factory_sources._sources.values())))
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    fake = Clock()
+    monkeypatch.setattr(factory_sources, "_now", fake)
+    return fake
+
+
+@pytest.fixture
+def fake_run(monkeypatch):
+    fake = FakeRun()
+    monkeypatch.setattr(factory_cli, "run", fake)
+    monkeypatch.setattr(factory_cli, "find_bin", lambda name: f"/fake/{name}")
+    yield fake
+    assert fake.unplanned == []
+
+
+@pytest.fixture
+def factory_client(factory_home, fake_run, monkeypatch, tmp_path):
+    monkeypatch.setattr(factory_sources, "MANAGER_NOTES", tmp_path / "raised.md")
+    factory_sources.reset()
+    app = FastAPI()
+    app.include_router(factory.router)
+    yield TestClient(app)
+    for gate in fake_run.gates:
+        gate.opened.set()
+    factory_sources.reset()
