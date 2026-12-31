@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, List
 
 from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
 
 
 class Settings(BaseSettings):
@@ -203,7 +203,14 @@ class Settings(BaseSettings):
 
 
 # Global settings instance
-settings = Settings()
+try:
+    settings = Settings()
+except SettingsError as error:
+    # Only a list that is not JSON gets here; a traceback would hide which one
+    raise SystemExit(
+        f"Karma cannot start: {error}. Write a CLAUDE_KARMA_ list as a JSON array, "
+        """for example CLAUDE_KARMA_ALLOWED_HOSTS='["karma.lan"]'."""
+    ) from None
 
 
 # =============================================================================

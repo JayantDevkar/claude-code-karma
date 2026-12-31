@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { env } = vi.hoisted(() => ({ env: {} as Record<string, string | undefined> }));
 vi.mock('$env/dynamic/private', () => ({ env }));
@@ -20,6 +20,9 @@ async function request(host?: string) {
 describe('the dashboard server', () => {
 	beforeEach(() => {
 		delete env.CLAUDE_KARMA_ALLOWED_HOSTS;
+	});
+	afterEach(() => {
+		vi.restoreAllMocks();
 	});
 
 	it.each(['localhost', 'localhost:5180', 'LOCALHOST:5180', '127.0.0.1:5180', '[::1]:5180'])(
@@ -68,9 +71,29 @@ describe('the dashboard server', () => {
 	it.each(['karma.lan', '"karma.lan"', '{"karma.lan": 1}', '[null, 1]', ''])(
 		'takes no extra names from %s',
 		async (value) => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
 			env.CLAUDE_KARMA_ALLOWED_HOSTS = value;
 			expect((await request('karma.lan')).status).toBe(403);
 			expect((await request('localhost')).status).toBe(200);
+		}
+	);
+
+	it('says once that it ignores a value that is not a JSON array', async () => {
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		env.CLAUDE_KARMA_ALLOWED_HOSTS = 'karma.lan,other.lan';
+		await request('localhost');
+		await request('karma.lan');
+		expect(error).toHaveBeenCalledTimes(1);
+		expect(error.mock.calls[0][0]).toContain('not a JSON array: karma.lan,other.lan');
+	});
+
+	it.each([undefined, '', '[]', '["karma.lan"]'])(
+		'has nothing to say about %s',
+		async (value) => {
+			const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+			env.CLAUDE_KARMA_ALLOWED_HOSTS = value;
+			await request('localhost');
+			expect(error).not.toHaveBeenCalled();
 		}
 	);
 

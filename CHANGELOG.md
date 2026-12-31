@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **A web page could make Karma write to `~/.claude/settings.json`, and
+  so run commands** (GHSA-grf3-59qx-4rmf). With DNS rebinding, a page
+  you visited could save a `SessionStart` hook and read your
+  transcripts. The API and the dashboard now answer only to this
+  machine's own names, refuse writes from other web origins, and cannot
+  be framed. Saving settings, agents and skills needs the dashboard
+  itself, and only the keys the settings page edits are accepted.
+  Reported by Livio Victoriano (Gammaeater).
+  - **If you open Karma under another host name**, list it in
+    `CLAUDE_KARMA_ALLOWED_HOSTS`; see "Another Host Name" in SETUP.md.
+  - **If a script of yours saves settings, agents or skills through the
+    API**, it now gets a 403.
+
 ### Added
 
 - **Sessions you named show that name.** A name set with `/rename` or
