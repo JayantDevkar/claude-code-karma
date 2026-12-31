@@ -1,6 +1,8 @@
 """Who counts as alive: a session that cannot be shown to be is "not known"."""
 
+import json
 import time
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -8,8 +10,17 @@ from pydantic import ValidationError
 
 from services import factory_join
 from services.factory_cli import Ran
-from services.factory_join import agent_view, lead_state, manager_view, parse_at, parse_clock
-from services.factory_models import AgentView, ManagerView, Sourced
+from services.factory_join import (
+    agent_view,
+    lead_state,
+    manager_view,
+    needs_for,
+    parse_at,
+    parse_clock,
+    work_facts,
+)
+from services.factory_models import AgentView, Inputs, ManagerView, PullRef, Reading, Sourced
+from tests.api.factory_fixtures import board, host, item, items, line, sourced, work
 
 NOW = datetime(2026, 12, 31, 12, 0, tzinfo=timezone.utc)
 
@@ -427,3 +438,495 @@ def test_clock_month_day_takes_the_local_year(monkeypatch):
     time.tzset()
     got = parse_clock("last check: 01-01 01:00", NOW)
     assert got == datetime(2026, 12, 31, 11, 0, tzinfo=timezone.utc)
+
+
+# --- what needs the user ---
+
+KEY, OTHER = "ZQX-104", "ZQX-105"
+APP = "acme/zqx-app"
+
+
+def record(*dicts) -> Reading:
+    return Reading(state="read", items=items(*dicts))
+
+
+def inputs(*works, records=None, hosts=None, diaries=None, board_age=0.0) -> Inputs:
+    given = {str(one.get("key")): record() for one in works}
+    return Inputs(
+        now=NOW,
+        installed=True,
+        board=sourced(board(*works), age=board_age),
+        manager_find=Sourced(),
+        manager_notes=None,
+        records={**given, **(records or {})},
+        diaries=diaries or {},
+        hosts=hosts or {},
+        reading=[],
+    )
+
+
+def needs(*works, **given):
+    inp = inputs(*works, **given)
+    found = needs_for([work_facts(one, inp) for one in works], inp)
+    assert len({one.id for one in found}) == len(found)
+    return found
+
+
+def one_need(*works, **given):
+    found = needs(*works, **given)
+    assert len(found) == 1, found
+    return found[0]
+
+
+def shape(need) -> tuple:
+    return need.kind, need.handle, need.act, need.goes_to
+
+
+def entry(*steps, **body) -> dict:
+    whole = [{"what": what, "check": "c", "when": when, "state": ""} for what, when in steps]
+    return item("entry", needs=whole, **body)
+
+
+def approved(**body) -> dict:
+    made = item("approved", role="tool", sent_at="2026-12-30T10:00:00Z", **body)
+    made["body"]["line"] = "yes"
+    return made
+
+
+def question(number=1, sort="choice", ask="Pick the port", id=None, **body) -> dict:
+    return item("question", id=id, number=number, sort=sort, ask=ask, title="t", **body)
+
+
+MERGE = {"kind": "merge", "tool": "Bash", "input": {"command": "SECRET-TEXT"}}
+DEPLOY = {"kind": "deploy", "tool": "Bash", "input": {"command": "SECRET-TEXT"}}
+
+
+def merge_question(number=1, n=7, **body) -> dict:
+    return question(
+        number, "choice", "Merge it?", act=MERGE, pull={"repo": APP, "number": n}, **body
+    )
+
+
+def report(n=7, stage="pull request", repo=APP, **body) -> dict:
+    return item("report", stage=stage, pull={"repo": repo, "number": n}, **body)
+
+
+def merged_host(n=7):
+    return {(APP, n): sourced(host("MERGED", False))}
+
+
+def open_host(n=7, draft=True, age=0.0, repo=APP):
+    return {(repo, n): sourced(host("OPEN", draft), age=age)}
+
+
+def test_row_card_is_waiting():
+    got = one_need(work(KEY), records={KEY: record(entry())})
+    assert shape(got) == ("card", f"{KEY} card", "Approve the handover card", "Tell the manager")
+    assert got.id == f"card:{KEY}:card"
+    assert got.work_key == KEY and got.work_name == "Tide gauges"
+    assert got.confirmed and not got.blocks
+
+
+def test_waiting_card_holds_its_own_now_steps_inside():
+    got = one_need(work(KEY), records={KEY: record(entry(("Turn the key", "now")))})
+    assert got.kind == "card"
+
+
+def test_held_card_leaves_its_now_steps_as_items():
+    held = record(entry(("Turn the key", "now")), item("card-held"))
+    assert one_need(work(KEY), records={KEY: held}).kind == "step"
+
+
+def test_choice_open_is_one_choice_never_also_a_card():
+    got = one_need(work(KEY), records={KEY: record(entry(not_ready="Which region?"), approved())})
+    assert shape(got) == ("choice", f"{KEY} card", "Which region?", "Tell the manager")
+    assert got.since == datetime(2026, 12, 30, 10, 0, tzinfo=timezone.utc)
+
+
+def test_choice_open_of_an_approval_given_in_advance_dates_from_the_entry():
+    early = record(approved(advance=True), entry(not_ready="Which region?"))
+    got = one_need(work(KEY), records={KEY: early})
+    assert got.since == datetime(2026, 12, 30, 10, 1, tzinfo=timezone.utc)
+
+
+def test_row_step_open_and_now():
+    got = one_need(work(KEY), records={KEY: record(entry(("Turn the key", "now")), approved())})
+    assert shape(got) == ("step", f"{KEY} step 1", "Turn the key", "Do it, then tell the manager")
+    assert got.id == f"step:{KEY}:1"
+
+
+def test_after_and_done_steps_are_never_items():
+    held = record(
+        entry(("Later", "after"), ("Done", "now")),
+        approved(),
+        item("need-done", ref="0001", what="Done", check="c"),
+    )
+    assert needs(work(KEY), records={KEY: held}) == []
+
+
+def test_step_listed_again_dates_from_the_newest_entry():
+    held = record(entry(("Turn", "now")), entry(("Turn", "now")), approved())
+    got = one_need(work(KEY), records={KEY: held})
+    assert got.since == datetime(2026, 12, 30, 10, 1, tzinfo=timezone.utc)
+
+
+def test_step_not_listed_again_dates_from_its_first_listing():
+    held = record(item("need", what="Turn", check="c"), approved(), entry())
+    got = one_need(work(KEY), records={KEY: held})
+    assert got.since == datetime(2026, 12, 30, 10, 0, tzinfo=timezone.utc)
+
+
+def test_action_question_is_a_step_with_the_questions_handle():
+    got = one_need(work(KEY), records={KEY: record(question(2, "action", "Reboot the box"))})
+    assert shape(got) == ("step", f"{KEY} 2", "Reboot the box", "Do it, then tell the manager")
+    assert got.id == f"step:{KEY}:0001"
+
+
+def test_row_yes_is_a_waiting_question_with_an_act():
+    got = one_need(work(KEY), records={KEY: record(question(3, act=DEPLOY, ask="Deploy?"))})
+    assert shape(got) == ("yes", f"{KEY} 3", "Deploy?", f"Answer the manager with {KEY} 3")
+
+
+def test_ended_yes_says_so():
+    held = record(
+        question(3, act=DEPLOY, ask="Deploy?"),
+        item("answer", ref="0001", said="s"),
+        item("grant", ref="0001", said="s"),
+        item("lapse", ref="0003"),
+    )
+    got = one_need(work(KEY), records={KEY: held})
+    assert (got.kind, got.act) == ("yes", "Your yes ended; it may need another")
+
+
+def test_row_choice_is_a_waiting_question_without_an_act():
+    got = one_need(work(KEY), records={KEY: record(question(4, ask="Which port?", pick=2))})
+    assert shape(got) == ("choice", f"{KEY} 4", "Which port?", f"Answer the manager with {KEY} 4")
+    assert got.pick == "option 2"
+
+
+def test_yes_given_is_not_an_item():
+    held = record(
+        question(3, act=DEPLOY),
+        item("answer", ref="0001", said="s"),
+        item("grant", ref="0001", said="s"),
+    )
+    assert needs(work(KEY), records={KEY: held}) == []
+
+
+def test_done_question_is_not_an_item():
+    assert needs(work(KEY), records={KEY: record(question(), item("settled", ref="0001"))}) == []
+
+
+def test_row_review_of_a_draft():
+    got = one_need(work(KEY), records={KEY: record(report())}, hosts=open_host())
+    assert shape(got) == ("review", "zqx-app#7", "Draft pull request is ready", "Open #7 on GitHub")
+    assert got.id == f"review:{KEY}:{APP}#7"
+    assert got.pr == PullRef(
+        repo=APP, number=7, state="draft", link="https://github.com/acme/zqx-app/pull/7"
+    )
+    assert not got.blocks
+
+
+def test_row_review_of_one_that_is_not_a_draft():
+    got = one_need(work(KEY), records={KEY: record(report())}, hosts=open_host(draft=False))
+    assert (got.act, got.pr.state) == ("Pull request is ready", "open")
+
+
+@pytest.mark.parametrize("state", ["MERGED", "CLOSED"])
+def test_report_says_ready_but_the_host_says_it_is_over(state):
+    hosts = {(APP, 7): sourced(host(state), age=9000)}
+    assert needs(work(KEY), records={KEY: record(report())}, hosts=hosts) == []
+
+
+@pytest.mark.parametrize(
+    "hosts",
+    [
+        {},
+        open_host(age=241),
+        {(APP, 7): sourced(None, why="exited 1")},
+        {(APP, 7): sourced({"state": "OPEN"})},
+    ],
+)
+def test_host_answer_older_than_240_s_is_state_not_read(hosts):
+    got = one_need(work(KEY), records={KEY: record(report())}, hosts=hosts)
+    assert (got.pr.state, got.act) == ("not_read", "Pull request is ready")
+
+
+def test_host_answer_just_inside_240_s_is_read():
+    got = one_need(work(KEY), records={KEY: record(report())}, hosts=open_host(age=239))
+    assert got.pr.state == "draft"
+
+
+def test_merged_by_report_gives_no_review_item_even_with_no_host_answer():
+    held = record(report(), report(stage="main"))
+    assert needs(work(KEY), records={KEY: held}) == []
+
+
+def test_one_work_says_main_while_another_still_says_pull_request():
+    records = {KEY: record(report()), OTHER: record(report(stage="main"))}
+    assert needs(work(KEY), work(OTHER), records=records, hosts=open_host()) == []
+
+
+def test_review_and_merge_yes_of_one_pull_request_are_one_item_that_blocks():
+    held = record(report(repo="Acme/ZQX-App"), merge_question())
+    got = one_need(work(KEY, state="idle"), records={KEY: held}, hosts=open_host())
+    assert shape(got) == (
+        "review",
+        "zqx-app#7",
+        "Review, then say yes to the merge",
+        "Open #7 on GitHub",
+    )
+    assert got.blocks and got.pr.state == "draft" and got.pick == ""
+
+
+def test_merged_review_of_a_working_lead_does_not_block():
+    held = record(report(), merge_question())
+    assert not one_need(work(KEY), records={KEY: held}, hosts=open_host()).blocks
+
+
+def test_review_in_one_work_and_merge_yes_in_another_is_one_item_under_the_yes():
+    records = {KEY: record(report()), OTHER: record(merge_question())}
+    got = one_need(work(KEY), work(OTHER, state="idle"), records=records, hosts=open_host())
+    assert (got.kind, got.work_key, got.blocks) == ("review", OTHER, True)
+
+
+def test_merge_question_is_dropped_once_the_host_says_merged():
+    held = record(report(), merge_question())
+    assert needs(work(KEY), records={KEY: held}, hosts=merged_host()) == []
+
+
+def test_merge_question_with_no_report_stays_a_yes():
+    got = one_need(work(KEY), records={KEY: record(merge_question())}, hosts=open_host())
+    assert got.kind == "yes"
+
+
+def test_one_pull_request_named_by_two_works_is_one_need():
+    records = {KEY: record(report()), OTHER: record(report())}
+    got = one_need(work(OTHER), work(KEY), records=records, hosts=open_host())
+    assert got.work_key == KEY
+
+
+def test_row_prompt():
+    got = one_need(work(KEY, state="waiting"))
+    assert shape(got) == (
+        "prompt",
+        f"{KEY} session",
+        "Its lead waits at a prompt",
+        "Open its session and answer",
+    )
+    assert got.id == f"prompt:{KEY}:session"
+    assert got.blocks and got.confirmed
+    assert got.since == datetime(2026, 12, 30, 10, 0, tzinfo=timezone.utc)
+
+
+def test_prompt_item_only_when_nothing_else_explains_the_wait():
+    got = one_need(work(KEY, state="waiting"), records={KEY: record(question())})
+    assert got.kind == "choice"
+
+
+def test_merged_review_under_one_work_explains_the_wait_of_both():
+    records = {KEY: record(report()), OTHER: record(report())}
+    got = one_need(work(KEY), work(OTHER, state="waiting"), records=records, hosts=open_host())
+    assert got.kind == "review"
+
+
+def test_waiting_lead_with_a_note_gives_a_prompt_that_is_not_confirmed():
+    got = one_need(work(KEY, state="waiting", note="another session has its name"))
+    assert got.kind == "prompt" and not got.confirmed
+
+
+def test_lead_that_is_not_known_gives_no_prompt_and_no_line():
+    stale = work(KEY, state="idle", lines=[line("Which port?")])
+    assert needs(stale, board_age=40) == []
+    assert needs(work(KEY, note="two share its name", lines=[line("Which port?")])) == []
+
+
+def test_row_unstored():
+    got = one_need(work(KEY, state="idle", lines=[line("Which port?", id="a-9")]))
+    assert shape(got) == ("unstored", f"{KEY} report", "Which port?", "Answer in its session")
+    assert got.id == f"unstored:{KEY}:a-9"
+    assert got.since == datetime(2026, 12, 30, 10, 0, tzinfo=timezone.utc)
+
+
+def test_unstored_line_of_a_live_lead_is_an_item_marked_not_confirmed():
+    got = one_need(work(KEY, lines=[line("Which port?", state="answered?")]))
+    assert not got.confirmed and not got.blocks
+
+
+def test_same_line_of_an_ended_lead_is_not_an_item():
+    assert needs(work(KEY, state="not running", lines=[line("Which port?")])) == []
+
+
+def test_ended_by_the_board_but_an_agent_just_wrote_is_not_known_and_gives_no_line():
+    gone = work(KEY, state="not running", lines=[line("Which port?")])
+    assert needs(gone, diaries={KEY: diary(agent(last=10))}) == []
+
+
+@pytest.mark.parametrize("state", ["decided", "fact"])
+def test_decided_and_fact_lines_are_never_items(state):
+    assert needs(work(KEY, lines=[line("Which port?", state=state)])) == []
+
+
+def test_held_card_is_not_an_item():
+    assert needs(work(KEY), records={KEY: record(entry(), item("card-held"))}) == []
+
+
+def test_stored_question_that_also_shows_as_a_line_is_one_item():
+    lines = [line(f"Answer {KEY} 2 about the port")]
+    got = one_need(work(KEY, lines=lines), records={KEY: record(question(2))})
+    assert got.kind == "choice"
+
+
+def test_line_naming_a_done_or_replaced_question_is_not_an_item():
+    held = record(question(2), question(3, ref="0001"), item("settled", ref="0002"))
+    lines = [line(f"{KEY} 2 stands", id="a-1"), line(f"and {KEY} 3", id="a-2")]
+    assert needs(work(KEY, lines=lines), records={KEY: held}) == []
+
+
+@pytest.mark.parametrize("text", [f"{KEY} 21 is new", f"X{KEY} 2", f"pre-{KEY} 2"])
+def test_line_naming_another_code_is_its_own_item(text):
+    held = record(question(2), item("settled", ref="0001"))
+    assert one_need(work(KEY, lines=[line(text)]), records={KEY: held}).kind == "unstored"
+
+
+def test_send_line_is_stored_only_with_a_waiting_message_question():
+    lines = [line("", sort="send")]
+    with_message = one_need(
+        work(KEY, lines=lines), records={KEY: record(question(1, "message", "Send it?"))}
+    )
+    assert with_message.kind == "choice"
+    done = record(question(1, "message"), item("settled", ref="0001"))
+    got = one_need(work(KEY, lines=lines), records={KEY: done})
+    assert (got.kind, got.act) == ("unstored", "A message waits to be sent")
+    other = needs(work(KEY, lines=lines), records={KEY: record(question(1))})
+    assert [n.kind for n in other] == ["choice", "unstored"]
+
+
+def test_ids_are_unique_for_two_lines_and_two_owners_of_one_repo_name():
+    held = record(report(), report(repo="other/zqx-app"))
+    lines = [line("One?", id="a-1"), line("Two?", id="a-2"), line("Two?", id="a-2")]
+    found = needs(work(KEY, lines=lines), records={KEY: held})
+    assert Counter(n.kind for n in found) == {"review": 2, "unstored": 2}
+
+
+def test_lines_with_no_id_are_all_kept():
+    lines = [{"text": "One?"}, {"text": "Two?"}]
+    assert len(needs(work(KEY, lines=lines))) == 2
+
+
+@pytest.mark.parametrize("at", ["", "yesterday", "2027-01-05T00:00:00Z", None])
+def test_unreadable_time_is_unknown(at):
+    got = one_need(work(KEY, state="waiting", needs_at=at))
+    assert got.since is None and got.since_known is False
+
+
+@pytest.mark.parametrize("state,blocks", [("busy", False), ("idle", True), ("waiting", True)])
+def test_blocks_follows_the_leads_state(state, blocks):
+    assert one_need(work(KEY, state=state), records={KEY: record(entry())}).blocks is blocks
+
+
+def test_order_blocks_then_kind_then_oldest():
+    records = {
+        "ZQX-1": record(entry()),
+        "ZQX-2": record(question(1, "action"), report(1), question(2, act=DEPLOY), question(3)),
+        "ZQX-4": record(question(1, at="2026-12-29T10:00:00Z")),
+        "ZQX-5": record(question(1, at="bad")),
+        "ZQX-6": record(question(1)),
+    }
+    works = [
+        work("ZQX-1"),
+        work("ZQX-2", lines=[line("Which port?")]),
+        work("ZQX-3", state="waiting"),
+        work("ZQX-4"),
+        work("ZQX-5"),
+        work("ZQX-6", state="idle"),
+    ]
+    got = [(n.kind, n.work_key) for n in needs(*works, records=records)]
+    assert got == [
+        ("choice", "ZQX-6"),
+        ("prompt", "ZQX-3"),
+        ("card", "ZQX-1"),
+        ("step", "ZQX-2"),
+        ("review", "ZQX-2"),
+        ("yes", "ZQX-2"),
+        ("choice", "ZQX-4"),
+        ("choice", "ZQX-2"),
+        ("choice", "ZQX-5"),
+        ("unstored", "ZQX-2"),
+    ]
+
+
+def test_no_command_or_message_text_reaches_a_need():
+    secret = dict(shown="SECRET-TEXT", call={"command": "SECRET-TEXT"})
+    held = record(
+        question(
+            1,
+            "message",
+            "Send it?",
+            act={**DEPLOY, "kind": "person"},
+            message={"text": "SECRET-TEXT"},
+            **secret,
+        ),
+        merge_question(2, **secret),
+        question(3, "action", "Do it", **secret),
+        report(),
+    )
+    lines = [line("SECRET-TEXT", sort="send")]
+    found = needs(work(KEY, lines=lines), records={KEY: held})
+    assert len(found) == 3
+    assert "SECRET-TEXT" not in json.dumps([n.model_dump(mode="json") for n in found])
+
+
+@pytest.mark.parametrize("reading", [Reading(state="not_read", why="busy"), Reading(state="none")])
+def test_record_that_was_not_read_keeps_the_boards_items(reading):
+    held = reading.model_copy(update={"items": items(entry())})
+    inp = inputs(work(KEY, lines=[line("Which port?")]), records={KEY: held})
+    facts = work_facts(inp.board.value["works"][0], inp)
+    assert facts.reading.state == reading.state
+    assert [n.kind for n in needs_for([facts], inp)] == ["unstored"]
+
+
+def test_record_that_the_rules_cannot_trust_is_not_read():
+    bad = record(entry(), item("question", number="1"))
+    inp = inputs(work(KEY), records={KEY: bad})
+    facts = work_facts(work(KEY), inp)
+    assert facts.reading.state == "not_read" and facts.reading.why
+    assert needs_for([facts], inp) == []
+
+
+def test_any_fault_in_the_rules_is_not_read(monkeypatch):
+    def broken(_):
+        raise KeyError("SECRET-TEXT")
+
+    monkeypatch.setattr(factory_join, "steps", broken)
+    inp = inputs(work(KEY), records={KEY: record(entry())})
+    facts = work_facts(work(KEY), inp)
+    assert (facts.reading.state, facts.reading.why) == ("not_read", "KeyError")
+    assert needs_for([facts], inp) == []
+
+
+def test_work_with_no_reading_is_not_read():
+    inp = inputs(work(KEY)).model_copy(update={"records": {}})
+    assert work_facts(work(KEY), inp).reading.state == "not_read"
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {},
+        {"key": KEY},
+        {"key": KEY, "lead": None, "needs_you": None},
+        {"key": KEY, "lead": {"state": None, "note": None}},
+        {"key": KEY, "lead": {"state": "idle"}, "needs_you": {}},
+        {"key": KEY, "lead": {"state": "idle"}, "needs_you": {"lines": [None, "x", 3]}},
+        {"key": 7, "lead": "x", "needs_you": []},
+    ],
+)
+def test_board_work_with_missing_keys_raises_nothing(broken):
+    inp = inputs(broken)
+    assert needs_for([work_facts(broken, inp)], inp) == []
+
+
+def test_waiting_lead_with_a_null_note_is_still_waiting():
+    got = one_need({"key": KEY, "lead": {"state": "waiting", "note": None}})
+    assert (got.kind, got.work_name, got.since_known) == ("prompt", KEY, False)

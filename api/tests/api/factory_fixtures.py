@@ -10,10 +10,11 @@ from typing import Optional
 import pytest
 
 from services import factory_record
-from services.factory_models import Item
+from services.factory_models import Item, Sourced
 
 SESSION_ID = "5e1ead00-0000-4000-8000-0000000000a1"
 _START = datetime(2026, 12, 30, 10, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 31, 12, tzinfo=timezone.utc)
 # The factory's item table without its triggers, which only guard writes
 _TABLE = """CREATE TABLE item(
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, v INTEGER NOT NULL, at TEXT NOT NULL,
@@ -77,3 +78,54 @@ def factory_home(tmp_path, monkeypatch):
     monkeypatch.delenv("LOCAL_AGENTS_WORKS", raising=False)
     factory_record.reset()
     yield tmp_path
+
+
+def line(text: str, sort: str = "decide", state: str = "open", id: str = "a-1") -> dict:
+    return {
+        "sort": sort,
+        "text": text,
+        "to": "",
+        "pick": "",
+        "pick_why": "",
+        "topic": "",
+        "id": id,
+        "answered": None,
+        "state": state,
+        "typed": None,
+    }
+
+
+def work(
+    key: str,
+    title: str = "Tide gauges",
+    state: str = "busy",
+    lines=(),
+    note: str = "",
+    session: str = SESSION_ID,
+    repos=("zqx-app",),
+    needs_at: str = "2026-12-30T10:00:00.000Z",
+    wrote_at: str = "2026-12-30T10:01:00.000Z",
+    needs_you=...,
+) -> dict:
+    if needs_you is ...:
+        needs_you = {
+            "at": needs_at,
+            "session": session,
+            "wrapped": False,
+            "lines": list(lines),
+            "session_wrote_at": wrote_at,
+        }
+    lead = {"session": session, "name": "zqx-lead", "state": state, "note": note}
+    return {"key": key, "title": title, "repos": list(repos), "lead": lead, "needs_you": needs_you}
+
+
+def board(*works: dict, problems=()) -> dict:
+    return {"v": 1, "at": "2026-12-31T12:00:00.000Z", "works": list(works), "problems": [*problems]}
+
+
+def host(state: str = "OPEN", draft: bool = True) -> dict:
+    return {"isDraft": draft, "state": state, "reviewDecision": "", "mergedAt": None}
+
+
+def sourced(value, age: float = 0.0, why: str = "") -> Sourced:
+    return Sourced(value=value, good_at=NOW - timedelta(seconds=age), why=why)
