@@ -56,6 +56,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The Conversation tab reads as one conversation.** Your prompts sit
+  on the right, the answers are plain text, and one quiet line per
+  turn says what Claude did, with every step one click away. A strip
+  of marks beside it shows each prompt on hover and jumps to it, with
+  a list of all of them behind "All". A red mark is a turn that ended
+  on an error, not one where Claude got past a failed command. When a
+  session waits for you, the turn shows the question, plan or
+  permission it waits on. The browser's own find works there, and Back
+  and reload return to where you were.
+- **A session that is still running says so in green**, at the end of
+  the conversation, on its mark in the strip and in the Event log,
+  whether Tail Events is on or off.
+- **The Event log is a tab of its own** beside Conversation, in place of
+  the toggle inside it; older links still open it. Files moves under
+  More when a session touched none.
+- **The session page's tab bar stays in view** while you scroll, and
+  another tab opened from it starts at its top.
+- **Tail Events remembers your choice.** Turn it off in the Event log
+  and it stays off in every session you open in that browser. It still
+  starts on until you use the button.
 - **Timeline filters are grouped by who acts:** you, Claude, tools,
   agents, and Claude Code. Todos and Tasks are one **Tasks** chip,
   **Commands** includes `!` shell commands, and there are new

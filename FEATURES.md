@@ -174,14 +174,14 @@ Deep dive into individual Claude Code sessions with comprehensive analysis.
 
 #### Conversation Tab (Default)
 
-- **Full conversation history** — All messages between user and Claude
+- **The whole conversation** — Scrolls like a chat: each prompt, one line of files changed, failed commands, subagents and steps, then the answer. A strip of marks jumps to any prompt. A waiting session shows what it asks
 - **Message types:**
   - User messages (prompts)
   - Assistant messages (responses)
   - Tool calls and results
   - File history snapshots
   - Summary messages (for compacted sessions)
-- **Live tailing** — Auto-scroll for active sessions
+- **Live tailing** — Auto-scroll for active sessions. The browser remembers whether you left it on or off
 - **Markdown rendering** — Proper formatting with syntax highlighting
 - **Code blocks** — Syntax-highlighted code snippets
 - **Thinking blocks** — Claude's reasoning process (if available)

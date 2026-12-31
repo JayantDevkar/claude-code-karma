@@ -15,6 +15,7 @@
 		Info,
 		X,
 		ListTodo,
+		ListTree,
 		FileEdit,
 		RefreshCw,
 		Zap,
@@ -32,6 +33,11 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import { TimelineRail, ConversationTurns } from '$lib/components/timeline/index';
+	import {
+		isInterruption,
+		type Place,
+		type WaitingFor
+	} from '$lib/components/timeline/conversation-turns';
 	import { setSessionUuid } from '$lib/context/session';
 	import SummaryStrip, { type SummaryCell } from './SummaryStrip.svelte';
 	import { ToolsChart } from '$lib/components/charts/index';
@@ -73,6 +79,7 @@
 		SessionTicketRow
 	} from '$lib/api-types';
 	import { isSubagentSession, isMainSession } from '$lib/api-types';
+	import WorkingLine from '$lib/components/timeline/WorkingLine.svelte';
 	import {
 		sessionOnlyTools,
 		formatTokens,
@@ -210,6 +217,9 @@
 			tabLoaded = { timeline: false, 'file-activity': false, subagents: false };
 			requestedKinds = new Set();
 			staleKinds = new Set();
+			place = null;
+			shownNotices.clear();
+			logOpened = false;
 			toolsArray = getInitialTools();
 			tasksArray = initialTasks;
 			lastTasksFetchTime = null;
@@ -285,6 +295,15 @@
 	let isTailing = $state(false);
 	let hasAutoEnabledTailing = $state(false);
 	const TAIL_COUNT = 3;
+	// The last choice made with the Tail Events button, kept by this browser; on until one is made
+	const TAIL_KEY = 'claude-code-karma-tail-events';
+	function tailChoice(): boolean {
+		try {
+			return localStorage.getItem(TAIL_KEY) !== 'false';
+		} catch {
+			return true;
+		}
+	}
 
 	// In-conversation search (Cmd+F)
 	let conversationSearchQuery = $state('');
@@ -297,7 +316,7 @@
 		if (isCurrentlyLive && !hasAutoEnabledTailing) {
 			// Defer state mutation to avoid unsafe_state_mutation during render
 			queueMicrotask(() => {
-				isTailing = true;
+				isTailing = tailChoice();
 				hasAutoEnabledTailing = true;
 			});
 		}
@@ -323,6 +342,11 @@
 
 	function toggleTailing() {
 		isTailing = !isTailing;
+		try {
+			localStorage.setItem(TAIL_KEY, String(isTailing));
+		} catch {
+			// Storage blocked: the choice holds for this session only
+		}
 	}
 
 	// Determine the UUID for polling
@@ -617,11 +641,22 @@
 		primary: boolean;
 	}
 
+	// The tools whose calls the API lists as file activity (FILE_TOOL_MAPPINGS in api/config.py),
+	// but for Glob and LS: Claude Code's calls of those name no path that it reads
+	const FILE_TOOLS = new Set('Read Write Edit StrReplace Delete Grep SemanticSearch'.split(' '));
+	// Known from the tool counts, so an empty Files tab is out of the bar before it is ever loaded
+	const hasFiles = $derived(
+		fileActivities.length > 0 ||
+			toolsArray.some((t) => FILE_TOOLS.has(t.tool_name)) ||
+			Object.keys(entity?.tools_used ?? {}).some((name) => FILE_TOOLS.has(name))
+	);
+
 	let tabDefs = $derived.by<TabDef[]>(() => {
 		const doneTasks = tasksArray.filter((t) => t.status === 'completed').length;
 		const defs: TabDef[] = [
 			{ value: 'overview', label: 'Overview', icon: Info, primary: true },
 			{ value: 'timeline', label: 'Conversation', icon: MessageCircle, primary: true },
+			{ value: 'log', label: 'Event log', icon: ListTree, primary: true },
 			{
 				value: 'tasks',
 				label: 'Tasks',
@@ -631,7 +666,7 @@
 			}
 		];
 		if (plan) defs.push({ value: 'plan', label: 'Plan', icon: FileEdit, primary: true });
-		defs.push({ value: 'files', label: 'Files', icon: FileText, primary: true });
+		defs.push({ value: 'files', label: 'Files', icon: FileText, primary: hasFiles });
 		if (entity && isMainSession(entity)) {
 			const subagents = entity.subagent_count || 0;
 			defs.push({
@@ -673,8 +708,15 @@
 		return defs;
 	});
 	let validTabs = $derived(tabDefs.map((t) => t.value));
+	// The Event log was a view of the Conversation tab; links from then still open it
+	function tabIn(params: URLSearchParams): string | null {
+		const tab = params.get('tab');
+		return tab === 'timeline' && params.get('view') === 'log' ? 'log' : tab;
+	}
 	// First to stay in the bar as it narrows; a cut-off tab is never shown
-	const BAR_PRIORITY = 'overview timeline agents files analytics tasks plan tickets'.split(' ');
+	const BAR_PRIORITY = 'overview timeline log agents files analytics tasks plan tickets'.split(
+		' '
+	);
 	const phoneUp = new MediaQuery('min-width: 390px', true);
 	const smUp = new MediaQuery('min-width: 640px', true);
 	const mdUp = new MediaQuery('min-width: 768px', true);
@@ -703,16 +745,72 @@
 	let primaryTabs = $derived(tabDefs.filter((t) => barTabs.includes(t.value)));
 	let secondaryTabs = $derived(tabDefs.filter((t) => !barTabs.includes(t.value)));
 	let activeTab = $state('overview');
+	// Heights in px: the page's own top bar, and the tab bar with 8px above and below it
+	const TOP_BAR = 56;
+	const TAB_BAR = 62;
+	let logOpened = $state(false);
+	$effect(() => {
+		if (activeTab === 'log' && !logOpened) logOpened = true;
+	});
+	// While another tab is open the kept log gets no new events, so a poll does not redraw it
+	let logSeen: TimelineEvent[] = [];
+	const logEvents = $derived(activeTab === 'log' ? (logSeen = timelineEvents) : logSeen);
+
+	let tabBarEl = $state<HTMLElement | null>(null);
+	// The tabs share the page's scroll, so one opened from the pinned bar would start midway.
+	// Conversation is left out: it goes back to the reader's place by itself
+	async function toTabStart(tab: string) {
+		if (tab === 'timeline') return;
+		await tick();
+		const above = (tabBarEl?.parentElement?.getBoundingClientRect().top ?? 0) - TOP_BAR;
+		if (tabBarEl && above < 0) window.scrollBy({ top: above, behavior: 'instant' });
+	}
+	function openTab(tab: string) {
+		activeTab = tab;
+		toTabStart(tab);
+	}
 	// Analytics tab: 'own' is the session's own work, 'total' adds every subagent
 	let analyticsScope = $state<'own' | 'total'>('own');
-	// Conversation tab: turns by default, the full event list on request
-	let timelineView = $state<'conversation' | 'log'>('conversation');
 	// An event the Overview asked the conversation to scroll to, by its timestamp
 	let focusAt = $state<string | null>(null);
-	const timelineViewOptions = [
-		{ value: 'conversation', label: 'Conversation' },
-		{ value: 'log', label: 'Event log' }
-	];
+	// Where the reader is in the conversation, when not at the newest turn; held here so it
+	// outlives the view switch, and written to the URL so Back and reload return to it
+	let place = $state<Place | null>(null);
+	// Held here so a notice outlives the view switch too
+	const shownNotices = new Set<string>();
+	const placeKey = () => `karma:turn:${window.location.pathname}`;
+	// The URL names the turn; how far into it stays with this browser tab
+	function placeFrom(params: URLSearchParams): Place | null {
+		const id = params.get('turn');
+		if (!id) return null;
+		try {
+			const kept = JSON.parse(sessionStorage.getItem(placeKey()) ?? 'null') as Place | null;
+			if (kept?.id === id) return kept;
+		} catch {
+			// Storage blocked or garbled: the top of the turn will do
+		}
+		return { id, offset: 0 };
+	}
+	// The live record can miss an interruption and go on as `idle`; the transcript has it
+	const interrupted = $derived.by(() => {
+		const last = timelineEvents.at(-1);
+		return !!last && isInterruption(last);
+	});
+	// Claude is still on the newest turn; `idle` is a turn that has been quiet for 30 seconds
+	const turnRunning = $derived.by(() => {
+		if (!entity || !liveStatus || liveStatus.status === 'ended' || interrupted) return false;
+		if (!isSubagentSession(entity)) {
+			return ['starting', 'active', 'idle', 'waiting'].includes(liveStatus.status);
+		}
+		// Only a listed agent is known to run; the parent often goes on after it
+		return liveStatus.subagents?.[entity.agent_id]?.status === 'running';
+	});
+	// A subagent page polls its parent's status, which says nothing about this agent
+	const waitingFor = $derived<WaitingFor | null>(
+		entity && isMainSession(entity) && liveStatus?.status === 'waiting'
+			? (liveStatus.waiting_for ?? 'unknown')
+			: null
+	);
 	const scopeOptions = [
 		{ value: 'own', label: 'This session' },
 		{ value: 'total', label: 'With subagents' }
@@ -770,7 +868,7 @@
 	}
 
 	function tabResourceKinds(tab: string): TabResourceKind[] {
-		if (tab === 'timeline') return ['timeline'];
+		if (tab === 'timeline' || tab === 'log') return ['timeline'];
 		if (tab === 'files')
 			return isMainEntity ? ['file-activity', 'subagents'] : ['file-activity'];
 		if (tab === 'agents' && isMainEntity) return ['subagents'];
@@ -948,27 +1046,29 @@
 
 		// Read tab from URL on mount (client-side only)
 		const params = new URLSearchParams(window.location.search);
-		const tabParam = params.get('tab');
+		const tabParam = tabIn(params);
 		if (tabParam && validTabs.includes(tabParam)) {
 			activeTab = tabParam;
 		}
 		analyticsScope = params.get('scope') === 'total' ? 'total' : 'own';
-		timelineView = params.get('view') === 'log' ? 'log' : 'conversation';
+		place = placeFrom(params);
 
 		const handlePopState = () => {
 			const params = new URLSearchParams(window.location.search);
-			const tabParam = params.get('tab');
+			const tabParam = tabIn(params);
 			if (tabParam && validTabs.includes(tabParam)) {
 				activeTab = tabParam;
 			} else {
 				activeTab = 'overview';
 			}
 			analyticsScope = params.get('scope') === 'total' ? 'total' : 'own';
-			timelineView = params.get('view') === 'log' ? 'log' : 'conversation';
+			place = placeFrom(params);
 		};
 
 		function handleKeydown(e: KeyboardEvent) {
-			if ((e.metaKey || e.ctrlKey) && e.key === 'f') {
+			// The conversation is all on the page, so the browser's own find works there
+			const reading = activeTab === 'timeline';
+			if ((e.metaKey || e.ctrlKey) && e.key === 'f' && !reading) {
 				e.preventDefault();
 				showConversationSearch = true;
 			}
@@ -1022,10 +1122,19 @@
 			url.searchParams.delete('scope');
 		}
 
-		if (tab === 'timeline' && timelineView === 'log') {
-			url.searchParams.set('view', 'log');
+		// Only in links from before the Event log had its own tab
+		url.searchParams.delete('view');
+
+		// The Event log keeps it as well: coming back from there returns to the same line
+		if ((tab === 'timeline' || tab === 'log') && place) {
+			url.searchParams.set('turn', place.id);
+			try {
+				sessionStorage.setItem(placeKey(), JSON.stringify(place));
+			} catch {
+				// Storage blocked: a reload lands at the top of the turn
+			}
 		} else {
-			url.searchParams.delete('view');
+			url.searchParams.delete('turn');
 		}
 
 		try {
@@ -1213,99 +1322,113 @@
 			{liveStatus}
 			onJumpTo={(at) => {
 				activeTab = 'timeline';
-				timelineView = 'conversation';
 				focusAt = at;
 			}}
 		/>
 
 		<!-- Tabs -->
 		{#if tabsReady}
-			<Tabs.Root bind:value={activeTab} class="space-y-6">
+			<!-- --pinned: the top bar and this one, for what sticks or lands below them -->
+			<Tabs.Root
+				bind:value={activeTab}
+				onValueChange={toTabStart}
+				class="space-y-6"
+				style="--pinned: {TOP_BAR + TAB_BAR}px"
+			>
 				<div
-					class="flex items-center gap-1 p-1 bg-[var(--bg-subtle)] rounded-lg w-fit mx-auto border border-[var(--border)] max-w-full"
+					bind:this={tabBarEl}
+					data-tab-bar
+					class="sticky z-30 -mt-2 mb-4 pt-2 bg-[var(--bg-base)]"
+					style="top: {TOP_BAR}px; height: {TAB_BAR}px"
 				>
-					<Tabs.List
-						bind:ref={tabListEl}
-						class="flex items-center gap-1 min-w-0 overflow-x-auto"
+					<div
+						class="flex items-center gap-1 p-1 bg-[var(--bg-subtle)] rounded-lg w-fit mx-auto border border-[var(--border)] max-w-full"
 					>
-						{#each primaryTabs as tab (tab.value)}
-							<TabsTrigger
-								value={tab.value}
-								icon={smUp.current ? tab.icon : undefined}
-								class="max-sm:px-3 {BAR_HIDDEN_BELOW[barTabs.indexOf(tab.value)]}"
-							>
-								{tab.label}
-								{#if tab.badge}
-									<span class="text-xs font-mono text-[var(--text-muted)]"
-										>{tab.badge}</span
-									>
-								{/if}
-							</TabsTrigger>
-						{/each}
-					</Tabs.List>
-					{#if secondaryTabs.length > 0}
-						<DropdownMenu.Root>
-							<DropdownMenu.Trigger
-								class="
+						<Tabs.List
+							bind:ref={tabListEl}
+							class="flex items-center gap-1 min-w-0 overflow-x-auto"
+						>
+							{#each primaryTabs as tab (tab.value)}
+								<TabsTrigger
+									value={tab.value}
+									icon={smUp.current ? tab.icon : undefined}
+									class="max-sm:px-3 {BAR_HIDDEN_BELOW[
+										barTabs.indexOf(tab.value)
+									]}"
+								>
+									{tab.label}
+									{#if tab.badge}
+										<span class="text-xs font-mono text-[var(--text-muted)]"
+											>{tab.badge}</span
+										>
+									{/if}
+								</TabsTrigger>
+							{/each}
+						</Tabs.List>
+						{#if secondaryTabs.length > 0}
+							<DropdownMenu.Root>
+								<DropdownMenu.Trigger
+									class="
 									px-3 py-2 text-sm font-medium rounded-md shrink-0 whitespace-nowrap
 									flex items-center gap-2 transition-all duration-200 ease-out
 									focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-base)]
 									{activeSecondary
-									? 'bg-[var(--bg-base)] text-[var(--text-primary)] shadow-sm'
-									: 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}
+										? 'bg-[var(--bg-base)] text-[var(--text-primary)] shadow-sm'
+										: 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}
 								"
-								aria-label={activeSecondary
-									? `${activeSecondary.label}, more tabs`
-									: 'More tabs'}
-							>
-								{#if activeSecondary}
-									<activeSecondary.icon
-										size={16}
-										strokeWidth={2}
-										class="max-sm:hidden"
-									/>
-									{activeSecondary.label}
-								{:else}
-									<Ellipsis size={16} strokeWidth={2} class="max-sm:hidden" />
-									More
-								{/if}
-								<ChevronDown
-									size={14}
-									strokeWidth={2}
-									class="text-[var(--text-muted)]"
-								/>
-							</DropdownMenu.Trigger>
-							<DropdownMenu.Portal>
-								<DropdownMenu.Content
-									align="end"
-									sideOffset={6}
-									class="z-50 min-w-[200px] rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-1 shadow-lg"
+									aria-label={activeSecondary
+										? `${activeSecondary.label}, more tabs`
+										: 'More tabs'}
 								>
-									{#each secondaryTabs as tab (tab.value)}
-										<DropdownMenu.Item
-											onSelect={() => (activeTab = tab.value)}
-											class="
+									{#if activeSecondary}
+										<activeSecondary.icon
+											size={16}
+											strokeWidth={2}
+											class="max-sm:hidden"
+										/>
+										{activeSecondary.label}
+									{:else}
+										<Ellipsis size={16} strokeWidth={2} class="max-sm:hidden" />
+										More
+									{/if}
+									<ChevronDown
+										size={14}
+										strokeWidth={2}
+										class="text-[var(--text-muted)]"
+									/>
+								</DropdownMenu.Trigger>
+								<DropdownMenu.Portal>
+									<DropdownMenu.Content
+										align="end"
+										sideOffset={6}
+										class="z-50 min-w-[200px] rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-1 shadow-lg"
+									>
+										{#each secondaryTabs as tab (tab.value)}
+											<DropdownMenu.Item
+												onSelect={() => openTab(tab.value)}
+												class="
 												flex items-center gap-2 px-3 py-2 text-sm rounded-md cursor-pointer select-none outline-none
 												data-highlighted:bg-[var(--bg-muted)] data-highlighted:text-[var(--text-primary)]
 												{activeTab === tab.value
-												? 'text-[var(--text-primary)] font-medium'
-												: 'text-[var(--text-secondary)]'}
+													? 'text-[var(--text-primary)] font-medium'
+													: 'text-[var(--text-secondary)]'}
 											"
-										>
-											<tab.icon size={16} strokeWidth={2} />
-											<span class="flex-1">{tab.label}</span>
-											{#if tab.badge}
-												<span
-													class="text-xs font-mono text-[var(--text-muted)]"
-													>{tab.badge}</span
-												>
-											{/if}
-										</DropdownMenu.Item>
-									{/each}
-								</DropdownMenu.Content>
-							</DropdownMenu.Portal>
-						</DropdownMenu.Root>
-					{/if}
+											>
+												<tab.icon size={16} strokeWidth={2} />
+												<span class="flex-1">{tab.label}</span>
+												{#if tab.badge}
+													<span
+														class="text-xs font-mono text-[var(--text-muted)]"
+														>{tab.badge}</span
+													>
+												{/if}
+											</DropdownMenu.Item>
+										{/each}
+									</DropdownMenu.Content>
+								</DropdownMenu.Portal>
+							</DropdownMenu.Root>
+						{/if}
+					</div>
 				</div>
 
 				<!-- Overview Tab -->
@@ -1321,9 +1444,8 @@
 						tasksDone={tasksArray.filter((t) => t.status === 'completed').length}
 						tasksTotal={tasksArray.length}
 						onNavigate={(tab, at) => {
-							activeTab = tab;
+							openTab(tab);
 							if (at) {
-								timelineView = 'conversation';
 								focusAt = at;
 							}
 						}}
@@ -1336,77 +1458,83 @@
 					aria-label={tabLabel('timeline')}
 					class="animate-fade-in"
 				>
-					<div class="space-y-4">
-						<div class="flex flex-wrap items-start justify-between gap-4">
-							<div>
-								<h2 class="text-lg font-semibold text-[var(--text-primary)]">
-									{timelineView === 'log' ? 'Event log' : 'Conversation'}
-								</h2>
-								<p class="text-sm text-[var(--text-muted)]">
-									{#if timelineView === 'conversation'}
-										Each prompt, the work it took, and Claude's answer
-									{:else if isTailing && timelineEventCount > TAIL_COUNT}
-										Showing {TAIL_COUNT} of {timelineEventCount} events
-									{:else}
-										Every event in this {entityLabel}, in order
-									{/if}
-								</p>
-							</div>
+					<h2 class="sr-only">Conversation</h2>
+					{#if !tabLoaded.timeline}
+						{@render tabSkeleton('Loading timeline')}
+					{:else if timelineEvents.length > 0}
+						<ConversationTurns
+							events={timelineEvents}
+							running={turnRunning}
+							{waitingFor}
+							terminalSessionId={liveStatus?.can_focus_terminal
+								? liveStatus.session_id
+								: null}
+							bind:place
+							{shownNotices}
+							{currentAgentId}
+							{projectPath}
+							projectEncoded={encodedName}
+							{sessionSlug}
+							{focusAt}
+							onFocused={() => (focusAt = null)}
+						/>
+					{:else}
+						<EmptyState
+							icon={Clock}
+							title="No timeline events available"
+							description="Timeline events will appear here as they occur"
+						/>
+					{/if}
+				</Tabs.Content>
 
-							<div class="flex items-center gap-2">
-								<SegmentedControl
-									options={timelineViewOptions}
-									value={timelineView}
-									size="sm"
-									aria-label="Conversation view"
-									onchange={(v) => {
-										if (v === 'conversation' || v === 'log') timelineView = v;
-									}}
-								/>
-								{#if timelineView === 'log' && isCurrentlyLive && timelineEvents.length > 0}
-									<button
-										onclick={toggleTailing}
-										class="
+				<!-- Event Log Tab -->
+				<Tabs.Content value="log" aria-label={tabLabel('log')} class="animate-fade-in">
+					<h2 class="sr-only">Event log</h2>
+					<!-- Built on first opening, then kept, with its search and filters -->
+					{#if logOpened}
+						<!-- Still tailing when the session ends: the button is the way to the whole log -->
+						{#if (isCurrentlyLive || isTailing) && timelineEvents.length > 0}
+							<div
+								class="mb-4 flex min-h-8 flex-wrap items-center justify-end gap-x-4 gap-y-2"
+							>
+								{#if isTailing && timelineEventCount > TAIL_COUNT}
+									<p class="text-sm text-[var(--text-muted)]">
+										Last {TAIL_COUNT} of {timelineEventCount} events
+									</p>
+								{/if}
+								{#if turnRunning && !waitingFor}<WorkingLine />{/if}
+								<button
+									onclick={toggleTailing}
+									class="
 										inline-flex items-center gap-1.5 px-3 py-1.5
 										text-xs font-medium rounded-[var(--radius-md)] border
 										transition-all duration-150 shrink-0
 										{isTailing
-											? 'bg-[var(--success-subtle)] border-[var(--success)]/50 text-[var(--success)]'
-											: 'bg-[var(--bg-base)] border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--success)]/30 hover:bg-[var(--success-subtle)]/50'}
+										? 'bg-[var(--success-subtle)] border-[var(--success)]/50 text-[var(--success)]'
+										: 'bg-[var(--bg-base)] border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--success)]/30 hover:bg-[var(--success-subtle)]/50'}
 									"
-										title={isTailing
-											? 'Showing last 3 events - click to show all'
-											: 'Click to show only last 3 events'}
-										aria-pressed={isTailing}
-									>
-										<ArrowDown
-											size={14}
-											strokeWidth={2}
-											class={isTailing ? 'animate-pulse' : ''}
-										/>
-										<span>Tail Events</span>
-									</button>
-								{/if}
+									title={isTailing
+										? 'Showing last 3 events - click to show all'
+										: 'Click to show only last 3 events'}
+									aria-pressed={isTailing}
+								>
+									<ArrowDown
+										size={14}
+										strokeWidth={2}
+										class={isTailing ? 'animate-pulse' : ''}
+									/>
+									<span>Tail Events</span>
+								</button>
 							</div>
-						</div>
-
+						{/if}
 						{#if !tabLoaded.timeline}
-							{@render tabSkeleton('Loading timeline')}
-						{:else if timelineEvents.length > 0 && timelineView === 'conversation'}
-							<ConversationTurns
-								events={timelineEvents}
-								isLive={isCurrentlyLive}
-								{currentAgentId}
-								{projectPath}
-								projectEncoded={encodedName}
-								{sessionSlug}
-								{focusAt}
-								onFocused={() => (focusAt = null)}
-							/>
+							{@render tabSkeleton('Loading events')}
 						{:else if timelineEvents.length > 0}
 							<TimelineRail
-								events={timelineEvents}
+								events={logEvents}
+								active={activeTab === 'log'}
 								isLive={isCurrentlyLive}
+								running={turnRunning && !waitingFor}
 								{isTailing}
 								onToggleTailing={toggleTailing}
 								{currentAgentId}
@@ -1431,7 +1559,7 @@
 								description="Timeline events will appear here as they occur"
 							/>
 						{/if}
-					</div>
+					{/if}
 				</Tabs.Content>
 
 				<!-- Tasks Tab -->

@@ -13,10 +13,15 @@
 	import EventDetailTitle from './EventDetailTitle.svelte';
 	import EventDetailBody from './EventDetailBody.svelte';
 	import { buildAgentHref, getDisplayTitle, isEventExpandable } from './timeline-display';
+	import WorkingLine from './WorkingLine.svelte';
 
 	interface Props {
 		events: TimelineEvent[];
 		isLive?: boolean;
+		/** Claude is still working: the log has no end yet */
+		running?: boolean;
+		/** False while the log is kept behind another tab: Cmd+K is then not its own */
+		active?: boolean;
 		isTailing?: boolean;
 		onToggleTailing?: () => void;
 		/** Current agent ID - when set, events from this agent won't show subagent badges */
@@ -41,6 +46,8 @@
 	let {
 		events,
 		isLive = false,
+		running = false,
+		active = true,
 		isTailing = false,
 		onToggleTailing,
 		currentAgentId = null,
@@ -256,10 +263,10 @@
 	let containerRef = $state<HTMLDivElement | null>(null);
 	let timelineContentRef = $state<HTMLDivElement | null>(null);
 
-	// Setup Cmd+K and initial scroll
-	onMount(() => {
-		// Register Cmd+K to focus the timeline search input
-		const unregisterCtrlK = keyboardOverrides.registerCtrlK(() => {
+	// Cmd+K focuses the timeline search input
+	$effect(() => {
+		if (!active) return;
+		return keyboardOverrides.registerCtrlK(() => {
 			const searchEl =
 				containerRef?.querySelector<HTMLInputElement>('[data-timeline-search]');
 			if (searchEl) {
@@ -267,7 +274,10 @@
 				searchEl.select();
 			}
 		});
+	});
 
+	// Setup initial scroll
+	onMount(() => {
 		// Initialize previous state tracking
 		prevEventsLength = events.length;
 		prevIsTailing = isTailing;
@@ -281,7 +291,6 @@
 		}
 
 		return () => {
-			unregisterCtrlK();
 			if (initTimeout) clearTimeout(initTimeout);
 			if (userScrollTimeout) clearTimeout(userScrollTimeout);
 			if (scrollRafId) cancelAnimationFrame(scrollRafId);
@@ -354,7 +363,7 @@
 			onClear={timeline.clearFilters}
 			searchQuery={timeline.searchQuery}
 			onSearchChange={timeline.setSearchQuery}
-			class="mb-6 z-20 lg:sticky lg:top-14"
+			class="mb-6 z-20 lg:sticky lg:top-[var(--pinned,3.5rem)]"
 		/>
 
 		<!-- A long session has thousands of cards; this is the way past them for keyboard users -->
@@ -420,7 +429,7 @@
 			tabindex="-1"
 			class="mt-2 pl-2 text-xs text-[var(--text-muted)] focus:outline-none focus-visible:underline"
 		>
-			End of timeline
+			{#if running}<WorkingLine />{:else}End of timeline{/if}
 		</p>
 	</div>
 {/if}

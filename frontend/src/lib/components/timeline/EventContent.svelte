@@ -12,14 +12,17 @@
 	interface Props {
 		event: TimelineEvent;
 		searchQuery?: string;
+		/** No grey box around the text, and line breaks kept as the terminal shows them; the caller gives the ground and the type size */
+		plain?: boolean;
 	}
 
-	let { event, searchQuery = '' }: Props = $props();
+	let { event, searchQuery = '', plain = false }: Props = $props();
 
 	let isCopied = $state(false);
 
 	// A body can be hundreds of thousands of characters; lay out only the start until asked.
-	const RENDER_LIMIT = 6000;
+	// The conversation skips drawing what is off screen, and browser find has to reach the text.
+	const RENDER_LIMIT = $derived(plain ? 60_000 : 6000);
 
 	let showAllFor = $state<string | null>(null);
 	const showAll = $derived(showAllFor === event.id);
@@ -54,7 +57,10 @@
 			sections.map((s) =>
 				s.format === 'markdown'
 					? sanitizeEventHtml(
-							marked.parse(s.content, { async: false, breaks: s.keepBreaks === true })
+							marked.parse(s.content, {
+								async: false,
+								breaks: plain || s.keepBreaks === true
+							})
 						)
 					: ''
 			)
@@ -72,7 +78,7 @@
 	}
 </script>
 
-<div class="rounded bg-[var(--bg-muted)]/50 p-3 relative">
+<div class="relative {plain ? '' : 'rounded bg-[var(--bg-muted)]/50 p-3'}">
 	<button
 		class="
 			md-global-copy
