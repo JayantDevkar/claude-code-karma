@@ -31,6 +31,7 @@ from routers import (  # noqa: E402
     desktop_app,
     docs,
     extra_roots,
+    factory,
     history,
     hooks,
     live_sessions,
@@ -47,6 +48,7 @@ from routers import (  # noqa: E402
     works,
 )
 from routers import settings as settings_router  # noqa: E402
+from services import factory_sources  # noqa: E402
 
 # Configure logging
 logging.basicConfig(
@@ -131,6 +133,9 @@ async def lifespan(app: FastAPI):
     yield
 
     # Shutdown
+    # Here and not at exit, which waits for the pool's threads first
+    factory_sources.shutdown()
+
     if reconciler_task is not None:
         reconciler_task.cancel()
         logger.info("Session reconciler cancelled")
@@ -216,6 +221,7 @@ app.include_router(extra_roots.router)
 app.include_router(desktop_app.router)
 app.include_router(system_cron.router)  # ADDITIVE: Linux crontab view at /cron/system
 app.include_router(works.router)
+app.include_router(factory.router)
 
 
 @app.get("/")

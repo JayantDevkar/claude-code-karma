@@ -65,6 +65,15 @@ api/
 │   ├── agent_registry.py         # Subagent names, types and colours (meta.json)
 │   ├── works_activity.py         # What each live session of a Work is doing or waiting on
 │   ├── works_diary.py            # What a Work's sessions did and left behind (local-agent diary)
+│   ├── factory_cli.py            # The only commands the factory view may run, and how they are stopped
+│   ├── factory_record.py         # Reads a Work's factory record, read-only
+│   ├── factory_rules.py          # How a record's questions, card, steps and pull requests stand
+│   ├── factory_models.py         # The shapes of the factory view
+│   ├── factory_live.py           # Which leads, agents and managers count as alive
+│   ├── factory_needs.py          # What needs the user
+│   ├── factory_unread.py         # What could not be read or is too old to trust
+│   ├── factory_join.py           # Joins the factory's sources into one view; pure
+│   ├── factory_sources.py        # Refreshes those sources in the background and caches their answers
 │   ├── session_folder.py         # The folder a session worked in (resume and Continue)
 │   ├── live_phrases.py           # A pending tool call as a short phrase; what a session waits on
 │   ├── timeline_parsing.py       # Text parsers for message and notification wrappers
@@ -163,6 +172,7 @@ Real-time state tracked in `~/.claude_karma/live-sessions/{slug}.json` via Claud
 | `/settings` | User preferences; `PUT /settings/` saves only the keys the settings page edits, and only from Karma's own dashboard (Origin in `CLAUDE_KARMA_RC_TRUSTED_ORIGINS`, `X-Karma-Dashboard: 1` header) |
 | `/skills` | Skill usage tracking |
 | `/works` | Works from local-agent with their record, questions and flags (read-only); what a Work's live sessions do (`/works/{key}/activity`), what was done and left behind (`/works/{key}/diary`), a task's raw text (`/works/{key}/tasks/{task_id}`); `POST /works/{key}/continue-in-terminal` |
+| `/factory` | What needs the user across the factory's Works, and who works on what (`/factory/view`, read-only) |
 | `/desktop-app` | Install/manage the native desktop launcher — `GET status`, `POST install`, `PUT autostart`, `DELETE install` (localhost-only) |
 
 ### Key Endpoints
@@ -184,6 +194,7 @@ Real-time state tracked in `~/.claude_karma/live-sessions/{slug}.json` via Claud
 | GET | `/works/{key}/diary` | What a Work's sessions did and left behind (`?refresh=true` skips the 60 s cache) |
 | GET | `/works/{key}/tasks/{task_id}` | A task's raw request and reply |
 | POST | `/works/{key}/continue-in-terminal` | For a Work whose listed lead is not running: raise the lead if it turns out to be running, else open a terminal in the lead's folder and type `claude 'continue work for KEY'`; a listed lead that is busy or idle gets 409 and nothing is raised (macOS only; only from Karma's own dashboard on this machine: trusted Origin, `X-Karma-Works: 1` header, loopback caller) |
+| GET | `/factory/view` | What needs the user across the factory's Works, and who works on what; read-only; runs no factory command that writes |
 
 ## Core Classes
 
