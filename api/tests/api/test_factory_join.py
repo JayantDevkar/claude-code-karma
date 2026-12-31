@@ -8,8 +8,28 @@ from pydantic import ValidationError
 
 from services import factory_join
 from services.factory_cli import Ran
-from services.factory_join import agent_view, lead_state, manager_view, parse_at, parse_clock
-from services.factory_models import AgentView, ManagerView, Sourced
+from services.factory_join import (
+    agent_view,
+    lead_state,
+    manager_view,
+    parse_at,
+    parse_clock,
+    rows_for,
+    short_name,
+    stage_for,
+)
+from services.factory_models import (
+    AgentView,
+    Inputs,
+    ManagerView,
+    Need,
+    NextView,
+    Reading,
+    Sourced,
+    StageView,
+)
+from services.factory_needs import work_facts
+from tests.api.factory_fixtures import SESSION_ID, board, host, item, items, sourced, work
 
 NOW = datetime(2026, 12, 31, 12, 0, tzinfo=timezone.utc)
 
@@ -427,3 +447,345 @@ def test_clock_month_day_takes_the_local_year(monkeypatch):
     time.tzset()
     got = parse_clock("last check: 01-01 01:00", NOW)
     assert got == datetime(2026, 12, 31, 11, 0, tzinfo=timezone.utc)
+
+
+PULL = ("acme/zqx-app", 7)
+OTHER = ("acme/zqx-app", 8)
+
+
+def entry(**body) -> dict:
+    return item("entry", needs=[], pick="1", **body)
+
+
+def approved(**body) -> dict:
+    made = item("approved", role="tool", sent_at=ago(60), **body)
+    made["body"]["line"] = "yes"
+    return made
+
+
+def pr(stage="pull request", number=7, **body) -> dict:
+    return item("report", stage=stage, pull={"repo": "acme/zqx-app", "number": number}, **body)
+
+
+def inputs(works=(), records=None, hosts=None, diaries=None) -> Inputs:
+    return Inputs(
+        now=NOW,
+        installed=True,
+        board=sourced(board(*works)),
+        manager_find=Sourced(),
+        manager_notes=None,
+        records=records or {},
+        diaries=diaries or {},
+        hosts=hosts or {},
+        reading=[],
+    )
+
+
+def facts_of(*dicts, state="busy", hosts=None, reading=None):
+    one = work("ZQX-104", state=state)
+    reading = reading or Reading(state="read", items=items(*dicts))
+    inp = inputs([one], {"ZQX-104": reading}, hosts)
+    return work_facts(one, inp), inp
+
+
+def stage_of(*dicts, **given):
+    got = stage_for(*facts_of(*dicts, **given))
+    return got.step, got.known, got.note
+
+
+def answered(state="OPEN", draft=True, age=0.0) -> Sourced:
+    return sourced(host(state, draft), age)
+
+
+@pytest.mark.parametrize(
+    ("dicts", "hosts", "expected"),
+    [
+        ((), {}, (0, False, "none")),
+        ((entry(),), {}, (1, True, "none")),
+        ((entry(), approved()), {}, (3, True, "none")),
+        ((entry(), approved(), pr()), {PULL: answered()}, (4, True, "none")),
+        ((entry(), approved(), pr()), {PULL: answered(draft=False)}, (5, True, "none")),
+        ((entry(), approved(), pr()), {PULL: answered("MERGED", False)}, (6, True, "none")),
+        ((entry(), approved(), pr("main")), {}, (6, True, "none")),
+    ],
+    ids=["handed over", "scoped", "building", "draft", "review", "host merged", "main"],
+)
+def test_each_stage_step(dicts, hosts, expected):
+    assert stage_of(*dicts, hosts=hosts) == expected
+
+
+def test_no_reading_of_the_record_is_not_read():
+    lost = Reading(state="not_read", why="locked")
+    assert stage_of(reading=lost) == (0, False, "not_read")
+    assert stage_of(reading=Reading(state="none")) == (0, False, "none")
+
+
+@pytest.mark.parametrize(
+    "hosts",
+    [
+        {},
+        {PULL: Sourced(why="exited 1")},
+        {PULL: answered(draft=False, age=241)},
+        {PULL: answered("MERGED", False, age=241)},
+        {PULL: answered("CLOSED", age=241)},
+        {PULL: sourced({"state": "OPEN"})},
+    ],
+    ids=["absent", "failed", "old open", "old merged", "old closed", "no draft flag"],
+)
+def test_a_pull_request_the_host_did_not_answer_for_stops_at_draft(hosts):
+    assert stage_of(entry(), approved(), pr(), hosts=hosts) == (4, True, "not_read")
+
+
+def test_a_host_answer_of_240_seconds_is_still_used():
+    hosts = {PULL: answered(draft=False, age=240)}
+    assert stage_of(entry(), approved(), pr(), hosts=hosts) == (5, True, "none")
+
+
+def test_note_closed():
+    hosts = {PULL: answered("CLOSED")}
+    assert stage_of(entry(), approved(), pr(), hosts=hosts) == (4, True, "closed")
+
+
+def test_note_held():
+    assert stage_of(entry(), item("card-held")) == (1, True, "held")
+
+
+def test_note_choice_open():
+    open_choice = item("entry", needs=[], not_ready="which harbour")
+    assert stage_of(open_choice, approved()) == (1, True, "choice_open")
+
+
+@pytest.mark.parametrize(
+    ("card", "note"),
+    [
+        ((item("entry", needs=[]), item("card-held")), "held"),
+        ((item("entry", needs=[], not_ready="which harbour"), approved()), "choice_open"),
+    ],
+)
+def test_a_held_or_open_card_does_not_lower_a_reported_pull_request(card, note):
+    hosts = {PULL: answered(draft=False)}
+    assert stage_of(*card, pr(), hosts=hosts) == (5, True, note)
+
+
+def test_note_in_advance():
+    assert stage_of(approved(advance=True)) == (0, False, "in_advance")
+    assert stage_of(approved()) == (0, False, "none")
+    assert stage_of(entry(), approved(advance=True)) == (3, True, "none")
+
+
+def test_note_stopped_only_while_building():
+    assert stage_of(entry(), approved(), state="not running") == (3, True, "stopped")
+    assert stage_of(entry(), state="not running") == (1, True, "none")
+
+
+def test_note_priority_not_read_over_held():
+    assert stage_of(entry(), item("card-held"), pr()) == (4, True, "not_read")
+
+
+def test_note_priority_closed_over_held():
+    hosts = {PULL: answered("CLOSED")}
+    got = stage_of(entry(), item("card-held"), pr(), hosts=hosts)
+    assert got == (4, True, "closed")
+
+
+def test_note_priority_not_read_over_closed():
+    hosts = {PULL: answered("CLOSED")}
+    got = stage_of(entry(), approved(), pr(), pr(number=8), hosts=hosts)
+    assert got == (4, True, "not_read")
+
+
+def test_two_pull_requests_follow_the_one_furthest_back():
+    hosts = {PULL: answered("MERGED", False), OTHER: answered()}
+    f, inp = facts_of(entry(), approved(), pr(), pr(number=8), hosts=hosts)
+    got = stage_for(f, inp)
+    assert (got.step, got.prs, got.note) == (4, 2, "none")
+
+
+def test_entry_newer_comes_from_the_card():
+    assert stage_for(*facts_of(approved(), entry())).entry_newer
+    assert not stage_for(*facts_of(entry(), approved())).entry_newer
+
+
+def commit_only() -> dict:
+    return item("report", stage="main", commit="abc1234")
+
+
+def test_a_commit_on_main_with_no_pull_request_is_merged():
+    assert stage_of(entry(), approved(), commit_only()) == (6, True, "none")
+    hosts = {PULL: answered()}
+    got = stage_of(entry(), approved(), commit_only(), pr(), hosts=hosts)
+    assert got == (4, True, "none")
+
+
+@pytest.mark.parametrize(
+    ("dicts", "expected"),
+    [
+        ((entry(),), 1),
+        ((entry(), approved()), 3),
+        ((entry(), approved(), pr("main")), 4),
+        ((entry(), approved(), commit_only()), 4),
+    ],
+)
+def test_an_unreadable_pull_request_caps_the_step(dicts, expected):
+    bad = item("report", stage="pull request", pull={"repo": "zqx"})
+    got = stage_of(*dicts, bad, state="not running")
+    assert got == (expected, True, "not_read")
+
+
+def row_inputs(*works, records=None, **given):
+    records = records or {}
+    for one in works:
+        records.setdefault(one.get("key", ""), Reading(state="none"))
+    inp = inputs(works, records, **given)
+    return [work_facts(one, inp) for one in works], inp
+
+
+def need(key: str, handle: str = "") -> Need:
+    return Need(
+        id=f"card:{key}:{handle}",
+        handle=handle or f"{key} card",
+        kind="card",
+        act="Approve the handover card",
+        work_key=key,
+        work_name="Tide gauges",
+        since=None,
+        since_known=False,
+        goes_to="Tell the manager",
+        blocks=False,
+        confirmed=True,
+    )
+
+
+def rows_of(*works, needs=(), **given):
+    facts, inp = row_inputs(*works, **given)
+    return rows_for(facts, list(needs), inp)
+
+
+def test_row_for_live_leads_and_for_works_with_a_need_only():
+    works = [
+        work("ZQX-101", state="not running"),
+        work("ZQX-102", state="not running"),
+        work("ZQX-103", state="idle"),
+        work("ZQX-104", state="busy"),
+        work("ZQX-105", state="waiting"),
+        work("ZQX-106", state="odd"),
+        work("ZQX-107", state="busy"),
+    ]
+    rows, more = rows_of(*works, needs=[need("ZQX-102")])
+    assert [row.work_key[-3:] for row in rows] == ["102", "104", "107", "105", "103", "106"]
+    assert more == 0
+
+
+def test_rows_with_a_need_follow_the_order_of_their_first_need():
+    works = [work(f"ZQX-10{n}") for n in (4, 5)]
+    needs = [need("ZQX-105", "ZQX-105 1"), need("ZQX-104"), need("ZQX-105", "ZQX-105 2")]
+    rows, _ = rows_of(*works, needs=needs)
+    assert [row.work_key for row in rows] == ["ZQX-105", "ZQX-104"]
+    assert rows[0].next.text == "ZQX-105 1"
+
+
+def test_rows_with_a_need_are_never_folded_away():
+    works = [work(f"ZQX-{n}") for n in range(101, 113)]
+    needs = [need(f"ZQX-{n}") for n in range(102, 113)]
+    rows, more = rows_of(*works, needs=needs)
+    assert [row.work_key for row in rows] == [n.work_key for n in needs]
+    assert more == 1
+
+
+def test_ten_live_leads_fold_one():
+    rows, more = rows_of(*[work(f"ZQX-{n}") for n in range(101, 111)])
+    assert (len(rows), more, rows[-1].work_key) == (9, 1, "ZQX-109")
+
+
+@pytest.mark.parametrize(
+    ("title", "name"),
+    [
+        ("Tide gauges", "Tide gauges"),
+        ("a" * 40, "a" * 40),
+        (
+            "Tide gauges for the whole northern coast and its islands",
+            "Tide gauges for the whole northern coast…",
+        ),
+        (
+            "Tide gauges for every harbour on the northern coast",
+            "Tide gauges for every harbour on the…",
+        ),
+        ("b" * 50, "b" * 40 + "…"),
+        ("", ""),
+    ],
+)
+def test_short_name_cuts_at_a_word(title, name):
+    assert short_name(title) == name
+
+
+def test_next_is_the_first_need_then_needs_a_lead_then_the_usual_step():
+    building = Reading(state="read", items=items(entry(), approved()))
+    merged = Reading(state="read", items=items(entry(), pr("main")))
+
+    def next_of(state="busy", reading=building, needs=()):
+        one = work("ZQX-104", state=state)
+        rows, _ = rows_of(one, needs=needs, records={"ZQX-104": reading})
+        return rows[0].next.text, rows[0].next.need_id, rows[0].next.inferred
+
+    first = need("ZQX-104")
+    assert next_of("not running", needs=[first]) == ("ZQX-104 card", first.id, False)
+    assert next_of() == ("draft pull request", None, True)
+    assert next_of(reading=merged) == ("not known", None, False)
+    assert next_of(reading=Reading(state="none")) == ("not known", None, False)
+
+
+def test_an_ended_lead_with_no_need_needs_a_lead():
+    stage = StageView(step=3, known=True, note="stopped", prs=0, entry_newer=False)
+    got = factory_join._next("ended", stage, None)
+    assert got == NextView(text="needs a lead", need_id=None, inferred=False)
+
+
+def test_later_lists_after_steps():
+    steps = [
+        {"what": "Sign in", "check": "a", "when": "now"},
+        {"what": "Flip the switch", "check": "b", "when": "after"},
+        {"what": "Tell Robin", "check": "c", "when": "after", "state": "ok"},
+    ]
+    reading = Reading(state="read", items=items(item("entry", needs=steps)))
+    rows, _ = rows_of(work("ZQX-104"), records={"ZQX-104": reading})
+    assert rows[0].later == ["Flip the switch"]
+
+
+def test_yes_given_is_counted_on_the_row():
+    asked = [item("question", id=f"q{n}", number=n) for n in (1, 2, 3)]
+    grants = [item("grant", ref=f"q{n}") for n in (1, 2)]
+    reading = Reading(state="read", items=items(*asked, *grants))
+    rows, _ = rows_of(work("ZQX-104"), records={"ZQX-104": reading})
+    assert rows[0].yes_given == 2
+
+
+def test_session_that_is_not_a_uuid_is_dropped():
+    rows, _ = rows_of(work("ZQX-104", session="../zqx"), work("ZQX-105"))
+    assert [row.lead.session for row in rows] == [None, SESSION_ID]
+
+
+def test_the_lead_says_why_it_is_not_known_or_that_it_is_at_a_prompt():
+    wrote = {"ZQX-104": diary(agent(last=10))}
+    works = [work("ZQX-104", state="not running"), work("ZQX-105", state="waiting")]
+    rows, _ = rows_of(*works, diaries=wrote)
+    seen = {r.work_key: r.lead for r in rows}
+    stale, prompt = seen["ZQX-104"], seen["ZQX-105"]
+    assert (stale.state, stale.stale, stale.at_prompt) == ("not_known", True, False)
+    assert stale.raw_state == "not running"
+    assert (prompt.stale, prompt.at_prompt) == (False, True)
+    assert rows[1].agent.state == "working" and rows[0].agent.state == "not_known"
+
+
+def test_a_board_work_with_missing_keys_still_makes_a_row():
+    rows, more = rows_of({"key": "ZQX-104"}, {})
+    by_key = {row.work_key: row for row in rows}
+    one = by_key["ZQX-104"]
+    assert (one.name, one.title, one.repo, one.lead.raw_state) == ("ZQX-104", "ZQX-104", "", "")
+    assert by_key[""].record == "not_read" and more == 0
+
+
+def test_the_repo_is_the_leads_then_the_first_listed():
+    own = work("ZQX-104", repos=("zqx-web",))
+    own["lead"] = {**own["lead"], "repo": "zqx-app"}
+    rows, _ = rows_of(own, work("ZQX-105", repos=("zqx-web", "zqx-app")))
+    assert [row.repo for row in rows] == ["zqx-app", "zqx-web"]

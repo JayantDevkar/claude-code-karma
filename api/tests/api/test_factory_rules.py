@@ -548,3 +548,14 @@ def test_a_main_report_naming_neither_pull_nor_commit_goes_to_bad():
 def test_has_entry():
     assert has_entry(items(parked(A), listing())) is True
     assert has_entry(items(parked(A))) is False
+
+
+def test_a_main_report_with_a_commit_alone_is_noted():
+    alone = item("report", stage="main", commit="abc1234", id="m1")
+    assert pulls(items(alone)).main_without_pull
+    assert not pulls(items(alone, item("withdrawn", ref="m1"))).main_without_pull
+    assert not pulls(items(report("main", commit="abc1234"))).main_without_pull
+    assert not pulls(items(item("report", stage="main"))).main_without_pull
+    assert not pulls(
+        items(item("report", stage="pull request", commit="abc1234"))
+    ).main_without_pull

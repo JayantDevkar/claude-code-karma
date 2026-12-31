@@ -246,6 +246,7 @@ def pulls(items: list[Item]) -> Pulls:
     withdrawn = {one.ref for one in ordered if one.kind == "withdrawn"}
     found: dict[tuple[str, int], Pull] = {}
     bad: list[str] = []
+    main_without_pull = False
     for one in ordered:
         stage = one.body.get("stage")
         if one.kind != "report" or one.id in withdrawn or stage not in ("pull request", "main"):
@@ -253,7 +254,9 @@ def pulls(items: list[Item]) -> Pulls:
         given = one.body.get("pull")
         # A `main` report may name a commit alone
         if given is None and stage == "main":
-            if not one.body.get("commit"):
+            if one.body.get("commit"):
+                main_without_pull = True
+            else:
                 bad.append(f"report {one.id}: names no pull request or commit")
             continue
         repo, number = (
@@ -264,7 +267,7 @@ def pulls(items: list[Item]) -> Pulls:
             found[key] = Pull(repo=key[0], number=number, stage=stage, since=one.at)
         else:
             bad.append(f"report {one.id}: {given!r}")
-    return Pulls(found=list(found.values()), bad=bad)
+    return Pulls(found=list(found.values()), bad=bad, main_without_pull=main_without_pull)
 
 
 def has_entry(items: list[Item]) -> bool:

@@ -96,6 +96,7 @@ class Pulls(BaseModel):
 
     found: list[Pull] = []
     bad: list[str] = []
+    main_without_pull: bool = False
 
 
 LeadState = Literal["working", "idle", "waits_for_you", "ended", "not_known"]
