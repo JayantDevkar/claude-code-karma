@@ -1,5 +1,6 @@
 """The shapes of the factory view."""
 
+from datetime import datetime
 from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict
@@ -95,3 +96,187 @@ class Pulls(BaseModel):
 
     found: list[Pull] = []
     bad: list[str] = []
+
+
+LeadState = Literal["working", "idle", "waits_for_you", "ended", "not_known"]
+
+
+class ManagerView(BaseModel):
+    """Whether the manager session runs, and when it says it last checked."""
+
+    model_config = ConfigDict(frozen=True)
+
+    state: Literal["watching", "quiet", "stopped", "not_known"]
+    name: str = ""
+    last_check: Optional[datetime] = None
+    says: Literal[True] = True
+
+
+class PullRef(BaseModel):
+    """The pull request that a need is about."""
+
+    model_config = ConfigDict(frozen=True)
+
+    repo: str
+    number: int
+    state: Literal["draft", "open", "not_read"]
+    link: str
+
+
+class Need(BaseModel):
+    """One thing that needs the user."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    handle: str
+    kind: Literal["card", "step", "review", "yes", "choice", "prompt", "unstored"]
+    act: str
+    work_key: str
+    work_name: str
+    since: Optional[datetime]
+    since_known: bool
+    goes_to: str
+    blocks: bool
+    confirmed: bool
+    pick: str = ""
+    pr: Optional[PullRef] = None
+
+
+class LeadView(BaseModel):
+    """The lead session of a Work."""
+
+    model_config = ConfigDict(frozen=True)
+
+    state: LeadState
+    raw_state: str
+    session: Optional[str]
+    stale: bool
+    at_prompt: bool
+
+
+class StageView(BaseModel):
+    """How far a Work has come."""
+
+    model_config = ConfigDict(frozen=True)
+
+    step: int
+    known: bool
+    note: Literal["none", "in_advance", "held", "choice_open", "stopped", "closed", "not_read"]
+    prs: int
+    entry_newer: bool
+
+
+class AgentView(BaseModel):
+    """The agents under a lead."""
+
+    model_config = ConfigDict(frozen=True)
+
+    state: Literal["working", "none", "not_known"]
+    role: str = ""
+    since: Optional[datetime] = None
+    last_wrote: Optional[datetime] = None
+    more: int = 0
+
+
+class NextView(BaseModel):
+    """What comes next for a Work."""
+
+    model_config = ConfigDict(frozen=True)
+
+    text: str
+    need_id: Optional[str]
+    inferred: bool
+
+
+class Row(BaseModel):
+    """One Work on the page."""
+
+    model_config = ConfigDict(frozen=True)
+
+    work_key: str
+    name: str
+    title: str
+    repo: str
+    record: Literal["read", "none", "not_read"]
+    lead: LeadView
+    stage: StageView
+    agent: AgentView
+    next: NextView
+    later: list[str]
+    yes_given: int
+
+
+class Unchecked(BaseModel):
+    """Asks of a resting Work that name no stored question."""
+
+    model_config = ConfigDict(frozen=True)
+
+    work_key: str
+    work_name: str
+    count: int
+
+
+class Resting(BaseModel):
+    """The open Works with no row."""
+
+    model_config = ConfigDict(frozen=True)
+
+    works: int
+    unchecked: list[Unchecked]
+    works_not_read: int
+
+
+class NotRead(BaseModel):
+    """A source that could not be read, and why."""
+
+    model_config = ConfigDict(frozen=True)
+
+    source: Literal["board", "needs", "record", "code host", "lead", "manager"]
+    work_key: Optional[str]
+    why: str
+
+
+class FactoryView(BaseModel):
+    """The whole answer of the factory view."""
+
+    model_config = ConfigDict(frozen=True)
+
+    read_at: datetime
+    installed: bool
+    works: Optional[int]
+    reading: list[str]
+    not_read: list[NotRead]
+    sources: dict[str, datetime]
+    manager: ManagerView
+    needs: list[Need]
+    rows: list[Row]
+    more_rows: int
+    resting: Resting
+    setup_cards: Literal["not_visible"] = "not_visible"
+
+
+class Sourced(BaseModel):
+    """One source's answer, the time of its last success, and its last failure."""
+
+    model_config = ConfigDict(frozen=True)
+
+    value: Any = None
+    good_at: Optional[datetime] = None
+    why: str = ""
+
+
+class Inputs(BaseModel):
+    """Everything the view is joined from."""
+
+    model_config = ConfigDict(frozen=True)
+
+    now: datetime
+    installed: bool
+    board: Sourced
+    manager_find: Sourced
+    manager_notes: Optional[str]
+    records: dict[str, Reading]
+    diaries: dict[str, Sourced]
+    hosts: dict[tuple[str, int], Sourced]
+    reading: list[str]
