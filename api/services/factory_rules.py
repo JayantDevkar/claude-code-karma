@@ -253,6 +253,8 @@ def pulls(items: list[Item]) -> Pulls:
         given = one.body.get("pull")
         # A `main` report may name a commit alone
         if given is None and stage == "main":
+            if not one.body.get("commit"):
+                bad.append(f"report {one.id}: names no pull request or commit")
             continue
         repo, number = (
             (given.get("repo"), given.get("number")) if isinstance(given, dict) else (None, None)

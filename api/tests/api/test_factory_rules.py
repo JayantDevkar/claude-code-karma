@@ -1,4 +1,4 @@
-"""A factory question's state and a Work's card state, from its record."""
+"""A factory Work's questions, card, steps and pull requests, from its record."""
 
 import pytest
 
@@ -403,11 +403,8 @@ def test_a_dropped_steps_number_is_never_given_again():
 
 
 def test_steps_are_numbered_in_id_order_not_list_order():
-    record = items(listing(A), parked(B), listing(A))
-    assert [(one.number, one.what) for one in steps(record[::-1])] == [
-        (1, A["what"]),
-        (2, B["what"]),
-    ]
+    record = items(listing(A, B), listing(B))
+    assert [(one.number, one.what) for one in steps(record[::-1])] == [(2, B["what"])]
 
 
 def test_a_parked_need_stays_when_a_later_entry_leaves_it_out():
@@ -499,9 +496,14 @@ def test_main_report_marks_it_merged():
     assert (one.stage, one.since) == ("main", "2026-12-30T10:01:00.000Z")
 
 
+def test_pull_request_stage_is_taken_in_id_order_not_list_order():
+    record = items(report("pull request"), report("main"))
+    assert [one.stage for one in pulls(record[::-1]).found] == ["main"]
+
+
 def test_a_newer_pull_request_report_after_main_is_a_pull_request_again():
     record = items(report("pull request"), report("main"), report("pull request", again=True))
-    assert [one.stage for one in pulls(record[::-1]).found] == ["pull request"]
+    assert [one.stage for one in pulls(record).found] == ["pull request"]
 
 
 def test_repos_differing_only_by_case_are_one_pull_request():
@@ -536,6 +538,11 @@ def test_an_unreadable_pull_never_raises_and_a_branch_report_is_no_pull():
         )
     )
     assert read.found == [] and len(read.bad) == 3
+
+
+def test_a_main_report_naming_neither_pull_nor_commit_goes_to_bad():
+    read = pulls(items(item("report", stage="main")))
+    assert read.found == [] and len(read.bad) == 1
 
 
 def test_has_entry():
