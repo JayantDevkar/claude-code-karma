@@ -750,7 +750,7 @@ Links Claude Code sessions to tickets in Linear / Jira / GitHub Issues, so the k
 - Karma is read-only — it never writes to Linear/Jira/GitHub.
 - Metadata (title, status) comes from the agent's MCP servers, not from karma's backend, so karma never needs provider credentials.
 - The skill works **without** any MCP — the link is created either way; without an MCP installed, the cached title/status is just blank until refreshed.
-- The skill honors a `KARMA_API_URL` env var for users running the API on a non-default port or remote host. Default fallback: `http://localhost:8020`.
+- The skill honors a `KARMA_API_URL` env var for users running the API on a non-default port or remote host. Default fallback: `http://localhost:8020`. A host name other than `localhost` must also be in the API's `CLAUDE_KARMA_ALLOWED_HOSTS`.
 
 ### Step 11: Install the Skill (Recommended)
 
@@ -776,7 +776,7 @@ cp -R skills/link-ticket-to-session ~/.claude/skills/
 
 **No MCP installed?** That's fine. The skill posts the link to karma regardless. The cached title/status will just be empty — you can still see the linked session under the ticket on the dashboard, and you can refresh the metadata later via `PUT /tickets/{provider}/{key}`.
 
-**Custom karma URL?** If your API runs on a non-default port or a remote host, set `KARMA_API_URL` in your shell or in `~/.claude/settings.json` env (e.g. `KARMA_API_URL=http://karma.internal:9000`). The skill reads it on each invocation.
+**Custom karma URL?** If your API runs on a non-default port or a remote host, set `KARMA_API_URL` in your shell or in `~/.claude/settings.json` env (e.g. `KARMA_API_URL=http://karma.internal:9000`). The skill reads it on each invocation. The API refuses a host it does not know, so also start it with that name allowed: `CLAUDE_KARMA_ALLOWED_HOSTS='["karma.internal"]'`.
 
 **Note:** The skill's `description` is intentionally narrow so it only fires on explicit linking requests. Casual mentions of a ticket key in conversation will NOT auto-trigger the skill.
 
@@ -1184,7 +1184,7 @@ CLAUDE_KARMA_LOG_LEVEL=DEBUG uvicorn main:app --reload --port 8020
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CLAUDE_KARMA_CORS_ORIGINS` | `["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:5180", "http://127.0.0.1:5180", "http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3001", "http://127.0.0.1:3001"]` | CORS allowed origins (JSON array); writes from any other web origin are refused. `["*"]` opens reads only |
+| `CLAUDE_KARMA_CORS_ORIGINS` | `["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:5180", "http://127.0.0.1:5180", "http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3001", "http://127.0.0.1:3001"]` | CORS allowed origins (JSON array); writes from any other web origin are refused. List exact origins; do not use `["*"]`: it lets any website you visit read everything Karma serves, `env` values from your settings included, and the dashboard's own writes are then refused |
 | `CLAUDE_KARMA_ALLOWED_HOSTS` | `[]` | Extra host names (JSON array) that may address the API and the dashboard; `localhost`, `127.0.0.1` and `[::1]` always may (see [Another Host Name](#another-host-name)) |
 | `CLAUDE_KARMA_RC_TRUSTED_ORIGINS` | `["http://localhost:5180", "http://127.0.0.1:5180"]` | Dashboard origins (JSON array) that may save Claude Code settings, write agents and skills, toggle Remote Control and continue a Work |
 | `CLAUDE_KARMA_CORS_ALLOW_CREDENTIALS` | `true` | Allow credentials in CORS |
@@ -1227,7 +1227,7 @@ The API address is fixed at `http://localhost:8020`; `PUBLIC_API_URL` has no eff
 
 | Variable | Default | Used By | Description |
 |----------|---------|---------|-------------|
-| `CLAUDE_KARMA_API` | `http://localhost:8020` | Title generator | API base URL for POSTing titles |
+| `CLAUDE_KARMA_API` | `http://localhost:8020` | Title generator, branch detector | API base URL for POSTing titles and ticket links. A host other than `localhost`, `127.0.0.1` or `[::1]` must also be in `CLAUDE_KARMA_ALLOWED_HOSTS` on the API; if the API refuses it, the title is not saved and the title hook reports nothing (the branch detector writes to its log) |
 
 ---
 

@@ -133,7 +133,9 @@ just attached:
 ## Notes
 
 - Karma is loopback-only by default. `KARMA_API_URL` overrides for custom
-  port or remote host.
+  port or remote host. A custom host name must also be in
+  `CLAUDE_KARMA_ALLOWED_HOSTS` on the API, or it answers 403
+  `Host not allowed`; pass that message on to the user.
 - POST is idempotent on `(session, ticket)`; re-running upgrades the
   `link_source` if previously set by branch-detect or dashboard. Order:
   `slash_command > dashboard > branch`.
