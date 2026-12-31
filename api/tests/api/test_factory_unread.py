@@ -128,6 +128,16 @@ def test_an_ended_lead_that_wrote_after_the_needs_block_is_still_said():
     assert unread(view_of(one)) == [("needs", "ZQX-104", "its lead wrote after the needs block")]
 
 
+WROTE_AFTER = ("needs", "ZQX-104", "its lead wrote after the needs block")
+
+
+@pytest.mark.parametrize("state", ["not running", "idle"])
+def test_a_lead_that_wrote_after_its_asks_is_named_even_at_a_future_time(state):
+    one = work("ZQX-104", state=state, needs_at=ago(60), wrote_at=ago(60 - 3600))
+    live = [AGE_UNKNOWN] if state == "idle" else []
+    assert unread(view_of(one)) == [WROTE_AFTER, *live]
+
+
 AGE_UNKNOWN = ("needs", "ZQX-104", "the age of its asks is not known")
 
 

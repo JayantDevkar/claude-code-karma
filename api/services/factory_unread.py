@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 from typing import Optional
 
-from services.factory_live import BOARD_MAX_AGE, _trusted, from_future, manager_view
+from services.factory_live import BOARD_MAX_AGE, _trusted, from_future, manager_view, parse_at
 from services.factory_models import Inputs, NotRead
 from services.factory_needs import (
     WorkFacts,
@@ -83,12 +83,13 @@ def _reported(needs_you: dict) -> bool:
     return needs_you.get("at") not in (None, "")
 
 
-def _needs_unread(work: dict, now: datetime) -> str:
+def _needs_unread(work: dict) -> str:
     """Why a Work's needs block cannot be relied on, or nothing."""
     needs_you = work.get("needs_you")
     if not isinstance(needs_you, dict):
         return "no needs block"
-    at, wrote = (_trusted(needs_you.get(name), now) for name in ("at", "session_wrote_at"))
+    # Which came first can be told even of two times this clock does not trust
+    at, wrote = parse_at(needs_you.get("at")), parse_at(needs_you.get("session_wrote_at"))
     if at and wrote and wrote - at > NEEDS_LAG:
         return "its lead wrote after the needs block"
     return ""
@@ -119,7 +120,7 @@ def _lead_why(f: WorkFacts, inp: Inputs) -> str:
 
 def work_entries(f: WorkFacts, inp: Inputs) -> list[NotRead]:
     found = []
-    why = _needs_unread(f.work, inp.now)
+    why = _needs_unread(f.work)
     if why:
         found.append(NotRead(source="needs", work_key=f.key, why=why))
     if _age_unknown(f, inp.now):

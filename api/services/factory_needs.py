@@ -226,17 +226,21 @@ def merged_by_report(facts: list[WorkFacts]) -> set[PullKey]:
     return {(p.repo, p.number) for f in facts for p in f.pulls.found if p.stage == "main"}
 
 
+def _asks_a_done_merge(q: QuestionState, merged: set[PullKey], inp: Inputs) -> bool:
+    """Whether the pull request a merge question is about is already merged."""
+    pull = question_pull(q) if q.is_merge else None
+    return pull is not None and (pull in merged or host_state(pull, inp)[0] == "MERGED")
+
+
 def _question_needs(
     f: WorkFacts, merged: set[PullKey], inp: Inputs
 ) -> list[tuple[Optional[PullKey], Need]]:
     """Each waiting question's need, with the pull request a merge question is about."""
     found = []
     for q in f.questions:
-        if q.state not in _WAITING:
+        if q.state not in _WAITING or _asks_a_done_merge(q, merged, inp):
             continue
         pull = waiting_merge_pull(q)
-        if pull and (pull in merged or host_state(pull, inp)[0] == "MERGED"):
-            continue
         handle = f"{f.key} {q.number}"
         ask = q.ask or q.title or "A question with no text"
         act, goes_to = ask, f"Answer the manager with {handle}"
@@ -293,11 +297,15 @@ def _review_needs(f: WorkFacts, merged: set[PullKey], inp: Inputs) -> list[tuple
     return found
 
 
-def _stored(f: WorkFacts) -> Optional[re.Pattern]:
+def _stored(f: WorkFacts, merged: set[PullKey], inp: Inputs) -> Optional[re.Pattern]:
     """Matches a line that names something the Work stores and that still stands."""
     # A finished question asks nothing, so a line that names it is a new ask
     standing = _WAITING | {"yes_given"}
-    names = [rf"{q.number}(?!\d)" for q in f.questions if q.state in standing]
+    names = [
+        rf"{q.number}(?!\d)"
+        for q in f.questions
+        if q.state in standing and not _asks_a_done_merge(q, merged, inp)
+    ]
     if f.card.state in ("waiting", "choice_open"):
         names.append(r"card(?!\w)")
     names += [rf"step {step.number}(?!\d)" for step in _due_steps(f)]
@@ -306,11 +314,11 @@ def _stored(f: WorkFacts) -> Optional[re.Pattern]:
     return re.compile(rf"(?<![\w-]){re.escape(f.key)} (?:{'|'.join(names)})")
 
 
-def open_unstored_lines(f: WorkFacts) -> dict[str, dict]:
+def open_unstored_lines(f: WorkFacts, merged: set[PullKey], inp: Inputs) -> dict[str, dict]:
     """The board lines still open that name nothing the Work stores, by id."""
     lines = as_dict(f.work.get("needs_you")).get("lines")
     message_asked = any(q.sort == "message" and q.state in _WAITING for q in f.questions)
-    stored = _stored(f)
+    stored = _stored(f, merged, inp)
     found: dict[str, dict] = {}
     for index, one in enumerate(lines if isinstance(lines, list) else []):
         # A state this reader does not know is shown, never dropped
@@ -330,18 +338,18 @@ def open_unstored_lines(f: WorkFacts) -> dict[str, dict]:
     return found
 
 
-def _line_needs(f: WorkFacts, now: datetime) -> list[Need]:
+def _line_needs(f: WorkFacts, merged: set[PullKey], inp: Inputs) -> list[Need]:
     if f.lead not in ("working", "idle", "waits_for_you"):
         return []
     at = as_dict(f.work.get("needs_you")).get("at")
     found = []
-    for ref, one in open_unstored_lines(f).items():
+    for ref, one in open_unstored_lines(f, merged, inp).items():
         # A send line's words are the message itself, which is never shown
         send = one.get("sort") == "send"
         text = "" if send else as_str(one.get("text"))
         need = _need(
             f=f,
-            now=now,
+            now=inp.now,
             kind="unstored",
             ref=ref,
             handle=f"{f.key} report",
@@ -429,7 +437,7 @@ def needs_for(facts: list[WorkFacts], inp: Inputs) -> list[Need]:
     # A Work with no key has no handle to show; its record is already not read
     keyed = [f for f in facts if f.key]
     for f in keyed:
-        alone += _card_needs(f, inp.now) + _step_needs(f, inp.now) + _line_needs(f, inp.now)
+        alone += _card_needs(f, inp.now) + _step_needs(f, inp.now) + _line_needs(f, merged, inp)
         reviews += _review_needs(f, merged, inp)
         asked += _question_needs(f, merged, inp)
     waited_on = alone + [need for _, need in asked]

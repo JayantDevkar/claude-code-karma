@@ -464,6 +464,44 @@ def test_unchecked_counts_only_open_and_answered_lines_of_ended_or_unknown_leads
     assert view.resting.unchecked[0].work_name == "Tide gauges"
 
 
+def merge_ask(*after) -> list[dict]:
+    pull = {"repo": "Acme/ZQX-App", "number": 7}
+    asked = item("question", id="q3", number=3, ask="Merge?", act={"kind": "merge"}, pull=pull)
+    return [asked, *after]
+
+
+YES = item("answer", ref="q3", said="s"), item("grant", ref="q3", said="s")
+NEW_ASK = "ZQX-104 3 is merged. Run the migration in prod?"
+
+
+def asks_shown(state, dicts, others=(), hosts=None) -> tuple[list, list]:
+    """The unstored items, and the unchecked counts, of a lead that asks after the merge."""
+    works = [work("ZQX-104", state=state, lines=[line(NEW_ASK)]), work("ZQX-105")]
+    records = {"ZQX-104": read(*dicts), "ZQX-105": read(*others)}
+    view = view_of(*works, records=records, hosts=hosts or {})
+    shown = [(one.kind, one.act) for one in view.needs if one.kind == "unstored"]
+    return shown, [(one.work_key, one.count) for one in view.resting.unchecked]
+
+
+@pytest.mark.parametrize("after", [(), YES], ids=["unanswered", "yes given"])
+@pytest.mark.parametrize(
+    "others, hosts",
+    [((), {PULL: answered("MERGED")}), ((pr("main"),), {})],
+    ids=["by the host", "by another Work's report"],
+)
+def test_a_line_naming_a_merged_question_is_shown_or_counted(after, others, hosts):
+    dicts = merge_ask(*after)
+    assert asks_shown("idle", dicts, others, hosts) == ([("unstored", NEW_ASK)], [])
+    assert asks_shown("not running", dicts, others, hosts) == ([], [("ZQX-104", 1)])
+
+
+@pytest.mark.parametrize("state", ["idle", "not running"])
+@pytest.mark.parametrize("after", [(), YES], ids=["unanswered", "yes given"])
+@pytest.mark.parametrize("hosts", [{PULL: answered()}, {}], ids=["open", "not read"])
+def test_a_line_naming_a_question_of_an_unmerged_pull_request_stays_stored(state, after, hosts):
+    assert asks_shown(state, merge_ask(*after), hosts=hosts) == ([], [])
+
+
 def test_not_installed_is_an_empty_view_with_works_none():
     view = view_of(work("ZQX-104"), installed=False, reading=["ZQX-104"])
     assert (view.installed, view.works, view.needs, view.rows, view.more_rows) == (

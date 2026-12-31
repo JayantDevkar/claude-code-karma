@@ -26,6 +26,7 @@ from services.factory_needs import (
     as_dict,
     as_str,
     host_state,
+    merged_by_report,
     needs_for,
     open_unstored_lines,
     question_pull,
@@ -198,8 +199,10 @@ def resting_for(
 ) -> Resting:
     """The open Works with no row, and the asks of dead or unknown leads that nobody checked."""
     unchecked = []
+    merged = merged_by_report(facts)
     for f in sorted(facts, key=lambda one: one.key):
-        count = len(open_unstored_lines(f)) if f.lead in ("ended", "not_known") else 0
+        resting = f.lead in ("ended", "not_known")
+        count = len(open_unstored_lines(f, merged, inp)) if resting else 0
         if count:
             name = as_str(f.work.get("title")) or f.key
             unchecked.append(Unchecked(work_key=f.key, work_name=name, count=count))
@@ -283,7 +286,7 @@ def _joined_view(inp: Inputs) -> FactoryView:
         try:
             f = work_facts(work, inp)
             needs = needs_for([f], inp)
-            open_unstored_lines(f)
+            open_unstored_lines(f, merged_by_report([f]), inp)
             work_entries(f, inp)
             joined.append(f)
             rows_for([f], needs, inp)

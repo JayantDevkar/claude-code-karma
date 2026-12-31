@@ -484,7 +484,7 @@ def test_decided_and_fact_lines_are_never_items(state):
 def test_an_answered_line_of_an_ended_lead_is_not_open():
     gone = work(KEY, state="not running", lines=[line("Which port?", state="answered")])
     inp = inputs(gone)
-    assert factory_needs.open_unstored_lines(work_facts(gone, inp)) == {}
+    assert factory_needs.open_unstored_lines(work_facts(gone, inp), set(), inp) == {}
 
 
 def test_held_card_is_not_an_item():
@@ -506,8 +506,8 @@ def test_line_naming_a_done_or_replaced_question_is_its_own_item():
         ("unstored", f"and {KEY} 3"),
     ]
     gone = work(KEY, state="not running", lines=lines)
-    facts = work_facts(gone, inputs(gone, records={KEY: held}))
-    assert len(factory_needs.open_unstored_lines(facts)) == 2
+    inp = inputs(gone, records={KEY: held})
+    assert len(factory_needs.open_unstored_lines(work_facts(gone, inp), set(), inp)) == 2
 
 
 ANSWER, GRANT = item("answer", ref="0001", said="s"), item("grant", ref="0001", said="s")
@@ -564,7 +564,8 @@ def test_two_lines_under_one_id_are_merged_only_when_their_text_is_equal():
         (f"unstored:{KEY}:a-1-3", "Which zone?"),
     }
     gone = work(KEY, state="not running", lines=lines)
-    assert len(factory_needs.open_unstored_lines(work_facts(gone, inputs(gone)))) == 3
+    inp = inputs(gone)
+    assert len(factory_needs.open_unstored_lines(work_facts(gone, inp), set(), inp)) == 3
 
 
 def test_lines_with_no_id_are_all_kept():
