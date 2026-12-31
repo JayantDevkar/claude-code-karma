@@ -3,7 +3,7 @@
 import pytest
 
 from services.factory_models import CardState
-from services.factory_rules import BadRecord, card, questions
+from services.factory_rules import BadRecord, card, has_entry, pulls, questions, steps
 from tests.api.factory_fixtures import item, items
 
 MERGE = "gh pr merge 7 --repo acme/zqx-app"
@@ -365,3 +365,179 @@ APP = ("acme/zqx-app", 7)
 )
 def test_a_merge_command_names_its_pull_request_or_none(command, expected):
     assert questions(items(asked(command=command)))[0].pull == expected
+
+
+def need(what: str, check: str = "gh auth status", when: str = "now", state: str = "open") -> dict:
+    return {"what": what, "when": when, "check": check, "state": state}
+
+
+A, B = need("sign in as Robin", "a"), need("add Sam to the repo", "b")
+
+
+def listing(*needs, id=None) -> dict:
+    return item("entry", id=id, needs=list(needs))
+
+
+def parked(one: dict, id=None) -> dict:
+    return item("need", id=id, **one)
+
+
+def seen_done(ref: str, one: dict, **change) -> dict:
+    return item("need-done", ref=ref, **{"what": one["what"], "check": one["check"], **change})
+
+
+def numbered(*dicts: dict) -> list[tuple[int, str, str]]:
+    return [(one.number, one.what, one.state) for one in steps(items(*dicts))]
+
+
+def test_a_step_keeps_its_number_when_an_earlier_one_is_dropped():
+    assert numbered(listing(A, B), listing(B)) == [(2, B["what"], "open")]
+
+
+def test_a_dropped_steps_number_is_never_given_again():
+    c = need("rotate the key", "c")
+    assert numbered(listing(A), listing(), listing(c), listing(c, A)) == [
+        (1, A["what"], "open"),
+        (2, c["what"], "open"),
+    ]
+
+
+def test_steps_are_numbered_in_id_order_not_list_order():
+    record = items(listing(A), parked(B), listing(A))
+    assert [(one.number, one.what) for one in steps(record[::-1])] == [
+        (1, A["what"]),
+        (2, B["what"]),
+    ]
+
+
+def test_a_parked_need_stays_when_a_later_entry_leaves_it_out():
+    assert numbered(parked(A), listing(B)) == [(1, A["what"], "open"), (2, B["what"], "open")]
+
+
+def test_an_older_entry_does_not_take_a_step_from_its_need():
+    (one,) = steps(items(parked(A), listing({**A, "when": "after", "state": "ok"}), listing()))
+    assert (one.when, one.state) == ("now", "open")
+
+
+def test_need_done_names_the_later_holder():
+    assert numbered(listing(A), parked(A), seen_done("0002", A)) == [(1, A["what"], "done")]
+    assert numbered(listing(A), parked(A), seen_done("0001", A)) == [(1, A["what"], "open")]
+
+
+def test_need_done_must_match_ref_what_and_check():
+    for wrong in (
+        seen_done("0009", A),
+        seen_done("0001", A, what="sign in as Sam"),
+        seen_done("0001", A, check="z"),
+        seen_done("0001", A, check=["a"]),
+    ):
+        assert numbered(listing(A), wrong) == [(1, A["what"], "open")]
+
+
+def test_a_new_entry_opens_a_step_again_after_need_done():
+    assert numbered(listing(A), seen_done("0001", A), listing(A)) == [(1, A["what"], "open")]
+
+
+def test_after_steps_are_kept_with_their_when():
+    (one,) = steps(items(listing({**A, "when": "after"})))
+    assert one.model_dump() == {
+        "number": 1,
+        "what": A["what"],
+        "check": "a",
+        "when": "after",
+        "state": "open",
+        "listed_again": False,
+        "since": "2026-12-30T10:00:00.000Z",
+    }
+
+
+def test_ok_state_is_done():
+    assert numbered(listing({**A, "state": "ok"})) == [(1, A["what"], "done")]
+
+
+def test_a_step_listed_again_by_a_new_entry_says_so():
+    (again, new) = steps(items(listing(A), listing(A, B)))
+    assert (again.listed_again, again.since) == (True, "2026-12-30T10:00:00.000Z")
+    assert new.listed_again is False
+    assert steps(items(parked(A), listing(A)))[0].listed_again is False
+    assert steps(items(listing(A), parked(A), listing()))[0].listed_again is False
+
+
+def test_odd_optional_parts_of_a_step_fall_back():
+    (one,) = steps(items(listing({**A, "when": 3, "state": ["ok"]})))
+    assert (one.when, one.state) == ("now", "open")
+    assert steps(items(item("entry", needs="sign in"), item("entry"))) == []
+
+
+def test_an_unreadable_step_is_not_dropped_quietly():
+    record = items(listing(A, "sign in", {**B, "check": None}), item("need", what=7, check="c"))
+    with pytest.raises(BadRecord, match="3"):
+        steps(record)
+
+
+def report(stage: str, number=7, repo="acme/zqx-app", id=None, **body) -> dict:
+    return item("report", id=id, stage=stage, pull={"repo": repo, "number": number}, **body)
+
+
+def ready(*dicts: dict) -> list[tuple[str, int, str]]:
+    return [(one.repo, one.number, one.stage) for one in pulls(items(*dicts)).found]
+
+
+def test_ready_pull_request_survives_a_later_dev_report():
+    (one,) = pulls(items(report("pull request"), report("dev"), report("seen live"))).found
+    assert (one.stage, one.since) == ("pull request", "2026-12-30T10:00:00.000Z")
+
+
+def test_withdrawn_report_is_not_standing():
+    assert ready(report("pull request"), item("withdrawn", ref="0001")) == []
+    merged = (report("pull request"), report("main"), item("withdrawn", ref="0002"))
+    assert ready(*merged) == [("acme/zqx-app", 7, "pull request")]
+
+
+def test_main_report_marks_it_merged():
+    (one,) = pulls(items(report("pull request"), report("main"))).found
+    assert (one.stage, one.since) == ("main", "2026-12-30T10:01:00.000Z")
+
+
+def test_a_newer_pull_request_report_after_main_is_a_pull_request_again():
+    record = items(report("pull request"), report("main"), report("pull request", again=True))
+    assert [one.stage for one in pulls(record[::-1]).found] == ["pull request"]
+
+
+def test_repos_differing_only_by_case_are_one_pull_request():
+    both = (report("pull request", repo="Acme/ZQX-App"), report("main"))
+    assert ready(*both) == [("acme/zqx-app", 7, "main")]
+
+
+def test_two_pull_requests_in_one_work():
+    two = (report("pull request"), report("pull request", repo="acme/zqx-lib"))
+    assert ready(*two) == [("acme/zqx-app", 7, "pull request"), ("acme/zqx-lib", 7, "pull request")]
+
+
+def test_bad_repo_or_number_goes_to_bad_not_away():
+    read = pulls(
+        items(
+            report("pull request", repo="acme/zqx-app; rm -rf"),
+            report("pull request", number=True),
+            report("main", number=0),
+        )
+    )
+    assert read.found == [] and len(read.bad) == 3
+
+
+def test_an_unreadable_pull_never_raises_and_a_branch_report_is_no_pull():
+    read = pulls(
+        items(
+            item("report", stage="pull request", pull="acme/zqx-app#7"),
+            item("report", stage="pull request"),
+            report("main", number="7", repo=["acme"]),
+            item("report", stage="main", commit="a" * 40),
+            item("report", stage=["main"]),
+        )
+    )
+    assert read.found == [] and len(read.bad) == 3
+
+
+def test_has_entry():
+    assert has_entry(items(parked(A), listing())) is True
+    assert has_entry(items(parked(A))) is False

@@ -61,3 +61,37 @@ class CardState(BaseModel):
     choice: str
     in_advance: bool
     entry_newer: bool
+
+
+class Step(BaseModel):
+    """One thing only the user can do, under the factory's own number."""
+
+    model_config = ConfigDict(frozen=True)
+
+    number: int
+    what: str
+    check: str
+    when: Literal["now", "after"]
+    state: Literal["open", "done"]
+    listed_again: bool
+    since: str
+
+
+class Pull(BaseModel):
+    """One pull request that a Work's reports name."""
+
+    model_config = ConfigDict(frozen=True)
+
+    repo: str
+    number: int
+    stage: Literal["pull request", "main"]
+    since: str
+
+
+class Pulls(BaseModel):
+    """The pull requests a record names, and what could not be read."""
+
+    model_config = ConfigDict(frozen=True)
+
+    found: list[Pull] = []
+    bad: list[str] = []

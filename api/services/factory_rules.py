@@ -7,7 +7,7 @@ import shlex
 from typing import Optional
 
 from services.factory_cli import REPO_RE
-from services.factory_models import CardState, Item, QuestionState
+from services.factory_models import CardState, Item, Pull, Pulls, QuestionState, Step
 
 _NUMBER_RE = re.compile(r"[0-9]+")
 # What a shell may rewrite, run or drop before gh sees the words
@@ -182,3 +182,88 @@ def card(items: list[Item]) -> CardState:
         in_advance=in_advance,
         entry_newer=entry_newer,
     )
+
+
+def steps(items: list[Item]) -> list[Step]:
+    """The user's steps, numbered as `factory batch needs` numbers them. Raises BadRecord."""
+    ordered = sorted(items, key=lambda one: one.id)
+    entries = [one for one in ordered if one.kind == "entry"]
+    newest = entries[-1].id if entries else None
+    numbers: dict[tuple[str, str], int] = {}
+    first: dict[tuple[str, str], Item] = {}
+    holders: dict[tuple[str, str], tuple[str, dict]] = {}
+    again: set[tuple[str, str]] = set()
+    unreadable = 0
+    for one in ordered:
+        if one.kind == "entry":
+            needs = one.body.get("needs")
+            needs = needs if isinstance(needs, list) else []
+        elif one.kind == "need":
+            needs = [one.body]
+        else:
+            continue
+        for need in needs:
+            pair = (need.get("what"), need.get("check")) if isinstance(need, dict) else (None, None)
+            if not all(isinstance(part, str) for part in pair):
+                unreadable += 1
+                continue
+            numbers.setdefault(pair, len(numbers) + 1)
+            origin = first.setdefault(pair, one)
+            if one.kind == "need" or one.id == newest:
+                holders[pair] = one.id, need
+            if one.id == newest and origin.kind == "entry" and origin.id != newest:
+                again.add(pair)
+    # Skipping one would hide a thing the user must do
+    if unreadable:
+        raise BadRecord(f"{unreadable} of the user's steps could not be read")
+    done = {
+        (one.ref, _text(one.body.get("what")), _text(one.body.get("check")))
+        for one in ordered
+        if one.kind == "need-done"
+    }
+    found = []
+    for pair, number in numbers.items():
+        if pair not in holders:
+            continue
+        holder, need = holders[pair]
+        found.append(
+            Step(
+                number=number,
+                what=pair[0],
+                check=pair[1],
+                when="after" if need.get("when") == "after" else "now",
+                state="done" if need.get("state") == "ok" or (holder, *pair) in done else "open",
+                listed_again=pair in again,
+                since=first[pair].at,
+            )
+        )
+    return found
+
+
+def pulls(items: list[Item]) -> Pulls:
+    """The pull requests that standing reports name, each at its newest `pull request` or `main`."""
+    ordered = sorted(items, key=lambda one: one.id)
+    withdrawn = {one.ref for one in ordered if one.kind == "withdrawn"}
+    found: dict[tuple[str, int], Pull] = {}
+    bad: list[str] = []
+    for one in ordered:
+        stage = one.body.get("stage")
+        if one.kind != "report" or one.id in withdrawn or stage not in ("pull request", "main"):
+            continue
+        given = one.body.get("pull")
+        # A `main` report may name a commit alone
+        if given is None and stage == "main":
+            continue
+        repo, number = (
+            (given.get("repo"), given.get("number")) if isinstance(given, dict) else (None, None)
+        )
+        if isinstance(repo, str) and REPO_RE.fullmatch(repo) and type(number) is int and number > 0:
+            key = repo.lower(), number
+            found[key] = Pull(repo=key[0], number=number, stage=stage, since=one.at)
+        else:
+            bad.append(f"report {one.id}: {given!r}")
+    return Pulls(found=list(found.values()), bad=bad)
+
+
+def has_entry(items: list[Item]) -> bool:
+    return any(one.kind == "entry" for one in items)
