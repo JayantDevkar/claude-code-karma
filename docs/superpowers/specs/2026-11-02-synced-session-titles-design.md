@@ -85,8 +85,8 @@ the endpoint and the service call. It updates `SessionTitleCache` and SQLite.
 - A new column `sessions.title_attempted_at TEXT` goes into `_SESSION_COLUMNS`, which
   adds it regardless of `SCHEMA_VERSION`, so no version bump (and no clash with the
   v26/v27 PRs). The service sets it before calling Haiku and clears it again only after a
-  fallback, so a session gets one call, or up to 3 when they fail. The indexer's upsert does not touch it, so a reindex
-  keeps it.
+  fallback, so a session gets one call, or up to 3 when they fail. The indexer's upsert
+  does not touch it, so a reindex keeps it.
 - A session indexed from this machine (`source_root IS NULL`) is never touched; the
   hook owns it.
 
@@ -100,9 +100,9 @@ exist for checking the count before spending. The script switches to the hook's
 
 ### 7. Docs
 
-`SETUP.md`'s extra-roots section documents `auto_titles`, its cost (one Haiku call per
-ended session through the local `claude` login), the 24-hour window, and the backfill
-command for older sessions.
+`SETUP.md`'s extra-roots section documents `auto_titles`, its cost (usually one Haiku call
+per ended session, at most three, through the local `claude` login), the 24-hour window,
+and the backfill command for older sessions.
 
 ## Why no git context
 
