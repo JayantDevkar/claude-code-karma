@@ -278,6 +278,57 @@ describe('the whole conversation', () => {
 			});
 			expect(text(container)).toContain('Claude worked on, with no closing answer.');
 		});
+
+		it('leaves out a reply that says nothing, and keeps the line of what woke it', () => {
+			const { container } = view({
+				events: [...events(), report('Cleanup'), done('No response requested.')]
+			});
+			const parts = container.querySelectorAll('.part');
+			expect(parts).toHaveLength(6);
+			expect(text(parts[5])).toContain('Agent "Cleanup" finished');
+			expect(parts[5].querySelector('.answer')).toBeNull();
+			expect(text(container)).not.toContain('No response requested.');
+			expect(text(container)).not.toContain('no closing answer');
+		});
+
+		it('names the teammate that woke it, and counts no wait as work', () => {
+			const at = (event: TimelineEvent, seconds: number) => ({
+				...event,
+				timestamp: new Date(Date.UTC(2026, 11, 30, 9, 0, seconds)).toISOString()
+			});
+			const idle = ev('system_context', { kind: 'agent_idle', agent_name: 'builder' });
+			const { container } = view({
+				events: [
+					at(prompt('Build it'), 0),
+					at(tool('Bash', {}, 'ls'), 5),
+					at(done('The builder has it.'), 20),
+					at({ ...idle, actor_name: 'builder', actor_type: 'subagent' }, 1820),
+					at(tool('Bash', {}, 'git log'), 1823),
+					at(done('It is built.'), 1830)
+				]
+			});
+			const [one, two] = Array.from(container.querySelectorAll('.part')).map(text);
+			expect(one).toContain('20s');
+			expect(one).not.toContain('30m');
+			expect(two).toContain('builder is idle');
+			expect(two).not.toContain('Then');
+			expect(two).toContain('10s');
+		});
+
+		it('says you interrupted only where you did', () => {
+			const stop = ev('system_notice', { kind: 'interrupted' });
+			const { container } = view({
+				events: [
+					prompt('Go on'),
+					done('Started.'),
+					stop,
+					report('Build'),
+					tool('Bash', {}, 'npm test')
+				]
+			});
+			expect(text(container)).not.toContain('You interrupted Claude.');
+			expect(text(container)).toContain('Claude worked on, with no closing answer.');
+		});
 	});
 
 	it('adds later replies below while running and keeps them when the turn ends', async () => {

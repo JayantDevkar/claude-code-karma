@@ -61,6 +61,15 @@ export function isFinishedReply(event: TimelineEvent): boolean {
 	return !!(event.metadata?.ends_turn || event.metadata?.is_big_response);
 }
 
+/**
+ * What Claude Code or Claude writes when a wake needs no answer. It ends the part like any
+ * finished reply, but there is nothing in it to read, so it is not drawn.
+ */
+export function isEmptyReply(event: TimelineEvent | null): boolean {
+	if (event?.event_type !== 'response') return false;
+	return String(event.metadata?.full_text ?? '').trim() === 'No response requested.';
+}
+
 /** Something other than a prompt that sets Claude to work. */
 function wakesClaude(event: TimelineEvent): boolean {
 	if (event.event_type === 'message') return event.metadata?.direction !== 'out';
@@ -75,6 +84,11 @@ const PASSIVE = new Set<string>([
 	'api_error',
 	'compaction'
 ]);
+
+// A teammate that stops working reports it, and the report sets Claude to work. It stays with the
+// part before it, because when it arrives nothing says yet that Claude will go on.
+const isIdleReport = (event: TimelineEvent) =>
+	event.event_type === 'system_context' && event.metadata?.kind === 'agent_idle';
 
 const newPart = (id: string, wokenBy: TimelineEvent | null = null): TurnPart => ({
 	id,
@@ -91,7 +105,8 @@ function splitParts(id: string, body: TimelineEvent[], shown?: ReadonlySet<strin
 	const parts = [part];
 	for (const event of body) {
 		if (part.answer && !PASSIVE.has(event.event_type)) {
-			part = newPart(`after-${part.answer.id}`, wakesClaude(event) ? event : null);
+			const woke = wakesClaude(event) ? event : part.trailing.findLast(isIdleReport);
+			part = newPart(`after-${part.answer.id}`, woke);
 			parts.push(part);
 		}
 		if (isTurnNotice(event, shown)) part.notices.push(event);
@@ -116,6 +131,12 @@ function buildTurn(
 ): ConversationTurn {
 	const id = prompt?.id ?? `before-${body[0]?.id ?? 'start'}`;
 	return { id, prompt, parts: splitParts(id, body, shown) };
+}
+
+/** The last thing Claude did in a part. What only arrived after that is a wait, not work. */
+export function lastWork(part: TurnPart): TimelineEvent | null {
+	const did = (e: TimelineEvent) => !PASSIVE.has(e.event_type) && !wakesClaude(e);
+	return part.trailing.findLast(did) ?? part.answer ?? part.steps.findLast(did) ?? null;
 }
 
 /** Every step of the parts, the ones after an answer included. */
@@ -362,13 +383,13 @@ export function promptLine(turn: ConversationTurn): string {
 	return prompt.metadata?.image_attachments?.length ? '(image)' : '(empty prompt)';
 }
 
-/** The newest reply of the turn. */
+/** The newest reply of the turn that says something. */
 export function latestReply(turn: ConversationTurn): TimelineEvent | null {
-	return turn.parts.findLast((part) => part.answer)?.answer ?? null;
+	return turn.parts.findLast((p) => p.answer && !isEmptyReply(p.answer))?.answer ?? null;
 }
 
 /**
- * The replies to draw, by part: the answer of every part, and each reply from `fromId` on. That
+ * The replies to draw, by part: the answer of every part unless it is empty, and each reply from `fromId` on. That
  * one was on screen while the turn ran, so a running turn adds below instead of replacing.
  */
 export function shownReplies(turn: ConversationTurn, fromId: string | null): TimelineEvent[][] {
@@ -378,7 +399,7 @@ export function shownReplies(turn: ConversationTurn, fromId: string | null): Tim
 		if (part.answer) replies.push(part.answer);
 		return replies.filter((e) => {
 			from ||= e.id === fromId;
-			return from || e === part.answer;
+			return !isEmptyReply(e) && (from || e === part.answer);
 		});
 	});
 }

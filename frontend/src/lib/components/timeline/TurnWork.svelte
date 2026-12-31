@@ -5,7 +5,13 @@
 	import { formatDate } from '$lib/utils';
 	import { getEventConfig, getToolIcon } from './tool-icons';
 	import { getDisplayTitle, getDisplaySummary, isEventExpandable } from './timeline-display';
-	import { formatOffset, summarizeSteps, turnWork, type TurnPart } from './conversation-turns';
+	import {
+		formatOffset,
+		isEmptyReply,
+		summarizeSteps,
+		turnWork,
+		type TurnPart
+	} from './conversation-turns';
 
 	interface Props {
 		part: TurnPart;
@@ -145,7 +151,7 @@
 				<ol class="steps">
 					{#each work.all as step, i (step.id)}
 						{@const when = `${formatDate(step.timestamp)} (${formatOffset(step.timestamp, start)})`}
-						{#if part.answer && i === part.steps.length}
+						{#if part.answer && !isEmptyReply(part.answer) && i === part.steps.length}
 							<li class="after">After the answer</li>
 						{/if}
 						<li>

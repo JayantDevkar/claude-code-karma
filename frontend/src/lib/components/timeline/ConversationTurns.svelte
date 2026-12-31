@@ -33,7 +33,9 @@
 		formatOffset,
 		formatSpan,
 		groupTurns,
+		isEmptyReply,
 		isInterruption,
+		lastWork,
 		latestReply,
 		promptLine,
 		promptRows,
@@ -302,9 +304,9 @@
 		setTimeout(() => (copied = copied === prompt.id ? null : copied), 2000);
 	}
 
-	// How long a part took, up to the last thing it did; the wait before it is not work
+	// How long a part took, up to the last thing Claude did in it
 	function took(part: TurnPart, from: TimelineEvent | null | undefined): string | null {
-		const end = part.trailing.at(-1) ?? part.answer ?? part.steps.at(-1);
+		const end = lastWork(part);
 		if (!from || !end) return null;
 		const seconds = (Date.parse(end.timestamp) - Date.parse(from.timestamp)) / 1000;
 		return seconds >= 1 ? formatSpan(seconds) : null;
@@ -428,7 +430,6 @@
 					{@const newest = turn.id === newestId}
 					{@const unfinished = newest && (running || !!waitingFor)}
 					{@const shown = replies(turn)}
-					{@const stopped = stepsOf(turn.parts).some(isInterruption)}
 					<article
 						class="turn"
 						data-turn-id={turn.id}
@@ -496,8 +497,11 @@
 
 						{#each turn.parts as part, p (part.id)}
 							{@const last = p === turn.parts.length - 1}
-							{@const from = p ? (part.steps[0] ?? part.answer) : turn.prompt}
+							{@const from = p
+								? (part.wokenBy ?? part.steps[0] ?? part.answer)
+								: turn.prompt}
 							{@const open = unfinished && last}
+							{@const stopped = stepsOf([part]).some(isInterruption)}
 							<div class="part">
 								{#if p && from}
 									<p class="quiet woken">
@@ -508,7 +512,7 @@
 												title={wakeLine(woke)}
 												onclick={() => (dialogEventId = woke.id)}
 											>
-												{wakeLine(woke)}
+												<span>{wakeLine(woke)}</span>
 											</button>
 										{:else}
 											<span>Then</span>
@@ -546,7 +550,7 @@
 										<p class="quiet">You interrupted Claude.</p>
 									{:else if turn.prompt && p === 0 && !unfinished}
 										<p class="quiet">No closing answer from Claude.</p>
-									{:else if last && !unfinished && part.steps.some(usesTool)}
+									{:else if last && !unfinished && !isEmptyReply(part.answer) && part.steps.some(usesTool)}
 										<p class="quiet">
 											Claude worked on, with no closing answer.
 										</p>
@@ -864,6 +868,26 @@
 		.when,
 		.more {
 			font-size: 14px;
+		}
+
+		/* Touch has no hover title, so the line gets two rows and the time goes below */
+		.woken {
+			flex-wrap: wrap;
+			gap: 0 10px;
+		}
+
+		.woken button {
+			width: 100%;
+			white-space: normal;
+		}
+
+		.woken button span {
+			display: -webkit-box;
+			-webkit-box-orient: vertical;
+			-webkit-line-clamp: 2;
+			line-clamp: 2;
+			overflow: hidden;
+			overflow-wrap: anywhere;
 		}
 
 		/* Small text of the shared components, and the copy button's tooltip */

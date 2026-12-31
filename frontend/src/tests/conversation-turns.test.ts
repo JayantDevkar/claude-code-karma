@@ -13,6 +13,7 @@ import {
 	promptRows,
 	opensTurn,
 	commandLine,
+	lastWork,
 	latestReply,
 	shownReplies
 } from '$lib/components/timeline/conversation-turns';
@@ -126,6 +127,42 @@ describe('the parts of a turn', () => {
 		expect(wokenBy('out')).toBeNull();
 	});
 
+	it('names the teammate whose idle report woke Claude, and leaves the report in place', () => {
+		const idle = () => ev('system_context', { kind: 'agent_idle' });
+		const [one, first, second, look] = [done(), idle(), idle(), ev('thinking')];
+		const [turn] = groupTurns([ev('prompt'), one, first, second, look, done()]);
+		expect(turn.parts[0].trailing).toEqual([first, second]);
+		expect(turn.parts[1].wokenBy).toBe(second);
+		expect(turn.parts[1].steps).toEqual([look]);
+	});
+
+	it('names no waker for other context, and prefers what opens the part', () => {
+		const wokenBy = (...events: TimelineEvent[]) =>
+			groupTurns([ev('prompt'), done(), ...events, done()])[0].parts[1].wokenBy;
+		expect(wokenBy(ev('system_context', { kind: 'system_reminder' }), bash())).toBeNull();
+		const audit = report();
+		expect(wokenBy(ev('system_context', { kind: 'agent_idle' }), audit)).toBe(audit);
+	});
+
+	it('ends a part at the last thing Claude did, not at what arrived later', () => {
+		const partOf = (...events: TimelineEvent[]) =>
+			groupTurns([ev('prompt'), ...events])[0].parts[0];
+		const [end, remark, call] = [done(), short(), bash()];
+		expect(lastWork(partOf(bash(), end, ev('system_notice'), ev('system_context')))).toBe(end);
+		expect(lastWork(partOf(remark, call, ev('system_notice')))).toBe(call);
+		expect(lastWork(partOf(call, ev('system_notice')))).toBe(call);
+		expect(lastWork(partOf(ev('system_notice')))).toBeNull();
+	});
+
+	it('closes a part at an empty reply, but never draws it', () => {
+		const empty = ev('response', { ends_turn: true, full_text: 'No response requested.' });
+		const [one, audit] = [done(), report()];
+		const [turn] = groupTurns([ev('prompt'), one, audit, empty, report(), bash()]);
+		expect(turn.parts).toHaveLength(3);
+		expect(shownReplies(turn, one.id)).toEqual([[one], [], []]);
+		expect(latestReply(turn)).toBe(one);
+	});
+
 	it('never moves an event to another part, or renames a part, as the turn grows', () => {
 		const events = [
 			ev('prompt'),
@@ -133,7 +170,7 @@ describe('the parts of a turn', () => {
 			short(),
 			bash(),
 			big(),
-			ev('system_context'),
+			ev('system_context', { kind: 'agent_idle' }),
 			ev('api_error'),
 			report(),
 			ev('thinking'),
