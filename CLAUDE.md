@@ -173,6 +173,7 @@ Project (entry point)
 | GET | `/works/{key}/tasks/{task_id}` | A task's raw request and reply |
 | POST | `/works/{key}/continue-in-terminal` | For a Work whose listed lead is not running: raise the lead if it turns out to be running, else open a terminal in the lead's folder and type `claude 'continue work for KEY'`; a listed lead that is busy or idle gets 409 and nothing is raised (macOS only; only from Karma's own dashboard on this machine: trusted Origin, `X-Karma-Works: 1` header, loopback caller) |
 | GET | `/settings` | User preferences |
+| PUT | `/settings/` | Save Claude Code settings: only the keys the settings page edits, anything else is a 422 (only from Karma's own dashboard: Origin in `CLAUDE_KARMA_RC_TRUSTED_ORIGINS`, `X-Karma-Dashboard: 1` header) |
 | GET/POST/PUT/DELETE | `/desktop-app/{status,install,autostart}` | Install/manage the native desktop launcher (localhost-only) |
 
 ## Frontend Routes

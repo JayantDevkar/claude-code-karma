@@ -49,6 +49,17 @@ Claude Code Karma reads your Claude Code session transcripts, which may contain:
 - Do not expose the API (port 8020) or frontend (port 5180) to the public internet
 - Review CORS settings if changing the default configuration (`CLAUDE_KARMA_CORS_ORIGINS`)
 
+### Which Requests Are Accepted
+
+A web page you visit can send requests to servers on your own machine, so Karma refuses those it did not expect:
+
+- **Host** — the API and the dashboard answer only to `localhost`, `127.0.0.1` and `[::1]`, plus the names in `CLAUDE_KARMA_ALLOWED_HOSTS`. This stops a foreign site that points its own name at your machine.
+- **Origin** — the API refuses a write from a web origin outside `CLAUDE_KARMA_CORS_ORIGINS`. A write without an Origin passes, because Karma's hooks and `curl` send none.
+- **Claude Code files** — saving settings, and writing or deleting agents and skills, needs an Origin in `CLAUDE_KARMA_RC_TRUSTED_ORIGINS` and the `X-Karma-Dashboard: 1` header. Settings writes accept only the keys the settings page edits: `hooks`, `env` and `permissions.deny` are refused.
+- **Framing** — no other page may show the dashboard in a frame.
+
+These rules guard against web pages, not against other programs on your machine: there is no login, and any local process can send these headers. Each name or origin you add to the settings above gets the same access as your own dashboard.
+
 ### Hook Scripts
 
 The hooks in `hooks/` run as subprocesses during Claude Code sessions:

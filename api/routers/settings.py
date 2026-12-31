@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from config import settings
 from parallel import run_in_thread
+from routers.live_sessions import trusted_dashboard
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -277,51 +278,47 @@ class AutoUpdatesChannelEnum(str, Enum):
 
 class PermissionsUpdate(BaseModel):
     allow: Optional[List[str]] = None
-    deny: Optional[List[str]] = None
     defaultMode: Optional[PermissionModeEnum] = None
 
-    model_config = {"extra": "allow"}
+    model_config = {"extra": "forbid"}
 
 
 class StatusLineUpdate(BaseModel):
     type: Optional[str] = Field(None, pattern=r"^(command|disabled)$")
     command: Optional[str] = None
-    padding: Optional[int] = Field(None, ge=0)
 
-    model_config = {"extra": "allow"}
+    model_config = {"extra": "forbid"}
 
 
 class SpellcheckUpdate(BaseModel):
     enabled: Optional[bool] = None
-    checker: Optional[str] = None
-    language: Optional[str] = None
-    color: Optional[str] = None
 
-    model_config = {"extra": "allow"}
+    model_config = {"extra": "forbid"}
 
 
 class ClaudeSettingsUpdate(BaseModel):
+    """Exactly what the settings page sends; any other key is refused."""
+
     cleanupPeriodDays: Optional[int] = Field(
         None,
         description="Days to keep sessions before cleanup. Default is 30. Set to 99999 to disable.",
         ge=1,
     )
-    permissions: Optional[PermissionsUpdate] = None
-    statusLine: Optional[StatusLineUpdate] = None
-    enabledPlugins: Optional[Dict[str, bool]] = None
     alwaysThinkingEnabled: Optional[bool] = None
-    env: Optional[Dict[str, str]] = None
     model: Optional[str] = None
-
-    # Seven new settings (see docs/settings-page-v2-plan.md)
-    spellcheck: Optional[SpellcheckUpdate] = None
     preferredNotifChannel: Optional[NotifChannelEnum] = None
     editorMode: Optional[EditorModeEnum] = None
     includeCoAuthoredBy: Optional[bool] = None
     autoUpdatesChannel: Optional[AutoUpdatesChannelEnum] = None
     verbose: Optional[bool] = None
 
-    model_config = {"extra": "allow"}
+    # Not Optional: a null here would delete the whole object, deny rules included.
+    permissions: PermissionsUpdate = Field(default_factory=PermissionsUpdate)
+    statusLine: StatusLineUpdate = Field(default_factory=StatusLineUpdate)
+    enabledPlugins: Dict[str, bool] = Field(default_factory=dict)
+    spellcheck: SpellcheckUpdate = Field(default_factory=SpellcheckUpdate)
+
+    model_config = {"extra": "forbid"}
 
 
 @router.get("/", response_model=Dict[str, Any])
@@ -361,13 +358,17 @@ async def get_settings_environment():
 
 
 @router.put("/", response_model=Dict[str, Any])
-async def update_settings(updates: ClaudeSettingsUpdate):
+async def update_settings(updates: ClaudeSettingsUpdate, request: Request):
     """Update Claude Code settings. Deep-merges with existing settings.
+
+    Only the Karma dashboard may call this, and only for the keys its page edits.
 
     A field explicitly set to `null` deletes that key (or nested key) rather
     than writing a literal null, so the UI's "reset to default" leaves the
     user on Claude Code's own future default instead of pinning today's.
     """
+    trusted_dashboard(request, settings, "change Claude Code settings", "X-Karma-Dashboard")
+
     settings_path = settings.claude_base / "settings.json"
 
     async with _settings_write_lock:
@@ -387,9 +388,7 @@ async def update_settings(updates: ClaudeSettingsUpdate):
                 detail=f"Failed to read existing settings: {str(e)}",
             ) from e
 
-        # We only merge fields that were explicitly provided in the request.
-        # Since we are using extra="allow", all fields in the payload will be
-        # in model_dump(), including ones explicitly set to null (deletions).
+        # Only the fields the request named are merged; an explicit null deletes its key.
         new_values = updates.model_dump(exclude_unset=True)
         merged = _deep_merge(deepcopy(current_settings), new_values)
         merged = _validate_and_normalize(merged, current_settings)

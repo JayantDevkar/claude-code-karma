@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-31
+
+**This is a security release. Update, then restart the API and the
+dashboard together.** Every earlier version is affected.
+
+### Security
+
+- **A web page could make Claude Code run its commands**
+  ([GHSA-grf3-59qx-4rmf](https://github.com/JayantDevkar/claude-code-karma/security/advisories/GHSA-grf3-59qx-4rmf)).
+  With DNS rebinding, a page you visited could write a hook to
+  `~/.claude/settings.json` through Karma, and read your transcripts.
+  Reported by Livio Victoriano (Gammaeater).
+- **Karma answers only to names it knows:** `localhost`, `127.0.0.1`,
+  `[::1]` and the ones you list in `CLAUDE_KARMA_ALLOWED_HOSTS`. This
+  holds for the API and the dashboard.
+- **Writes from other websites are refused** on every API route.
+- **Only the Karma dashboard can save settings or change agents and
+  skills.** Settings accept only the keys the settings page edits, so
+  `hooks` and `env` are refused.
+- **No other page can show the dashboard in a frame.**
+
 ### Added
 
 - **Sessions you named show that name.** A name set with `/rename` or
@@ -151,6 +172,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the API.
 - **Links to sessions without a slug were broken** in the command palette
   (`/null`) and on the skill, command and MCP pages (the project page).
+- **A shell that could not be killed gave no sign of it.** The Shells page
+  now shows why.
+
+### Upgrading from 0.2.x
+
+1. Update, restart the API and the dashboard together, and reload open
+   Karma tabs. An old tab cannot save settings.
+2. **If you open Karma by another host name,** add that name to
+   `CLAUDE_KARMA_ALLOWED_HOSTS`. See "Another Host Name" in
+   [SETUP.md](./SETUP.md#another-host-name).
+3. **If your dashboard is not on port 5180,** add its origin to
+   `CLAUDE_KARMA_RC_TRUSTED_ORIGINS` to save settings from it.
+4. **If a script calls the API to write or delete agents or skills, or to
+   save settings,** it is refused now. Edit the files instead.
+5. Look through `hooks` and `statusLine` in `~/.claude/settings.json` and
+   remove any command you do not recognise.
 
 ## [0.2.0] — 2026-05-19
 

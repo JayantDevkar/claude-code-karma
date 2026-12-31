@@ -2,12 +2,8 @@
  * Centralized configuration for Claude Code Karma frontend.
  *
  * API Base URL:
- * - Uses PUBLIC_API_URL environment variable if set
- * - Falls back to http://localhost:8020 for local development
- *
- * To configure in production:
- * - Set PUBLIC_API_URL in your .env file
- * - Or set it in your deployment environment
+ * - Always http://localhost:8020
+ * - PUBLIC_API_URL has no effect: Vite does not expose it to import.meta.env
  */
 
 /**

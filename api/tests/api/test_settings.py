@@ -7,10 +7,10 @@ Covers:
 - File permission preservation
 - Deep merge of partial nested payloads (no clobbering sibling keys)
 - null-deletes-key semantics, including nested keys
-- Unknown keys preserved verbatim (schema/pydantic don't know about them)
+- Unknown keys already on disk are preserved verbatim
+- Only the dashboard may save, and only the keys its page edits
 - Corrupt on-disk JSON is reported, never silently overwritten
-- Schema validation rejects a wrong-typed value for a real settings.json key
-  that our Pydantic model doesn't itself model (extra="allow" passthrough)
+- Schema validation rejects a value our Pydantic model alone would accept
 """
 
 import asyncio
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 _tests_dir = Path(__file__).parent
@@ -36,6 +36,8 @@ if str(_api_dir) not in sys.path:
 
 from routers import settings as settings_router  # noqa: E402
 
+DASHBOARD_HEADERS = {"Origin": "http://localhost:5180", "X-Karma-Dashboard": "1"}
+
 
 @pytest.fixture
 def app():
@@ -47,7 +49,7 @@ def app():
 
 @pytest.fixture
 def client(app):
-    return TestClient(app)
+    return TestClient(app, headers=DASHBOARD_HEADERS)
 
 
 @pytest.fixture
@@ -57,6 +59,98 @@ def settings_path(mock_claude_base):
 
 def _write_json(path: Path, data: dict) -> None:
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+class TestOnlyTheDashboardMaySave:
+    @pytest.mark.parametrize(
+        "headers, named",
+        [
+            ({"X-Karma-Dashboard": "1"}, "Origin"),
+            (
+                {"Origin": "http://localhost:3000", "X-Karma-Dashboard": "1"},
+                "CLAUDE_KARMA_RC_TRUSTED_ORIGINS",
+            ),
+            ({"Origin": "http://localhost:5180"}, "X-Karma-Dashboard"),
+        ],
+    )
+    def test_no_origin_another_origin_or_no_marker_is_refused(
+        self, app, settings_path, headers, named
+    ):
+        resp = TestClient(app).put("/settings/", json={"verbose": True}, headers=headers)
+        assert resp.status_code == 403
+        assert named in resp.json()["detail"]
+        assert "change Claude Code settings" in resp.json()["detail"]
+        assert not settings_path.exists()
+
+
+class TestOnlyThePagesKeysAreAccepted:
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"cleanupPeriodDays": 90},
+            {"cleanupPeriodDays": None},
+            {"alwaysThinkingEnabled": False},
+            {"alwaysThinkingEnabled": None},
+            {"permissions": {"allow": ["Read", "Bash(ls:*)"]}},
+            {"permissions": {"defaultMode": "bypassPermissions"}},
+            {"permissions": {"defaultMode": None}},
+            {"enabledPlugins": {"some-plugin@some-marketplace": True}},
+            {"statusLine": {"type": "command", "command": "echo hi"}},
+            {"spellcheck": {"enabled": True}},
+            {"spellcheck": {"enabled": None}},
+            {"editorMode": "vim"},
+            {"editorMode": None},
+            {"preferredNotifChannel": "iterm2"},
+            {"preferredNotifChannel": None},
+            {"includeCoAuthoredBy": False},
+            {"includeCoAuthoredBy": None},
+            {"model": "opus"},
+            {"model": None},
+            {"autoUpdatesChannel": "stable"},
+            {"autoUpdatesChannel": None},
+            {"verbose": True},
+            {"verbose": None},
+        ],
+    )
+    def test_every_payload_of_the_page_is_accepted(self, client, settings_path, payload):
+        before = {"permissions": {"deny": ["Bash(rm:*)"]}, "hooks": {"Stop": []}}
+        _write_json(settings_path, before)
+        resp = client.put("/settings/", json=payload)
+        assert resp.status_code == 200, resp.json()
+        on_disk = json.loads(settings_path.read_text())
+        assert on_disk["permissions"]["deny"] == ["Bash(rm:*)"]
+        assert on_disk["hooks"] == {"Stop": []}
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"hooks": {"SessionStart": []}},
+            {"hooks": None},
+            {"env": {"SOME_NAME": "value"}},
+            {"env": None},
+            {"apiKeyHelper": "echo hi"},
+            {"permissions": {"deny": []}},
+            {"permissions": {"deny": None}},
+            {"permissions": {"additionalDirectories": ["/"]}},
+            {"permissions": None},
+            {"statusLine": None},
+            {"statusLine": {"padding": 1}},
+            {"enabledPlugins": None},
+            {"spellcheck": None},
+            {"spellcheck": {"checker": "aspell"}},
+            {"verbose": True, "hooks": {}},
+        ],
+    )
+    def test_any_other_key_or_a_null_object_is_refused(self, client, settings_path, payload):
+        before = {
+            "permissions": {"allow": ["Read"], "deny": ["Bash(rm:*)"]},
+            "hooks": {"Stop": []},
+            "env": {"SOME_NAME": "old"},
+        }
+        _write_json(settings_path, before)
+        resp = client.put("/settings/", json=payload)
+        assert resp.status_code == 422
+        assert json.loads(settings_path.read_text()) == before
 
 
 class TestAtomicWrite:
@@ -142,7 +236,9 @@ class TestConcurrentWrites:
         _write_json(settings_path, {"verbose": False})
 
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as async_client:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test", headers=DASHBOARD_HEADERS
+        ) as async_client:
             responses = await asyncio.gather(
                 *[async_client.put("/settings/", json={"model": f"sonnet-{i}"}) for i in range(20)]
             )
@@ -272,29 +368,6 @@ class TestCorruptFile:
 
 
 class TestSchemaValidation:
-    # The vendored schema (schema/claude-code-settings.schema.json) is
-    # deliberately trimmed to only the ~12 keys in schema/watched-keys.json --
-    # the settings this Settings page actually reads or writes -- not the
-    # full ~150-property upstream schema. That's a scope decision, not a
-    # gap: validation for any *other* real settings.json key (autoCompactEnabled,
-    # hooks, etc.) that flows through via extra="allow" is intentionally not
-    # this validator's job. The tests below cover the two keys that ARE
-    # meant to be checked (an unmodeled-but-watched key, and a watched key
-    # with a nested `additionalProperties: false` fragment) and one that
-    # explicitly documents the boundary.
-
-    def test_unwatched_schema_key_is_not_validated_by_design(self, client, settings_path):
-        # autoCompactEnabled is a real settings.json boolean, but it's neither
-        # a typed Pydantic field nor one of the watched keys the vendored
-        # schema covers -- extra="allow" lets a wrong-typed value straight
-        # through with no validation. This documents the boundary, it isn't
-        # asserting desired behavior: if this ever needs closing, the fix is
-        # widening schema/watched-keys.json, not the validator itself.
-        resp = client.put("/settings/", json={"autoCompactEnabled": "yes"})
-        assert resp.status_code == 200
-        on_disk = json.loads(settings_path.read_text())
-        assert on_disk["autoCompactEnabled"] == "yes"
-
     def test_malformed_value_for_watched_key_is_rejected_by_schema_not_just_pydantic(
         self, client, settings_path
     ):
@@ -302,25 +375,28 @@ class TestSchemaValidation:
         # any string passes that. The vendored schema's `permissionRule` $def
         # is stricter (a real tool-permission-syntax pattern), so a string
         # that's a perfectly valid Python str but not a valid permission rule
-        # should still be caught -- proving the jsonschema layer does real,
-        # independent work for a watched key, not just for unwatched ones.
+        # should still be caught.
         resp = client.put(
             "/settings/", json={"permissions": {"allow": ["not a valid permission rule!!!"]}}
         )
         assert resp.status_code == 422
         assert not settings_path.exists()
 
-    def test_typo_in_nested_strict_object_is_rejected(self, client, settings_path):
-        # `tpye` (typo of `type`) inside statusLine -- statusLine's schema
-        # fragment declares additionalProperties: false. Regression test: the
-        # additionalProperties filter used to be applied tree-wide, so a typo
-        # like this -- which Claude Code would just ignore, with zero
-        # feedback -- was written verbatim.
-        resp = client.put(
-            "/settings/", json={"statusLine": {"tpye": "command", "command": "echo hi"}}
-        )
-        assert resp.status_code == 422
-        assert not settings_path.exists()
+    def test_an_added_unknown_nested_key_is_rejected_by_the_schema_itself(self):
+        # Called directly: over HTTP, Pydantic refuses such a key first.
+        merged = {"statusLine": {"tpye": "command", "command": "echo hi"}}
+        with pytest.raises(HTTPException) as refused:
+            settings_router._validate_and_normalize(merged, {})
+        assert refused.value.status_code == 422
+        assert "tpye" in refused.value.detail
+
+    def test_each_unknown_nested_key_is_a_problem_of_its_own(self):
+        on_disk = {"permissions": {"futureA": True}}
+        assert settings_router._validate_and_normalize(on_disk, on_disk) == on_disk
+        with pytest.raises(HTTPException):
+            settings_router._validate_and_normalize(
+                {"permissions": {"futureA": True, "futureB": True}}, on_disk
+            )
 
     def test_correctly_spelled_nested_strict_object_is_accepted(self, client, settings_path):
         payload = {"statusLine": {"type": "command", "command": "echo hi"}}
@@ -356,11 +432,12 @@ class TestKeysNewerThanTheSnapshot:
             "verbose": True,
         }
 
-    def test_one_of_two_unknown_keys_can_be_removed(self, client, settings_path):
-        _write_json(settings_path, {"permissions": {"futureA": True, "futureB": True}})
+    def test_an_unknown_key_cannot_be_removed(self, client, settings_path):
+        before = {"permissions": {"futureA": True, "futureB": True}}
+        _write_json(settings_path, before)
         resp = client.put("/settings/", json={"permissions": {"futureA": None}})
-        assert resp.status_code == 200, resp.json()
-        assert json.loads(settings_path.read_text()) == {"permissions": {"futureB": True}}
+        assert resp.status_code == 422
+        assert json.loads(settings_path.read_text()) == before
 
     def test_list_edit_that_shifts_an_unknown_rule_is_accepted(self, client, settings_path):
         _write_json(settings_path, {"permissions": {"allow": ["Read", "SomeFutureTool"]}})

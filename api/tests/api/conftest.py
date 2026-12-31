@@ -47,6 +47,25 @@ def _isolate_karma_base(tmp_path_factory, monkeypatch):
     connection._writer = None
 
 
+@pytest.fixture(autouse=True)
+def _isolate_live_sessions(tmp_path_factory, monkeypatch):
+    """Redirect the live-sessions directory, so a cleanup route never deletes real state files."""
+    from models import live_session
+    from services import live_session_store
+
+    live_dir = tmp_path_factory.mktemp("live_sessions")
+    monkeypatch.setattr(live_session, "get_live_sessions_dir", lambda: live_dir)
+    monkeypatch.setattr(live_session_store, "get_live_sessions_dir", lambda: live_dir)
+
+
+@pytest.fixture(autouse=True)
+def _allow_the_test_client_host(monkeypatch):
+    """TestClient addresses the app as "testserver"."""
+    from config import settings
+
+    monkeypatch.setattr(settings, "allowed_hosts", ["testserver"])
+
+
 @pytest.fixture
 def mock_claude_base(tmp_path, monkeypatch):
     """

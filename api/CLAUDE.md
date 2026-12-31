@@ -46,6 +46,7 @@ python session_story.py /path/to/project --session-uuid abc123
 api/
 ├── main.py              # FastAPI app entry point
 ├── config.py            # Settings (CLAUDE_DIR, KARMA_DIR paths)
+├── request_guard.py     # Host and Origin checks in front of every route
 ├── schemas.py           # Pydantic response schemas
 ├── routers/             # API route handlers
 │   ├── projects.py      # Project listing and details
@@ -159,7 +160,7 @@ Real-time state tracked in `~/.claude_karma/live-sessions/{slug}.json` via Claud
 | `/agents` | Agent listing and subagent sessions |
 | `/live-sessions` | Real-time session state, with `waiting_for` (question, plan or permission) on a waiting session (+ `POST /live-sessions/{id}/focus-terminal` to raise the session's terminal window) |
 | `/history` | Archived prompts from cleaned-up sessions (`/history/archived`) |
-| `/settings` | User preferences |
+| `/settings` | User preferences; `PUT /settings/` saves only the keys the settings page edits, and only from Karma's own dashboard (Origin in `CLAUDE_KARMA_RC_TRUSTED_ORIGINS`, `X-Karma-Dashboard: 1` header) |
 | `/skills` | Skill usage tracking |
 | `/works` | Works from local-agent with their record, questions and flags (read-only); what a Work's live sessions do (`/works/{key}/activity`), what was done and left behind (`/works/{key}/diary`), a task's raw text (`/works/{key}/tasks/{task_id}`); `POST /works/{key}/continue-in-terminal` |
 | `/desktop-app` | Install/manage the native desktop launcher — `GET status`, `POST install`, `PUT autostart`, `DELETE install` (localhost-only) |

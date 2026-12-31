@@ -111,6 +111,7 @@ Returns session state objects with fields: session ID, project, status (STARTING
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/settings` | User preferences and dashboard configuration |
+| PUT | `/settings/` | Save Claude Code settings: only the keys the settings page edits, anything else is a 422 (only from Karma's own dashboard: Origin in `CLAUDE_KARMA_RC_TRUSTED_ORIGINS`, `X-Karma-Dashboard: 1` header) |
 
 ---
 

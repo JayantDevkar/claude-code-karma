@@ -33,6 +33,7 @@ from config import Settings, settings
 from http_caching import cacheable
 from models import Project
 from parallel import run_in_thread
+from routers.live_sessions import trusted_dashboard
 from routers.projects import safely_resolve_project
 from schemas import (
     SessionSummary,
@@ -306,6 +307,7 @@ async def get_skill_content(
 @router.post("/skills/content", status_code=200)
 async def update_skill_content(
     request_body: SkillUpdateRequest,
+    request: Request,
     skills_dir: Annotated[Path, Depends(get_skills_dir)],
     config: Annotated[Settings, Depends(get_settings)],
 ) -> dict:
@@ -318,6 +320,7 @@ async def update_skill_content(
 
     Args:
         request_body: Request with path and content
+        request: Checked to come from the Karma dashboard
         skills_dir: Skills directory path (injected)
         config: Application settings (injected)
 
@@ -325,8 +328,9 @@ async def update_skill_content(
         Success message with file info
 
     Raises:
-        HTTPException: 400 if path is invalid, 413 if content too large
+        HTTPException: 400 if path is invalid, 403 for another caller, 413 if content too large
     """
+    trusted_dashboard(request, config, "change skills", "X-Karma-Dashboard")
     target_file = validate_skill_path(request_body.path, skills_dir)
 
     # Validate content size
@@ -355,7 +359,9 @@ async def update_skill_content(
 @router.delete("/skills/content", status_code=204)
 async def delete_skill_file(
     path: str,
+    request: Request,
     skills_dir: Annotated[Path, Depends(get_skills_dir)],
+    config: Annotated[Settings, Depends(get_settings)],
 ) -> None:
     """
     Delete a skill file.
@@ -364,11 +370,14 @@ async def delete_skill_file(
 
     Args:
         path: Relative path to the skill file from skills directory
+        request: Checked to come from the Karma dashboard
         skills_dir: Skills directory path (injected)
+        config: Application settings (injected)
 
     Raises:
-        HTTPException: 400 if path is invalid, 404 if file not found
+        HTTPException: 400 if path is invalid, 403 for another caller, 404 if file not found
     """
+    trusted_dashboard(request, config, "delete skill files", "X-Karma-Dashboard")
     target_file = validate_skill_path(path, skills_dir)
 
     if not target_file.exists():

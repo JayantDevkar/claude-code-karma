@@ -108,7 +108,7 @@
 		try {
 			const res = await fetch(`${API_BASE}/settings/`, {
 				method: 'PUT',
-				headers: { 'Content-Type': 'application/json' },
+				headers: { 'Content-Type': 'application/json', 'X-Karma-Dashboard': '1' },
 				body: JSON.stringify({ [field]: value })
 			});
 
@@ -134,7 +134,6 @@
 	// (reset to Claude Code's own default) rather than writing a literal null.
 	type PermissionsPatch = {
 		allow?: string[] | null;
-		deny?: string[] | null;
 		defaultMode?: PermissionMode | null;
 	};
 

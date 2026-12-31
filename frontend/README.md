@@ -602,7 +602,7 @@ export async function load({ fetch, params }) {
 async function saveAgent() {
 	const res = await fetch(`http://localhost:8020/agents/${name}`, {
 		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
+		headers: { 'Content-Type': 'application/json', 'X-Karma-Dashboard': '1' },
 		body: JSON.stringify({ content })
 	});
 	if (!res.ok) throw new Error('Failed to save');
