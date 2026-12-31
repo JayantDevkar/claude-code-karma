@@ -150,7 +150,7 @@ class Settings(BaseSettings):
 
     # API metadata
     api_title: str = Field(default="Claude Code Karma API", description="API title")
-    api_version: str = Field(default="0.1.0", description="API version")
+    api_version: str = Field(default="0.3.0", description="API version")
     api_description: str = Field(
         default="API for monitoring Claude Code session activity",
         description="API description",
