@@ -198,7 +198,8 @@ export function permissionModeChoice(mode: string | undefined) {
 /** True when `attribution` is set in a way that makes Claude Code ignore `includeCoAuthoredBy`. */
 export function attributionOverridesToggle(settings: ClaudeSettings): boolean {
 	const { attribution } = settings;
-	if (attribution === undefined) return false;
+	// A hand-written settings.json can hold null here
+	if (attribution == null) return false;
 	return (
 		attribution === false || attribution.commit !== undefined || attribution.pr !== undefined
 	);

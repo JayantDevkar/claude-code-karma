@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { PERMISSION_MODE_OPTIONS } from '$lib/api-types';
+import { PERMISSION_MODE_OPTIONS, type ClaudeSettings } from '$lib/api-types';
 import {
 	SETTINGS_MANIFEST,
 	attributionOverridesToggle,
@@ -48,9 +48,10 @@ describe('attributionOverridesToggle', () => {
 		[{ attribution: { sessionUrl: false } }, false],
 		[{ attribution: { commit: '' } }, true],
 		[{ attribution: { pr: 'x' } }, true],
-		[{ attribution: false as const }, true]
+		[{ attribution: false as const }, true],
+		[{ attribution: null }, false]
 	])('%j -> %s', (settings, expected) => {
-		expect(attributionOverridesToggle(settings)).toBe(expected);
+		expect(attributionOverridesToggle(settings as ClaudeSettings)).toBe(expected);
 	});
 });
 

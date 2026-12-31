@@ -26,15 +26,19 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      REPORT: ${{ runner.temp }}/drift.md
       TITLE: "Schema drift: Claude Code settings changed upstream"
     steps:
       - uses: actions/checkout@v4
 
+      # `runner` exists only inside steps: in the job's env GitHub refuses the whole file
       - name: Compare with the live sources
+        env:
+          REPORT: ${{ runner.temp }}/drift.md
         run: python3 scripts/check_schema_drift.py --report "$REPORT"
 
       - name: Update the issue
+        env:
+          REPORT: ${{ runner.temp }}/drift.md
         run: |
           issue=$(gh issue list --state open --label schema-drift --limit 100 --json number,body \
             --jq 'map(select(.body | startswith("<!-- schema-drift-monitor -->"))) | .[0].number // empty')
