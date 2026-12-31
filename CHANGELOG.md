@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The Conversation tab shows every reply Claude finished.** When a
+  subagent, a background command or a message woke Claude between two of
+  your prompts, only the last reply was shown and the others were folded
+  into the steps. Each now stands in order, under the line that says what
+  woke Claude, with its own steps. Short remarks between tool calls stay
+  folded, and a reply that only says "No response requested." is left out.
+- **API:** `response` events in a timeline gain `ends_turn`, and a reply of
+  50 characters or fewer is kept when Claude ended its turn with it.
+
 ## [0.3.0] — 2026-12-31
 
 **This is a security release. Update, then restart the API and the

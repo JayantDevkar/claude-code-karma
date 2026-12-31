@@ -13,7 +13,9 @@ import {
 	promptRows,
 	opensTurn,
 	commandLine,
-	repliesFrom
+	lastWork,
+	latestReply,
+	shownReplies
 } from '$lib/components/timeline/conversation-turns';
 
 let n = 0;
@@ -41,10 +43,11 @@ describe('groupTurns', () => {
 		const turns = groupTurns([p1, think, early, bash, final, p2]);
 		expect(turns).toHaveLength(2);
 		expect(turns[0].prompt).toBe(p1);
-		expect(turns[0].answer).toBe(final);
-		expect(turns[0].steps).toEqual([think, early, bash]);
+		expect(turns[0].parts).toHaveLength(1);
+		expect(turns[0].parts[0].answer).toBe(final);
+		expect(turns[0].parts[0].steps).toEqual([think, early, bash]);
 		expect(turns[1].prompt).toBe(p2);
-		expect(turns[1].answer).toBeNull();
+		expect(turns[1].parts[0].answer).toBeNull();
 	});
 
 	it('keeps events before the first prompt as a turn without a prompt', () => {
@@ -52,7 +55,7 @@ describe('groupTurns', () => {
 		const p = ev('prompt');
 		const turns = groupTurns([notice, p]);
 		expect(turns[0].prompt).toBeNull();
-		expect(turns[0].steps).toEqual([notice]);
+		expect(turns[0].parts[0].steps).toEqual([notice]);
 	});
 
 	it('lifts unhealed API errors and compactions out of the folded steps', () => {
@@ -62,8 +65,8 @@ describe('groupTurns', () => {
 		const compact = ev('compaction');
 		const after = ev('tool_call', { tool_name: 'Read' });
 		const [turn] = groupTurns([p, healed, failed, compact, after]);
-		expect(turn.notices).toEqual([failed, compact]);
-		expect(turn.steps).toEqual([healed, after]);
+		expect(turn.parts[0].notices).toEqual([failed, compact]);
+		expect(turn.parts[0].steps).toEqual([healed, after]);
 	});
 
 	it('keeps work after the last answer apart from the work before it', () => {
@@ -71,9 +74,126 @@ describe('groupTurns', () => {
 		const answer = ev('response');
 		const late = ev('tool_call', { tool_name: 'Bash' });
 		const [turn] = groupTurns([p, answer, late]);
-		expect(turn.answer).toBe(answer);
-		expect(turn.steps).toEqual([]);
-		expect(turn.trailing).toEqual([late]);
+		const [part] = turn.parts;
+		expect(part.answer).toBe(answer);
+		expect(part.steps).toEqual([]);
+		expect(part.trailing).toEqual([late]);
+	});
+});
+
+describe('the parts of a turn', () => {
+	const done = () => ev('response', { ends_turn: true });
+	const big = () => ev('response', { is_big_response: true });
+	const short = () => ev('response');
+	const bash = () => ev('tool_call', { tool_name: 'Bash', tool_id: 't' });
+	const report = () => ev('task_notification', { task_summary: 'Agent "Audit" finished' });
+
+	it('closes a part at every reply Claude finished, and names what woke it again', () => {
+		const [p, spawn, one, audit, look, two] = [
+			ev('prompt'),
+			ev('subagent_spawn'),
+			done(),
+			report(),
+			bash(),
+			done()
+		];
+		const [turn] = groupTurns([p, spawn, one, audit, look, two]);
+		expect(turn.parts.map((part) => part.answer)).toEqual([one, two]);
+		expect(turn.parts.map((part) => part.wokenBy)).toEqual([null, audit]);
+		expect(turn.parts.map((part) => part.steps)).toEqual([[spawn], [audit, look]]);
+		expect(latestReply(turn)).toBe(two);
+	});
+
+	it('never folds a long reply, also when Claude went straight on to a tool', () => {
+		const [remark, plan, look, end] = [short(), big(), bash(), done()];
+		const [turn] = groupTurns([ev('prompt'), remark, bash(), plan, look, end]);
+		expect(shownReplies(turn, null)).toEqual([[plan], [end]]);
+		expect(turn.parts[1].wokenBy).toBeNull();
+	});
+
+	it('is not split by a notice that follows the last reply', () => {
+		const [end, recap, compact] = [done(), ev('system_notice'), ev('compaction')];
+		const [turn] = groupTurns([ev('prompt'), end, recap, compact]);
+		expect(turn.parts).toHaveLength(1);
+		expect(turn.parts[0].trailing).toEqual([recap]);
+		expect(turn.parts[0].notices).toEqual([compact]);
+	});
+
+	it('takes an incoming message as a wake, not one Claude sent', () => {
+		const wokenBy = (direction: string) =>
+			groupTurns([ev('prompt'), done(), ev('message', { direction }), done()])[0].parts[1]
+				.wokenBy;
+		expect(wokenBy('in')).not.toBeNull();
+		expect(wokenBy('out')).toBeNull();
+	});
+
+	it('names the teammate whose idle report woke Claude, and leaves the report in place', () => {
+		const idle = () => ev('system_context', { kind: 'agent_idle' });
+		const [one, first, second, look] = [done(), idle(), idle(), ev('thinking')];
+		const [turn] = groupTurns([ev('prompt'), one, first, second, look, done()]);
+		expect(turn.parts[0].trailing).toEqual([first, second]);
+		expect(turn.parts[1].wokenBy).toBe(second);
+		expect(turn.parts[1].steps).toEqual([look]);
+	});
+
+	it('names no waker for other context, and prefers what opens the part', () => {
+		const wokenBy = (...events: TimelineEvent[]) =>
+			groupTurns([ev('prompt'), done(), ...events, done()])[0].parts[1].wokenBy;
+		expect(wokenBy(ev('system_context', { kind: 'system_reminder' }), bash())).toBeNull();
+		const audit = report();
+		expect(wokenBy(ev('system_context', { kind: 'agent_idle' }), audit)).toBe(audit);
+	});
+
+	it('ends a part at the last thing Claude did, not at what arrived later', () => {
+		const partOf = (...events: TimelineEvent[]) =>
+			groupTurns([ev('prompt'), ...events])[0].parts[0];
+		const [end, remark, call] = [done(), short(), bash()];
+		expect(lastWork(partOf(bash(), end, ev('system_notice'), ev('system_context')))).toBe(end);
+		expect(lastWork(partOf(remark, call, ev('system_notice')))).toBe(call);
+		expect(lastWork(partOf(call, ev('system_notice')))).toBe(call);
+		expect(lastWork(partOf(ev('system_notice')))).toBeNull();
+	});
+
+	it('closes a part at an empty reply, but never draws it', () => {
+		const empty = ev('response', { ends_turn: true, full_text: 'No response requested.' });
+		const [one, audit] = [done(), report()];
+		const [turn] = groupTurns([ev('prompt'), one, audit, empty, report(), bash()]);
+		expect(turn.parts).toHaveLength(3);
+		expect(shownReplies(turn, one.id)).toEqual([[one], [], []]);
+		expect(latestReply(turn)).toBe(one);
+	});
+
+	it('never moves an event to another part, or renames a part, as the turn grows', () => {
+		const events = [
+			ev('prompt'),
+			bash(),
+			short(),
+			bash(),
+			big(),
+			ev('system_context', { kind: 'agent_idle' }),
+			ev('api_error'),
+			report(),
+			ev('thinking'),
+			short(),
+			bash(),
+			done(),
+			ev('system_notice'),
+			done(),
+			report()
+		];
+		const where = (upTo: number) => {
+			const found = new Map<string, string>();
+			for (const part of groupTurns(events.slice(0, upTo))[0].parts) {
+				const all = [...part.steps, ...part.trailing, ...part.notices];
+				for (const e of part.answer ? [...all, part.answer] : all) found.set(e.id, part.id);
+			}
+			return found;
+		};
+		const final = where(events.length);
+		expect(final.size).toBe(events.length - 1);
+		for (let i = 1; i < events.length; i++) {
+			for (const [id, part] of where(i)) expect(final.get(id)).toBe(part);
+		}
 	});
 });
 
@@ -140,7 +260,7 @@ describe('turnWork', () => {
 			ev('response'),
 			ev('tool_call', { tool_name: 'Write', path: '/b.ts' })
 		]);
-		const work = turnWork(turn);
+		const work = turnWork(turn.parts);
 		expect(work.files.map((f) => [f.path, f.count])).toEqual([
 			['/a.ts', 2],
 			['/n.ipynb', 1],
@@ -262,11 +382,11 @@ describe('typed commands', () => {
 	});
 });
 
-describe('repliesFrom', () => {
+describe('shownReplies', () => {
 	it('keeps the reply on screen and adds the later ones', () => {
 		const [p, a, b] = [ev('prompt'), ev('response'), ev('response')];
 		const [turn] = groupTurns([p, a, b]);
-		expect(repliesFrom(turn, a.id)).toEqual([a, b]);
-		expect(repliesFrom(turn, null)).toEqual([b]);
+		expect(shownReplies(turn, a.id)).toEqual([[a, b]]);
+		expect(shownReplies(turn, null)).toEqual([[b]]);
 	});
 });

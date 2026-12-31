@@ -45,7 +45,7 @@ const second = [prompt('Now fix it'), reply('Fixed, the hold stays alive.')];
 
 const turnsOf = (c: HTMLElement) => Array.from(c.querySelectorAll<HTMLElement>('[data-turn-id]'));
 const text = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ');
-const NONE = 'No answer to show. Karma leaves out replies of 50 characters or fewer.';
+const NONE = 'No closing answer from Claude.';
 const view = (props: Record<string, unknown>) =>
 	render(ConversationTurns, { props: props as { events: TimelineEvent[] } });
 const fresh = (events: TimelineEvent[]) =>
@@ -107,7 +107,7 @@ describe('the whole conversation', () => {
 	it('does not speak of an answer where nothing was asked', () => {
 		const { container } = view({ events: [tool('Bash', { command: 'ls' }, 'ls'), ...second] });
 		expect(text(turnsOf(container)[0])).toContain('Before the first prompt');
-		expect(text(container)).not.toContain('No answer to show');
+		expect(text(container)).not.toContain(NONE);
 	});
 
 	it('opens the steps and file names one click away', async () => {
@@ -178,14 +178,14 @@ describe('the whole conversation', () => {
 		expect(said).not.toContain('Check the tests');
 	});
 
-	it('says that you interrupted, not that a short reply was left out', async () => {
+	it('says that you interrupted, not that an answer is missing', async () => {
 		const esc = () => ev('system_notice', { kind: 'interrupted' });
 		const v = view({ events: [prompt('Hi'), esc()] });
 		expect(text(v.container)).toContain('You interrupted Claude.');
-		expect(text(v.container)).not.toContain('No answer to show');
+		expect(text(v.container)).not.toContain(NONE);
 		await v.rerender({ events: [...first, tool('Bash', {}, 'ls'), esc()] });
 		expect(text(v.container)).toContain('You interrupted Claude.');
-		expect(text(v.container)).not.toContain('Claude worked on after this reply.');
+		expect(text(v.container)).not.toContain('Claude worked on after this reply, with no');
 	});
 
 	it('shows a typed command once, with its body behind the dialog', () => {
@@ -209,7 +209,126 @@ describe('the whole conversation', () => {
 		const v = view({ events: [prompt('Hi')] });
 		expect(text(v.container)).toContain(NONE);
 		await v.rerender({ events: [...first, tool('Bash', {}, 'ls')] });
-		expect(text(v.container)).toContain('Claude worked on after this reply.');
+		expect(text(v.container)).toContain('Claude worked on after this reply, with no');
+	});
+
+	describe('when background tasks wake Claude between two prompts', () => {
+		const done = (words: string) => ({
+			...reply(words),
+			metadata: { full_text: words, ends_turn: true }
+		});
+		const report = (name: string) =>
+			ev('task_notification', {
+				task_status: 'completed',
+				task_summary: `Agent "${name}" finished`
+			});
+		const events = () => [
+			prompt('Find other places'),
+			tool('Bash', {}, 'ls'),
+			reply('Let me look at the rules first.'),
+			tool('Bash', {}, 'git log'),
+			done('An audit is running.'),
+			report('Merge'),
+			done('Version 0.81.0 is merged.'),
+			report('Audit'),
+			done('The audit is back.'),
+			report('Blueprint'),
+			done('The blueprint is in review.'),
+			report('Design review'),
+			done('The blueprint passed.')
+		];
+
+		it('shows every reply it finished, in order, each under what woke it', () => {
+			const { container } = view({ events: [...events(), ...second] });
+			const [turn] = turnsOf(container);
+			const answers = Array.from(turn.querySelectorAll('.answer .markdown-preview'));
+			expect(answers.map((a) => text(a).trim())).toEqual([
+				'An audit is running.',
+				'Version 0.81.0 is merged.',
+				'The audit is back.',
+				'The blueprint is in review.',
+				'The blueprint passed.'
+			]);
+			const said = text(turn);
+			expect(said.indexOf('Agent "Audit" finished')).toBeLessThan(
+				said.indexOf('The audit is back.')
+			);
+			expect(said).not.toContain('Let me look at the rules first.');
+			expect(container.querySelectorAll('[data-mark]')).toHaveLength(2);
+		});
+
+		it('moves nothing above when the next one starts and finishes', async () => {
+			const all = events();
+			const v = view({ events: all.slice(0, 9), running: true });
+			const before = Array.from(v.container.querySelectorAll('.part'));
+			const words = before.map(text);
+			expect(before).toHaveLength(3);
+			for (let n = 10; n <= all.length; n++) {
+				await v.rerender({ events: fresh(all.slice(0, n)), running: true });
+				const now = Array.from(v.container.querySelectorAll('.part')).slice(0, 3);
+				expect(now.every((part, i) => part === before[i])).toBe(true);
+				expect(now.map(text)).toEqual(words);
+			}
+			expect(v.container.querySelectorAll('.part')).toHaveLength(5);
+		});
+
+		it('says so when it was cut off before it answered the last one', () => {
+			const { container } = view({
+				events: [...events(), report('Build'), tool('Bash', {}, 'npm test')]
+			});
+			expect(text(container)).toContain('Claude worked on, with no closing answer.');
+		});
+
+		it('leaves out a reply that says nothing, and keeps the line of what woke it', () => {
+			const { container } = view({
+				events: [...events(), report('Cleanup'), done('No response requested.')]
+			});
+			const parts = container.querySelectorAll('.part');
+			expect(parts).toHaveLength(6);
+			expect(text(parts[5])).toContain('Agent "Cleanup" finished');
+			expect(parts[5].querySelector('.answer')).toBeNull();
+			expect(text(container)).not.toContain('No response requested.');
+			expect(text(container)).not.toContain('no closing answer');
+		});
+
+		it('names the teammate that woke it, and counts no wait as work', () => {
+			const at = (event: TimelineEvent, seconds: number) => ({
+				...event,
+				timestamp: new Date(Date.UTC(2026, 11, 30, 9, 0, seconds)).toISOString()
+			});
+			const idle = ev('system_context', { kind: 'agent_idle', agent_name: 'builder' });
+			const { container } = view({
+				events: [
+					at(prompt('Build it'), 0),
+					at(tool('Bash', {}, 'ls'), 5),
+					at(done('The builder has it.'), 20),
+					at({ ...idle, actor_name: 'builder', actor_type: 'subagent' }, 1820),
+					at(tool('Bash', {}, 'git log'), 1823),
+					at(done('It is built.'), 1830)
+				]
+			});
+			const [one, two] = Array.from(container.querySelectorAll('.part')).map(text);
+			expect(one).toContain('20s');
+			expect(one).not.toContain('30m');
+			expect(two).toContain('builder is idle');
+			expect(two).not.toContain('Then');
+			expect(two).toContain('10s');
+		});
+
+		it('says you interrupted only where you did', () => {
+			const stop = ev('system_notice', { kind: 'interrupted' });
+			const { container } = view({
+				events: [
+					prompt('Go on'),
+					done('Started.'),
+					stop,
+					report('Build'),
+					tool('Bash', {}, 'npm test')
+				]
+			});
+			expect(text(container)).not.toContain('You interrupted Claude.');
+			expect(text(container)).toContain('Claude worked on, with no closing answer.');
+		});
 	});
 
 	it('adds later replies below while running and keeps them when the turn ends', async () => {

@@ -174,7 +174,7 @@ Deep dive into individual Claude Code sessions with comprehensive analysis.
 
 #### Conversation Tab (Default)
 
-- **The whole conversation** — Scrolls like a chat: each prompt, one line of files changed, failed commands, subagents and steps, then the answer. A strip of marks jumps to any prompt. A waiting session shows what it asks
+- **The whole conversation** — Scrolls like a chat: each prompt, one line of files changed, failed commands, subagents and steps, then the answer. When a background task or a message wakes Claude again, that reply follows under what woke it. A strip of marks jumps to any prompt. A waiting session shows what it asks
 - **Message types:**
   - User messages (prompts)
   - Assistant messages (responses)
