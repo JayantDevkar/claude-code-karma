@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from config import settings
 from parallel import run_in_thread
+from routers.live_sessions import trusted_dashboard
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -361,13 +362,15 @@ async def get_settings_environment():
 
 
 @router.put("/", response_model=Dict[str, Any])
-async def update_settings(updates: ClaudeSettingsUpdate):
+async def update_settings(updates: ClaudeSettingsUpdate, request: Request):
     """Update Claude Code settings. Deep-merges with existing settings.
 
     A field explicitly set to `null` deletes that key (or nested key) rather
     than writing a literal null, so the UI's "reset to default" leaves the
     user on Claude Code's own future default instead of pinning today's.
     """
+    trusted_dashboard(request, settings, "change Claude Code settings", "X-Karma-Dashboard")
+
     settings_path = settings.claude_base / "settings.json"
 
     async with _settings_write_lock:

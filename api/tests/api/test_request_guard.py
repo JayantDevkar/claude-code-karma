@@ -157,3 +157,16 @@ def test_a_refusal_is_readable_by_the_dashboard(client):
     response = client.get("/", headers={"host": "evil.example", "origin": DASHBOARD})
     assert response.status_code == 403
     assert response.headers["access-control-allow-origin"] == DASHBOARD
+
+
+def test_the_preflight_allows_the_dashboard_marker(client):
+    response = client.options(
+        "/settings/",
+        headers={
+            "origin": DASHBOARD,
+            "access-control-request-method": "PUT",
+            "access-control-request-headers": "content-type,x-karma-dashboard",
+        },
+    )
+    assert response.status_code == 200
+    assert "x-karma-dashboard" in response.headers["access-control-allow-headers"].lower()

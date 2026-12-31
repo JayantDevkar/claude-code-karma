@@ -36,6 +36,8 @@ if str(_api_dir) not in sys.path:
 
 from routers import settings as settings_router  # noqa: E402
 
+DASHBOARD_HEADERS = {"Origin": "http://localhost:5180", "X-Karma-Dashboard": "1"}
+
 
 @pytest.fixture
 def app():
@@ -47,7 +49,7 @@ def app():
 
 @pytest.fixture
 def client(app):
-    return TestClient(app)
+    return TestClient(app, headers=DASHBOARD_HEADERS)
 
 
 @pytest.fixture
@@ -57,6 +59,28 @@ def settings_path(mock_claude_base):
 
 def _write_json(path: Path, data: dict) -> None:
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+class TestOnlyTheDashboardMaySave:
+    @pytest.mark.parametrize(
+        "headers, named",
+        [
+            ({"X-Karma-Dashboard": "1"}, "Origin"),
+            (
+                {"Origin": "http://localhost:3000", "X-Karma-Dashboard": "1"},
+                "CLAUDE_KARMA_RC_TRUSTED_ORIGINS",
+            ),
+            ({"Origin": "http://localhost:5180"}, "X-Karma-Dashboard"),
+        ],
+    )
+    def test_no_origin_another_origin_or_no_marker_is_refused(
+        self, app, settings_path, headers, named
+    ):
+        resp = TestClient(app).put("/settings/", json={"verbose": True}, headers=headers)
+        assert resp.status_code == 403
+        assert named in resp.json()["detail"]
+        assert "change Claude Code settings" in resp.json()["detail"]
+        assert not settings_path.exists()
 
 
 class TestAtomicWrite:
@@ -142,7 +166,9 @@ class TestConcurrentWrites:
         _write_json(settings_path, {"verbose": False})
 
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as async_client:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test", headers=DASHBOARD_HEADERS
+        ) as async_client:
             responses = await asyncio.gather(
                 *[async_client.put("/settings/", json={"model": f"sonnet-{i}"}) for i in range(20)]
             )
