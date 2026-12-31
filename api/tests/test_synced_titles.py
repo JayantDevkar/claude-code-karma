@@ -250,6 +250,50 @@ def test_bookkeeping_after_cost_state_still_counts_as_ended(machines, mem_db, fa
     assert title_synced_sessions(mem_db, now=NOW) == 1
 
 
+def test_cost_state_beyond_the_first_window_still_counts_as_ended(tmp_path):
+    """Large bookkeeping records can push cost-state across, or past, the first 64 KiB read."""
+
+    def ended(cost_state: bool, snapshots: int, size: int) -> bool:
+        records = [{"type": "user"}, {"type": "assistant"}]
+        if cost_state:
+            records.append({"type": "cost-state", "pad": "x" * 2048})
+        records += [{"type": "file-history-snapshot", "pad": "x" * size}] * snapshots
+        path = tmp_path / "s.jsonl"
+        path.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+        return synced_titles._ended_cleanly(path)
+
+    assert ended(True, 3, 21 * 1024) is True
+    assert ended(True, 2, 300 * 1024) is True
+    assert ended(False, 3, 21 * 1024) is False
+    assert ended(True, synced_titles._END_LOOKBACK, 21 * 1024) is False
+
+
+@pytest.mark.parametrize("status,titled", [("already_running", 0), ("ok", 1)])
+def test_no_titling_while_another_sync_runs(monkeypatch, status, titled):
+    """The other sync's transaction is open on the writer connection titling would commit."""
+    import asyncio
+
+    import db.connection as connection
+
+    calls = []
+
+    async def one_pass(_seconds):
+        if one_pass.done:
+            raise asyncio.CancelledError
+        one_pass.done = True
+
+    one_pass.done = False
+    monkeypatch.setattr(asyncio, "sleep", one_pass)
+    monkeypatch.setattr(indexer._ready, "is_set", lambda: True)
+    monkeypatch.setattr(connection, "get_writer_db", lambda: None)
+    monkeypatch.setattr(indexer, "sync_all_projects", lambda conn: {"status": status})
+    monkeypatch.setattr(synced_titles, "title_synced_sessions", lambda conn: calls.append(conn))
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(indexer.run_periodic_sync(1))
+    assert len(calls) == titled
+
+
 def test_unended_sessions_do_not_starve_ended_ones(machines, mem_db, fake):
     _, remote, configure = machines
     configure(auto_titles=True)
