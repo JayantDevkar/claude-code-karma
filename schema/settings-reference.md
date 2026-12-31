@@ -24,7 +24,7 @@ The parts of https://code.claude.com/docs/en/settings-reference that cover the s
 
 Set how many days Claude Code keeps session transcripts and other application data before deleting them. Claude Code runs the deletion as a background sweep after a session starts, as long as it can safely determine the retention period. The sweep deletes transcripts without showing a message, so a session you haven't used for longer than the retention period no longer appears in the `/resume` picker.
 
-By default, Claude Code keeps transcripts of sessions you started or most recently continued in Claude Desktop or Cowork past this period, even if you set this key yourself. This period still applies to them in some cases, such as under the HIPAA configuration. Before v2.1.248, Claude Code deleted them after this period.
+By default, Claude Code keeps transcripts of sessions you started or last continued in Claude Desktop or Cowork past this period, whatever you set for this key outside managed settings. This period still applies to them in some cases, such as under the HIPAA configuration.
 
 * **Scope**: `Any file`
 * **Type**: number of days, a whole number, minimum `1`
