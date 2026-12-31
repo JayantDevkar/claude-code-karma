@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/svelte';
-import type { LiveSessionSummary, SessionDetail, SessionWithContext } from '$lib/api-types';
+import type {
+	LiveSessionSummary,
+	SessionDetail,
+	SessionWithContext,
+	SubagentSessionDetail
+} from '$lib/api-types';
 import { getSessionPathSegment, getSessionUrlIdentifier } from '$lib/utils/sessionIdentifier';
 import { installMemoryStorage } from './fixtures/memory-storage';
 
@@ -200,6 +205,46 @@ describe('ConversationHeader', () => {
 		expect(getAllByText(NAME)).toHaveLength(2);
 		expect(queryByText('calm-fox')).toBeNull();
 		expect(getByLabelText('Copy session ID').title).toContain('Slug: calm-fox');
+	});
+
+	it('always shows the sync state: Syncing while live, Synced otherwise', async () => {
+		const props = {
+			entity: session() as SessionDetail,
+			encodedName: PROJECT,
+			sessionSlug: 'calm-fox'
+		};
+		const { getByText, rerender } = render(ConversationHeader, { props });
+		const state = getByText('Synced');
+		await rerender({ ...props, liveStatus: live() });
+		expect(getByText('Syncing')).toBe(state);
+		await rerender({ ...props, liveStatus: live({ message_count: 4 }) });
+		expect(getByText('Syncing')).toBe(state);
+		await rerender({ ...props, liveStatus: live({ status: 'ended' }) });
+		expect(getByText('Synced')).toBe(state);
+	});
+
+	it('says Syncing on a subagent only while its parent lists it as running', async () => {
+		const props = {
+			entity: {
+				...session(),
+				agent_id: 'a1',
+				is_subagent: true,
+				context: 'subagent',
+				parent_session_uuid: 'p1'
+			} as unknown as SubagentSessionDetail,
+			encodedName: PROJECT,
+			sessionSlug: 'calm-fox'
+		};
+		const agents = (status: string) =>
+			live({ subagents: { a1: { agent_id: 'a1', status } } } as never);
+		const { getByText, rerender } = render(ConversationHeader, {
+			props: { ...props, liveStatus: live() }
+		});
+		expect(getByText('Synced')).toBeTruthy();
+		await rerender({ ...props, liveStatus: agents('running') });
+		expect(getByText('Syncing')).toBeTruthy();
+		await rerender({ ...props, liveStatus: agents('completed') });
+		expect(getByText('Synced')).toBeTruthy();
 	});
 
 	it('names every model it ran on, most used first', () => {

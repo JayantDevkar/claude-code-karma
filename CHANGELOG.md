@@ -93,6 +93,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The session page no longer jumps while it syncs.** The sync icon came
+  and went on every poll and resized its row. The state now stays on the
+  facts line, after the model: "Syncing" while the session runs, "Synced"
+  otherwise.
 - **Entries written at the same timestamp were dropped.** When two user
   entries shared a timestamp, only the first was kept, so built-in
   commands, command output, task notifications, workflow task text and

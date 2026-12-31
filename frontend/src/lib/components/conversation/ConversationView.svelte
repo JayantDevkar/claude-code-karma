@@ -253,7 +253,6 @@
 	let liveStatus = $state<LiveSessionSummary | null>(null);
 	let sessionEnded = $state(false);
 	let pollTimeout: ReturnType<typeof setTimeout> | null = null;
-	let isRefreshing = $state(false);
 
 	// Race condition guards
 	let abortController: AbortController | null = $state(null);
@@ -377,8 +376,6 @@
 		if (!entity || isSubagentSession(entity)) return;
 		const uuid = entity.uuid;
 
-		isRefreshing = true;
-
 		// Build tasks URL with optional since parameter for incremental fetching
 		const tasksUrl = lastTasksFetchTime
 			? `${API_BASE}/sessions/${uuid}/tasks?fresh=1&since=${encodeURIComponent(lastTasksFetchTime)}`
@@ -434,16 +431,12 @@
 			// Ignore AbortError - expected when navigation occurs
 			if (e instanceof Error && e.name === 'AbortError') return;
 			console.error('Failed to refresh session data:', e);
-		} finally {
-			isRefreshing = false;
 		}
 	}
 
 	async function refreshAgentData(signal?: AbortSignal) {
 		if (!entity || !isSubagentSession(entity) || !sessionUuid) return;
 		const agentId = entity.agent_id;
-
-		isRefreshing = true;
 
 		// Build tasks URL with optional since parameter for incremental fetching
 		const baseTasksUrl = `${API_BASE}/agents/${encodedName}/${sessionUuid}/agents/${agentId}/tasks`;
@@ -501,8 +494,6 @@
 			// Ignore AbortError - expected when navigation occurs
 			if (e instanceof Error && e.name === 'AbortError') return;
 			console.error('Failed to refresh agent data:', e);
-		} finally {
-			isRefreshing = false;
 		}
 	}
 
@@ -1220,7 +1211,6 @@
 			{projectPath}
 			{parentSessionSlug}
 			{liveStatus}
-			{isRefreshing}
 			onJumpTo={(at) => {
 				activeTab = 'timeline';
 				timelineView = 'conversation';
