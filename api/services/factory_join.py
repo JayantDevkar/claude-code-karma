@@ -1,16 +1,10 @@
 """Joins what the sources said into the factory view; what cannot be shown is "not known"."""
 
 import re
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Iterable, Optional
 
-from services.factory_live import (
-    BOARD_MAX_AGE,
-    _from_future,
-    agent_view,
-    manager_view,
-    parse_at,
-)
+from services.factory_live import agent_view, manager_view
 from services.factory_models import (
     FactoryView,
     Inputs,
@@ -30,21 +24,24 @@ from services.factory_needs import (
     WorkFacts,
     as_dict,
     as_str,
-    board_age,
     host_state,
     needs_for,
     open_unstored_lines,
-    waiting_merge_pull,
     work_facts,
     wrote_recently,
 )
 from services.factory_rules import has_entry
+from services.factory_unread import (
+    join_failed,
+    not_read_for,
+    open_works,
+    ordered,
+    work_entries,
+    works_not_read,
+)
 
 MAX_ROWS = 9
 NAME_MAX = 40
-# The factory's own allowance for a lead writing after its needs block
-NEEDS_LAG = timedelta(seconds=300)
-
 _STEPS = (
     "handed over",
     "scoped",
@@ -189,126 +186,12 @@ def rows_for(facts: list[WorkFacts], needs: list[Need], inp: Inputs) -> tuple[li
     return rows, len(listed) - len(shown)
 
 
-def _open_works(inp: Inputs) -> tuple[list[dict], bool]:
-    """The board's Works by key, the first of each, and whether any entry was no Work."""
-    listed = as_dict(inp.board.value).get("works")
-    found: dict[str, dict] = {}
-    broken = False
-    for one in listed if isinstance(listed, list) else []:
-        key = as_str(as_dict(one).get("key"))
-        if key:
-            found.setdefault(key, one)
-        else:
-            broken = True
-    return list(found.values()), broken
-
-
-def _board_entries(inp: Inputs) -> list[NotRead]:
-    def entry(why: str) -> NotRead:
-        return NotRead(source="board", work_key=None, why=why)
-
-    value = inp.board.value
-    if not isinstance(value, dict):
-        return [entry(inp.board.why or "never read")]
-    whys = []
-    age = board_age(inp)
-    if age is None:
-        whys.append("never read")
-    elif _from_future(age):
-        whys.append("its time is in the future")
-    elif age > BOARD_MAX_AGE:
-        whys.append(f"last read {int(age)} s ago")
-    problems = value.get("problems", [])
-    lines = problems if isinstance(problems, list) else [None]
-    whys += [line for line in lines if isinstance(line, str)]
-    if not all(isinstance(line, str) for line in lines):
-        whys.append("a board problem could not be read")
-    if not isinstance(value.get("works"), list):
-        whys.append("its list of Works could not be read")
-    if _open_works(inp)[1]:
-        whys.append("a Work on the board could not be read")
-    return [entry(why) for why in whys]
-
-
-def _needs_unread(work: dict) -> str:
-    """Why a Work's needs block cannot be relied on, or nothing."""
-    needs_you = work.get("needs_you")
-    if not isinstance(needs_you, dict):
-        return "no needs block"
-    at, wrote = parse_at(needs_you.get("at")), parse_at(needs_you.get("session_wrote_at"))
-    if at and wrote and wrote - at > NEEDS_LAG:
-        return "its lead wrote after the needs block"
-    return ""
-
-
-def _asks_unread(work: dict) -> bool:
-    needs_you = as_dict(work.get("needs_you"))
-    lines = needs_you.get("lines", [])
-    return not isinstance(lines, list) or not all(isinstance(one, dict) for one in lines)
-
-
-def _work_entries(f: WorkFacts) -> list[NotRead]:
-    found = []
-    why = _needs_unread(f.work)
-    if why:
-        found.append(NotRead(source="needs", work_key=f.key, why=why))
-    if _asks_unread(f.work):
-        found.append(NotRead(source="needs", work_key=f.key, why="its asks could not be read"))
-    if f.reading.state == "not_read":
-        found.append(NotRead(source="record", work_key=f.key, why=f.reading.why or "not read"))
-    found += [NotRead(source="record", work_key=f.key, why=bad) for bad in f.pulls.bad]
-    if f.lead == "not_known":
-        raw = as_str(as_dict(f.work.get("lead")).get("state"))
-        found.append(NotRead(source="lead", work_key=f.key, why=raw or "state not known"))
-    return found
-
-
-def _host_entries(facts: list[WorkFacts], inp: Inputs) -> list[NotRead]:
-    """One entry for each pull request the view asked about and got no reliable answer on."""
-    merged = {(p.repo, p.number) for f in facts for p in f.pulls.found if p.stage == "main"}
-    found: dict[tuple[str, int], NotRead] = {}
-    for f in sorted(facts, key=lambda one: one.key):
-        asked = [(p.repo, p.number) for p in f.pulls.found if p.stage == "pull request"]
-        asked += filter(None, map(waiting_merge_pull, f.questions))
-        for key in asked:
-            if key in merged or key in found:
-                continue
-            source = inp.hosts.get(key)
-            failed = source.why if source else ""
-            state, shown = host_state(key, inp)
-            # A merged or closed answer is read, though it is neither draft nor open
-            if failed or (shown == "not_read" and state not in ("MERGED", "CLOSED")):
-                why = f"{key[0]}#{key[1]}: {failed or 'state not read'}"
-                found[key] = NotRead(source="code host", work_key=f.key, why=why)
-    return list(found.values())
-
-
-def _ordered(entries: list[NotRead]) -> list[NotRead]:
-    once = {(one.source, one.work_key, one.why): one for one in entries}
-    return sorted(
-        once.values(),
-        key=lambda one: (one.source != "board", one.work_key or "", one.source, one.why),
-    )
-
-
-def not_read_for(facts: list[WorkFacts], inp: Inputs) -> list[NotRead]:
-    """Everything that could not be read or is too old to trust."""
-    found = _board_entries(inp) + _host_entries(facts, inp)
-    for f in facts:
-        found += _work_entries(f)
-    manager = manager_view(inp.manager_find, inp.manager_notes, inp.now)
-    if manager.state == "not_known":
-        why = inp.manager_find.why or "state not known"
-        found.append(NotRead(source="manager", work_key=None, why=why))
-    return _ordered(found)
-
-
-def _works_not_read(entries: list[NotRead]) -> int:
-    return len({one.work_key for one in entries if one.source in ("record", "needs")})
-
-
 def resting_for(
-    facts: list[WorkFacts], rows: list[Row], inp: Inputs, more_rows: int = 0
+    facts: list[WorkFacts],
+    rows: list[Row],
+    inp: Inputs,
+    not_read: list[NotRead],
+    more_rows: int = 0,
 ) -> Resting:
     """The open Works with no row, and the asks of dead or unknown leads that nobody checked."""
     unchecked = []
@@ -318,9 +201,9 @@ def resting_for(
             name = as_str(f.work.get("title")) or f.key
             unchecked.append(Unchecked(work_key=f.key, work_name=name, count=count))
     return Resting(
-        works=len(_open_works(inp)[0]) - len(rows) - more_rows,
+        works=len(open_works(inp)[0]) - len(rows) - more_rows,
         unchecked=unchecked,
-        works_not_read=_works_not_read(not_read_for(facts, inp)),
+        works_not_read=works_not_read(not_read),
     )
 
 
@@ -345,11 +228,6 @@ def _sources(facts: list[WorkFacts], inp: Inputs) -> dict[str, datetime]:
     return {name: at for name, at in newest.items() if at}
 
 
-def _failed(key: str, error: Exception) -> NotRead:
-    why = f"could not be joined: {type(error).__name__}"
-    return NotRead(source="record", work_key=key, why=why)
-
-
 def build_view(inp: Inputs) -> FactoryView:
     """Joins every source into the answer; a Work that throws is listed and spares the rest."""
     common = {
@@ -368,7 +246,7 @@ def build_view(inp: Inputs) -> FactoryView:
         sources = _sources([], inp)
         return FactoryView(**common, **empty, not_read=not_read, sources=sources, resting=resting)
 
-    works = _open_works(inp)[0]
+    works = open_works(inp)[0]
     joined: list[WorkFacts] = []
     drawn: list[WorkFacts] = []
     failed: list[NotRead] = []
@@ -378,17 +256,17 @@ def build_view(inp: Inputs) -> FactoryView:
             f = work_facts(work, inp)
             needs = needs_for([f], inp)
             open_unstored_lines(f)
-            _work_entries(f)
+            work_entries(f)
             joined.append(f)
             rows_for([f], needs, inp)
             drawn.append(f)
         except Exception as error:
-            failed.append(_failed(work["key"], error))
+            failed.append(join_failed(work["key"], error))
 
     needs = needs_for(joined, inp)
     rows, more_rows = rows_for(drawn, needs, inp)
-    not_read = _ordered(not_read_for(joined, inp) + failed)
-    resting = resting_for(joined, rows, inp, more_rows)
+    not_read = ordered(not_read_for(joined, inp) + failed)
+    resting = resting_for(joined, rows, inp, not_read, more_rows)
     return FactoryView(
         **common,
         works=len(works),
@@ -397,5 +275,5 @@ def build_view(inp: Inputs) -> FactoryView:
         needs=needs,
         rows=rows,
         more_rows=more_rows,
-        resting=resting.model_copy(update={"works_not_read": _works_not_read(not_read)}),
+        resting=resting,
     )

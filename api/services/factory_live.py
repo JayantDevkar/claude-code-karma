@@ -25,7 +25,7 @@ def _age(then: datetime, now: datetime) -> float:
     return (now - then).total_seconds()
 
 
-def _from_future(age: float) -> bool:
+def from_future(age: float) -> bool:
     return age < -CLOCK_SLACK
 
 
@@ -34,7 +34,7 @@ def _stale(then: Optional[datetime], now: datetime, max_age: float) -> bool:
     if then is None or then.utcoffset() is None:
         return True
     age = _age(then, now)
-    return age > max_age or _from_future(age)
+    return age > max_age or from_future(age)
 
 
 def parse_at(text: Any) -> Optional[datetime]:
@@ -51,7 +51,7 @@ def parse_at(text: Any) -> Optional[datetime]:
 def _trusted(text: Any, now: datetime) -> Optional[datetime]:
     """A stored time that can be read and is not from the future."""
     at = parse_at(text)
-    return None if at is None or _from_future(_age(at, now)) else at
+    return None if at is None or from_future(_age(at, now)) else at
 
 
 def lead_state(
@@ -61,7 +61,7 @@ def lead_state(
         return "not_known"
     if raw == "waiting" or raw.startswith("blocked"):
         return "waits_for_you"
-    if board_age is None or board_age > BOARD_MAX_AGE or _from_future(board_age) or note:
+    if board_age is None or board_age > BOARD_MAX_AGE or from_future(board_age) or note:
         return "not_known"
     if raw in ("busy", "running"):
         return "working"

@@ -10,7 +10,9 @@ from typing import Optional
 import pytest
 
 from services import factory_record
-from services.factory_models import Item, Sourced
+from services.factory_cli import Ran
+from services.factory_join import build_view
+from services.factory_models import Inputs, Item, Reading, Sourced
 
 SESSION_ID = "5e1ead00-0000-4000-8000-0000000000a1"
 _START = datetime(2026, 12, 30, 10, tzinfo=timezone.utc)
@@ -147,3 +149,64 @@ def agent(last=10, ended="", started=600, kind="factory:builder") -> dict:
 def diary(*agents, problems=(), age=0.0) -> Sourced:
     value = {"agents": list(agents), "problems": list(problems)}
     return Sourced(value=value, good_at=NOW - timedelta(seconds=age))
+
+
+PULL = ("acme/zqx-app", 7)
+
+OTHER = ("acme/zqx-app", 8)
+
+
+def entry(**body) -> dict:
+    return item("entry", needs=[], pick="1", **body)
+
+
+def approved(**body) -> dict:
+    made = item("approved", role="tool", sent_at=ago(60), **body)
+    made["body"]["line"] = "yes"
+    return made
+
+
+def pr(stage="pull request", number=7, **body) -> dict:
+    return item("report", stage=stage, pull={"repo": "acme/zqx-app", "number": number}, **body)
+
+
+def inputs(works=(), records=None, hosts=None, diaries=None) -> Inputs:
+    return Inputs(
+        now=NOW,
+        installed=True,
+        board=sourced(board(*works)),
+        manager_find=Sourced(),
+        manager_notes=None,
+        records=records or {},
+        diaries=diaries or {},
+        hosts=hosts or {},
+        reading=[],
+    )
+
+
+def answered(state="OPEN", draft=True, age=0.0) -> Sourced:
+    return sourced(host(state, draft), age)
+
+
+def watching() -> Sourced:
+    return sourced(Ran(True, 0, "zqx-manager\n", "", 0.1))
+
+
+def whole(*works, records=None, **given) -> Inputs:
+    records = dict(records or {})
+    for one in works:
+        records.setdefault(one["key"], Reading(state="none"))
+    base = inputs(works, records, given.pop("hosts", None), given.pop("diaries", None))
+    return base.model_copy(update={"manager_find": watching(), **given})
+
+
+def read(*dicts) -> Reading:
+    return Reading(state="read", items=items(*dicts))
+
+
+def unread(view) -> list[tuple]:
+    return [(one.source, one.work_key, one.why) for one in view.not_read]
+
+
+def view_of(*works, **given):
+    return build_view(whole(*works, **given))

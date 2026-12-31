@@ -10,9 +10,9 @@ from services.factory_live import (
     AGENT_WRITE_MAX_AGE,
     BOARD_MAX_AGE,
     _age,
-    _from_future,
     _stale,
     _trusted,
+    from_future,
     lead_state,
 )
 from services.factory_models import (
@@ -415,6 +415,6 @@ def needs_for(facts: list[WorkFacts], inp: Inputs) -> list[Need]:
     ]
     found = alone + _merge_decisions(reviews, asked)
     age = board_age(inp)
-    if age is None or age > BOARD_MAX_AGE or _from_future(age):
+    if age is None or age > BOARD_MAX_AGE or from_future(age):
         found = [_unconfirmed(need) for need in found]
     return _order(found)
