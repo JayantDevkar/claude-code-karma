@@ -57,7 +57,7 @@ from utils import (
 # =============================================================================
 
 # Bump when the event shape changes, so browsers drop timelines cached in the old shape.
-TIMELINE_FORMAT_VERSION = "3"
+TIMELINE_FORMAT_VERSION = "4"
 
 
 def timeline_etag(file_etag: Optional[str]) -> Optional[str]:
@@ -1029,13 +1029,17 @@ class _TimelineBuilder:
                     **who,
                 )
             elif isinstance(block, TextBlock):
-                # Only include substantial text responses
-                if len(block.text) > 50:
+                # Claude Code records whether Claude stopped here or went on to a tool call
+                ends_turn = msg.stop_reason == "end_turn"
+                # A short remark between tool calls is noise; a short answer is not
+                if len(block.text) > 50 or (ends_turn and block.text.strip()):
                     word_count = len(block.text.split())
                     is_big = word_count > 100
                     resp_metadata: dict = {"full_text": block.text, "word_count": word_count}
                     if is_big:
                         resp_metadata["is_big_response"] = True
+                    if ends_turn:
+                        resp_metadata["ends_turn"] = True
                     self._add(
                         "response",
                         msg.timestamp,

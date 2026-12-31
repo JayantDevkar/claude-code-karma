@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from datetime import datetime, timezone
 from typing import Iterator, List
 
-from models.content import ToolUseBlock
+from models.content import TextBlock, ToolUseBlock
 from models.message import AssistantMessage, UserMessage
 from services.conversation_endpoints import build_conversation_timeline
 
@@ -174,3 +174,33 @@ class TestTaskUpdateInheritsSubject:
         update_events = [e for e in events if e.metadata.get("tool_name") == "TaskUpdate"]
         assert len(update_events) == 1
         assert "task_subject" not in update_events[0].metadata
+
+
+class TestRepliesClaudeFinished:
+    """The transcript says which replies ended Claude's turn; the timeline passes it on."""
+
+    def _responses(self, text: str, stop_reason) -> list:
+        message = AssistantMessage(
+            uuid="a1",
+            timestamp=_TS,
+            type="assistant",
+            content_blocks=[TextBlock(type="text", text=text)],
+            stop_reason=stop_reason,
+        )
+        events = build_conversation_timeline(FakeConversation([message]), working_dirs=[])
+        return [e for e in events if e.event_type == "response"]
+
+    def test_marks_a_reply_that_ended_the_turn(self):
+        (event,) = self._responses("The audit is back. " * 5, "end_turn")
+        assert event.metadata["ends_turn"] is True
+
+    def test_does_not_mark_a_remark_before_a_tool_call(self):
+        for stop_reason in ("tool_use", None):
+            (event,) = self._responses("Let me look at the rules first. " * 5, stop_reason)
+            assert "ends_turn" not in event.metadata
+
+    def test_keeps_a_short_reply_only_when_it_ended_the_turn(self):
+        (event,) = self._responses("1. Yes.\n2. No.", "end_turn")
+        assert event.metadata["full_text"] == "1. Yes.\n2. No."
+        assert self._responses("Checking.", "tool_use") == []
+        assert self._responses("  \n", "end_turn") == []

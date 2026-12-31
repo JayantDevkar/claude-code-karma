@@ -34,12 +34,15 @@
 		formatSpan,
 		groupTurns,
 		isInterruption,
+		latestReply,
 		promptLine,
 		promptRows,
-		repliesFrom,
+		shownReplies,
+		stepsOf,
 		waitingCalls,
 		type ConversationTurn,
 		type Place,
+		type TurnPart,
 		type WaitingFor
 	} from './conversation-turns';
 
@@ -85,10 +88,11 @@
 	// Where a turn lands when its scroll margin, below the pinned bars, cannot be read
 	const TOP = 68;
 
+	const noticesOf = (turn: ConversationTurn) => turn.parts.flatMap((part) => part.notices);
 	// A notice once shown stays, though a later reply marks its error healed
 	const turns = $derived.by(() => {
 		const grouped = groupTurns(events, !currentAgentId, shownNotices);
-		for (const turn of grouped) for (const n of turn.notices) shownNotices.add(n.id);
+		for (const n of grouped.flatMap(noticesOf)) shownNotices.add(n.id);
 		return grouped;
 	});
 	const start = $derived(events[0]?.timestamp ?? '');
@@ -98,15 +102,16 @@
 		promptRows(turns, waitingFor ? newestId : null, start, working ? newestId : null)
 	);
 
-	// The first reply put on screen for a turn stays; later ones are added below it
+	// The newest reply when a turn was first drawn stays, and later ones are added below it
 	const firstShown = new Map<string, string>();
-	function replies(turn: ConversationTurn): TimelineEvent[] {
-		if (turn.answer && !firstShown.has(turn.id)) {
+	function replies(turn: ConversationTurn): TimelineEvent[][] {
+		const latest = latestReply(turn);
+		if (latest && !firstShown.has(turn.id)) {
 			// After a reload, from the reply the saved offset was measured with
 			const kept = untrack(() => (place?.id === turn.id ? place.from : undefined));
-			firstShown.set(turn.id, kept ?? turn.answer.id);
+			firstShown.set(turn.id, kept ?? latest.id);
 		}
-		return repliesFrom(turn, firstShown.get(turn.id) ?? null);
+		return shownReplies(turn, firstShown.get(turn.id) ?? null);
 	}
 
 	// Folded steps the reader opened (true: opened while unfinished), and prompts shown in full
@@ -271,7 +276,7 @@
 	$effect(() => {
 		const at = focusAt;
 		if (!at || !root || turns.length === 0) return;
-		const target = turns.find((t) => t.notices.some((n) => n.timestamp === at));
+		const target = turns.find((t) => noticesOf(t).some((n) => n.timestamp === at));
 		if (!target) return;
 		untrack(() => go(target.id));
 		tick().then(() => {
@@ -297,13 +302,21 @@
 		setTimeout(() => (copied = copied === prompt.id ? null : copied), 2000);
 	}
 
-	// How long the turn took, up to the last thing it did
-	function took(t: ConversationTurn): string | null {
-		const end = t.trailing[t.trailing.length - 1] ?? t.answer ?? t.steps[t.steps.length - 1];
-		if (!t.prompt || !end) return null;
-		const seconds = (Date.parse(end.timestamp) - Date.parse(t.prompt.timestamp)) / 1000;
+	// How long a part took, up to the last thing it did; the wait before it is not work
+	function took(part: TurnPart, from: TimelineEvent | null | undefined): string | null {
+		const end = part.trailing.at(-1) ?? part.answer ?? part.steps.at(-1);
+		if (!from || !end) return null;
+		const seconds = (Date.parse(end.timestamp) - Date.parse(from.timestamp)) / 1000;
 		return seconds >= 1 ? formatSpan(seconds) : null;
 	}
+
+	// A background task's own summary is already a sentence: 'Agent "Audit" finished'
+	function wakeLine(event: TimelineEvent): string {
+		const own = ['task_notification', 'shell_command'].includes(event.event_type);
+		return (own && getDisplaySummary(event)) || getDisplayTitle(event);
+	}
+
+	const usesTool = (e: TimelineEvent) => !!e.metadata?.tool_id;
 
 	function promptNote(prompt: TimelineEvent): string | null {
 		if (prompt.metadata?.is_task_prompt) {
@@ -415,7 +428,7 @@
 					{@const newest = turn.id === newestId}
 					{@const unfinished = newest && (running || !!waitingFor)}
 					{@const shown = replies(turn)}
-					{@const stopped = [...turn.steps, ...turn.trailing].some(isInterruption)}
+					{@const stopped = stepsOf(turn.parts).some(isInterruption)}
 					<article
 						class="turn"
 						data-turn-id={turn.id}
@@ -481,48 +494,77 @@
 							<p class="quiet">Before the first prompt</p>
 						{/if}
 
-						<TurnWork
-							{turn}
-							took={took(turn)}
-							{start}
-							{unfinished}
-							open={openSteps.has(turn.id)}
-							boxed={openSteps.get(turn.id) ?? false}
-							onToggle={() => toggleSteps(turn.id, unfinished)}
-							onOpen={(id) => (dialogEventId = id)}
-							{agentHref}
-						/>
+						{#each turn.parts as part, p (part.id)}
+							{@const last = p === turn.parts.length - 1}
+							{@const from = p ? (part.steps[0] ?? part.answer) : turn.prompt}
+							{@const open = unfinished && last}
+							<div class="part">
+								{#if p && from}
+									<p class="quiet woken">
+										{#if part.wokenBy}
+											{@const woke = part.wokenBy}
+											<button
+												type="button"
+												title={wakeLine(woke)}
+												onclick={() => (dialogEventId = woke.id)}
+											>
+												{wakeLine(woke)}
+											</button>
+										{:else}
+											<span>Then</span>
+										{/if}
+										{@render time(from)}
+									</p>
+								{/if}
 
-						{#each shown as reply, r (reply.id)}
-							{#if r}<p class="quiet later">Then, {@render time(reply)}</p>{/if}
-							<div class="answer turn-md">
-								<span class="sr-only">Claude answered:</span>
-								<EventContent event={reply} plain />
+								<TurnWork
+									{part}
+									took={took(part, from)}
+									{start}
+									unfinished={open}
+									open={openSteps.has(part.id)}
+									boxed={openSteps.get(part.id) ?? false}
+									onToggle={() => toggleSteps(part.id, open)}
+									onOpen={(id) => (dialogEventId = id)}
+									{agentHref}
+								/>
+
+								{#each shown[p] as reply, r (reply.id)}
+									{#if r}<p class="quiet later">
+											Then, {@render time(reply)}
+										</p>{/if}
+									<div class="answer turn-md">
+										<span class="sr-only">Claude answered:</span>
+										<EventContent event={reply} plain />
+									</div>
+								{:else}
+									{#if p === 0 && waitingFor && newest}
+										<p class="quiet">
+											Claude stopped to ask you something first.
+										</p>
+									{:else if turn.prompt && last && !unfinished && stopped}
+										<p class="quiet">You interrupted Claude.</p>
+									{:else if turn.prompt && p === 0 && !unfinished}
+										<p class="quiet">No closing answer from Claude.</p>
+									{:else if last && !unfinished && part.steps.some(usesTool)}
+										<p class="quiet">
+											Claude worked on, with no closing answer.
+										</p>
+									{/if}
+								{/each}
+								{#if shown[p].length && !open && part.trailing.some(usesTool)}
+									<p class="quiet later">
+										{stopped
+											? 'You interrupted Claude.'
+											: 'Claude worked on after this reply, with no closing answer.'}
+									</p>
+								{/if}
+
+								<!-- Below the replies: what arrives late never pushes the text down -->
+								{#each part.notices as notice (notice.id)}
+									{@render noticeRow(notice)}
+								{/each}
 							</div>
-						{:else}
-							{#if waitingFor && newest}
-								<p class="quiet">Claude stopped to ask you something first.</p>
-							{:else if turn.prompt && !unfinished && stopped}
-								<p class="quiet">You interrupted Claude.</p>
-							{:else if turn.prompt && !unfinished}
-								<p class="quiet">
-									No answer to show. Karma leaves out replies of 50 characters or
-									fewer.
-								</p>
-							{/if}
-						{/each}
-						<!-- Tool calls after the last reply mean a later, short one may have been left out -->
-						{#if shown.length && !unfinished && turn.trailing.some((e) => e.metadata?.tool_id)}
-							<p class="quiet later">
-								{stopped
-									? 'You interrupted Claude.'
-									: 'Claude worked on after this reply. A short closing reply is not kept.'}
-							</p>
-						{/if}
-
-						<!-- Below the replies: what arrives late never pushes the text down -->
-						{#each turn.notices as notice (notice.id)}
-							{@render noticeRow(notice)}
 						{/each}
 						{#if waitingFor && newest}
 							<WaitingCard
@@ -699,6 +741,39 @@
 
 	.later {
 		margin-top: 16px;
+	}
+
+	/* Closer than two turns are, so the parts still read as one prompt's */
+	.part + .part {
+		margin-top: 24px;
+	}
+
+	.woken {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-height: 24px;
+	}
+
+	.woken button {
+		min-width: 0;
+		overflow: hidden;
+		text-align: left;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+
+	.woken button:hover {
+		color: var(--text-primary);
+		text-decoration: underline;
+	}
+
+	.woken time {
+		flex-shrink: 0;
+		font-size: 13px;
+		font-variant-numeric: tabular-nums;
+		color: var(--text-muted);
 	}
 
 	/* The copy button sits under its answer, where it covers no text */

@@ -65,6 +65,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   session waits for you, the turn shows the question, plan or
   permission it waits on. The browser's own find works there, and Back
   and reload return to where you were.
+- **The Conversation tab shows every reply Claude finished.** When a
+  subagent, a background command or a message woke Claude between two of
+  your prompts, only the last reply was shown and the others were folded
+  into the steps. Each now stands in order, under the line that says what
+  woke Claude, with its own steps. Short remarks between tool calls stay
+  folded.
+- **API:** `response` events in a timeline gain `ends_turn`, and a reply of
+  50 characters or fewer is kept when Claude ended its turn with it.
 - **A session that is still running says so in green**, at the end of
   the conversation, on its mark in the strip and in the Event log,
   whether Tail Events is on or off.

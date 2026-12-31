@@ -1,21 +1,34 @@
-/** Groups a session's timeline into turns (prompt → work → answer) for the Conversation view. */
+/**
+ * Groups a session's timeline for the Conversation view. A prompt opens a turn. Claude can finish
+ * several replies in one turn, because a background task or a message can wake it again without a
+ * prompt, so a turn is a list of parts: what woke Claude, the work it did, the reply it finished.
+ */
 
 import type { TimelineEvent } from '$lib/api-types';
 import { formatDate } from '$lib/utils';
 import { isFailedTask } from './timeline-display';
 
+export interface TurnPart {
+	/** The turn's id for its first part */
+	id: string;
+	/** What started this part when it was not the prompt; null when Claude just went on */
+	wokenBy: TimelineEvent | null;
+	/** The reply that closes the part; in the last part, the latest one so far */
+	answer: TimelineEvent | null;
+	/** Everything before the answer, in order, short remarks between tool calls included */
+	steps: TimelineEvent[];
+	/** What came after the answer without starting a new part */
+	trailing: TimelineEvent[];
+	/** Shown outside the folded steps: unhealed API errors and compactions */
+	notices: TimelineEvent[];
+}
+
 export interface ConversationTurn {
 	id: string;
 	/** The prompt or typed command that opens the turn; null for what came before the first */
 	prompt: TimelineEvent | null;
-	/** Claude's last answer in the turn */
-	answer: TimelineEvent | null;
-	/** Everything between the prompt and the answer, in order, intermediate answers included */
-	steps: TimelineEvent[];
-	/** Work after the last answer, when a turn ended mid-work */
-	trailing: TimelineEvent[];
-	/** Shown outside the folded steps: unhealed API errors and compactions */
-	notices: TimelineEvent[];
+	/** In order, never empty */
+	parts: TurnPart[];
 }
 
 export interface StepSummary {
@@ -39,29 +52,75 @@ export function isInterruption(event: TimelineEvent): boolean {
 	return event.event_type === 'system_notice' && event.metadata?.kind === 'interrupted';
 }
 
+/**
+ * A reply that closes its part and is always shown in full: Claude stopped there, or it is too
+ * long to be a remark between two tool calls.
+ */
+export function isFinishedReply(event: TimelineEvent): boolean {
+	if (event.event_type !== 'response') return false;
+	return !!(event.metadata?.ends_turn || event.metadata?.is_big_response);
+}
+
+/** Something other than a prompt that sets Claude to work. */
+function wakesClaude(event: TimelineEvent): boolean {
+	if (event.event_type === 'message') return event.metadata?.direction !== 'out';
+	return ['task_notification', 'scheduled_fire', 'shell_command'].includes(event.event_type);
+}
+
+// Can follow a finished reply without Claude doing anything
+const PASSIVE = new Set<string>([
+	'system_notice',
+	'system_context',
+	'builtin_command',
+	'api_error',
+	'compaction'
+]);
+
+const newPart = (id: string, wokenBy: TimelineEvent | null = null): TurnPart => ({
+	id,
+	wokenBy,
+	answer: null,
+	steps: [],
+	trailing: [],
+	notices: []
+});
+
+/** An event's part depends only on the events before it, so a poll never moves one. */
+function splitParts(id: string, body: TimelineEvent[], shown?: ReadonlySet<string>): TurnPart[] {
+	let part = newPart(id);
+	const parts = [part];
+	for (const event of body) {
+		if (part.answer && !PASSIVE.has(event.event_type)) {
+			part = newPart(`after-${part.answer.id}`, wakesClaude(event) ? event : null);
+			parts.push(part);
+		}
+		if (isTurnNotice(event, shown)) part.notices.push(event);
+		else if (isFinishedReply(event)) part.answer = event;
+		else (part.answer ? part.trailing : part.steps).push(event);
+	}
+	if (!part.answer) {
+		const at = part.steps.findLastIndex((e) => e.event_type === 'response');
+		if (at >= 0) {
+			part.answer = part.steps[at];
+			part.trailing = part.steps.slice(at + 1);
+			part.steps = part.steps.slice(0, at);
+		}
+	}
+	return parts;
+}
+
 function buildTurn(
 	prompt: TimelineEvent | null,
 	body: TimelineEvent[],
 	shown?: ReadonlySet<string>
 ): ConversationTurn {
-	const notice = (e: TimelineEvent) => isTurnNotice(e, shown);
-	let answerAt = -1;
-	for (let i = body.length - 1; i >= 0; i--) {
-		if (body[i].event_type === 'response') {
-			answerAt = i;
-			break;
-		}
-	}
-	const before = answerAt >= 0 ? body.slice(0, answerAt) : body;
-	const after = answerAt >= 0 ? body.slice(answerAt + 1) : [];
-	return {
-		id: prompt?.id ?? `before-${body[0]?.id ?? 'start'}`,
-		prompt,
-		answer: answerAt >= 0 ? body[answerAt] : null,
-		steps: before.filter((e) => !notice(e)),
-		trailing: after.filter((e) => !notice(e)),
-		notices: body.filter(notice)
-	};
+	const id = prompt?.id ?? `before-${body[0]?.id ?? 'start'}`;
+	return { id, prompt, parts: splitParts(id, body, shown) };
+}
+
+/** Every step of the parts, the ones after an answer included. */
+export function stepsOf(parts: TurnPart[]): TimelineEvent[] {
+	return parts.flatMap((part) => [...part.steps, ...part.trailing]);
 }
 
 /**
@@ -193,7 +252,7 @@ export interface ChangedFile {
 }
 
 export interface TurnWork {
-	/** Every step of the turn, the ones after the answer included */
+	/** Every step, the ones after an answer included */
 	all: TimelineEvent[];
 	files: ChangedFile[];
 	failedCommands: TimelineEvent[];
@@ -202,9 +261,9 @@ export interface TurnWork {
 	subagents: TimelineEvent[];
 }
 
-/** What a turn did. An edit that failed changed nothing, so it does not count as one. */
-export function turnWork(turn: ConversationTurn): TurnWork {
-	const all = [...turn.steps, ...turn.trailing];
+/** What was done. An edit that failed changed nothing, so it does not count as one. */
+export function turnWork(parts: TurnPart[]): TurnWork {
+	const all = stepsOf(parts);
 	const files = new Map<string, ChangedFile>();
 	const failedCommands: TimelineEvent[] = [];
 	const subagents: TimelineEvent[] = [];
@@ -238,9 +297,10 @@ export function turnWork(turn: ConversationTurn): TurnWork {
  * does not count, nor does a call you stopped yourself.
  */
 export function endedOnError(turn: ConversationTurn): boolean {
-	const all = [...turn.steps, ...turn.trailing];
+	const all = stepsOf(turn.parts);
 	if (all.some(isInterruption)) return false;
-	if (turn.notices.some((e) => e.event_type === 'api_error' && !e.metadata?.healed)) return true;
+	const notices = turn.parts.flatMap((part) => part.notices);
+	if (notices.some((e) => e.event_type === 'api_error' && !e.metadata?.healed)) return true;
 	const last = all.findLast((e) => e.metadata?.tool_id);
 	return last?.metadata?.result_status === 'error';
 }
@@ -256,7 +316,7 @@ export function waitingCalls(
 	waitingFor: WaitingFor
 ): TimelineEvent[] {
 	if (!turn) return [];
-	const pending = [...turn.steps, ...turn.trailing].filter(
+	const pending = stepsOf(turn.parts).filter(
 		(e) => e.metadata?.tool_id && !e.metadata.has_result
 	);
 	const tool = (e: TimelineEvent) => String(e.metadata?.tool_name);
@@ -302,15 +362,25 @@ export function promptLine(turn: ConversationTurn): string {
 	return prompt.metadata?.image_attachments?.length ? '(image)' : '(empty prompt)';
 }
 
+/** The newest reply of the turn. */
+export function latestReply(turn: ConversationTurn): TimelineEvent | null {
+	return turn.parts.findLast((part) => part.answer)?.answer ?? null;
+}
+
 /**
- * The replies to draw: the one first put on screen and every later one, so a running turn adds
- * below instead of replacing. Without one on screen yet, the latest alone.
+ * The replies to draw, by part: the answer of every part, and each reply from `fromId` on. That
+ * one was on screen while the turn ran, so a running turn adds below instead of replacing.
  */
-export function repliesFrom(turn: ConversationTurn, fromId: string | null): TimelineEvent[] {
-	const all = turn.steps.filter((e) => e.event_type === 'response');
-	if (turn.answer) all.push(turn.answer);
-	const at = all.findIndex((e) => e.id === fromId);
-	return at >= 0 ? all.slice(at) : all.slice(-1);
+export function shownReplies(turn: ConversationTurn, fromId: string | null): TimelineEvent[][] {
+	let from = false;
+	return turn.parts.map((part) => {
+		const replies = part.steps.filter((e) => e.event_type === 'response');
+		if (part.answer) replies.push(part.answer);
+		return replies.filter((e) => {
+			from ||= e.id === fromId;
+			return from || e === part.answer;
+		});
+	});
 }
 
 /** One prompt as the strip, its list and the narrow page's picker name it. */
@@ -336,7 +406,7 @@ export function promptRows(
 	runningId: string | null = null
 ): PromptRow[] {
 	return turns.map((turn) => {
-		const work = turnWork(turn);
+		const work = turnWork(turn.parts);
 		const at = turn.prompt?.timestamp ?? start;
 		const over = turn.id !== waitingId && turn.id !== runningId;
 		return {

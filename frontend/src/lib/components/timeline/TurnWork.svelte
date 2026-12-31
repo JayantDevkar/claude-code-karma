@@ -5,16 +5,11 @@
 	import { formatDate } from '$lib/utils';
 	import { getEventConfig, getToolIcon } from './tool-icons';
 	import { getDisplayTitle, getDisplaySummary, isEventExpandable } from './timeline-display';
-	import {
-		formatOffset,
-		summarizeSteps,
-		turnWork,
-		type ConversationTurn
-	} from './conversation-turns';
+	import { formatOffset, summarizeSteps, turnWork, type TurnPart } from './conversation-turns';
 
 	interface Props {
-		turn: ConversationTurn;
-		/** How long the turn took, already worded */
+		part: TurnPart;
+		/** How long the part took, already worded */
 		took: string | null;
 		start: string;
 		/** Still being worked on: the line keeps its place before there is anything to say */
@@ -27,10 +22,10 @@
 		agentHref: (agentId: string) => string | null;
 	}
 
-	let { turn, took, start, unfinished, open, boxed, onToggle, onOpen, agentHref }: Props =
+	let { part, took, start, unfinished, open, boxed, onToggle, onOpen, agentHref }: Props =
 		$props();
 
-	const work = $derived(turnWork(turn));
+	const work = $derived(turnWork([part]));
 	// A fold opened on a running turn keeps what stands above its steps as it was then, so no
 	// step moves; the closed line stays current, and opening again reads it anew
 	const fixed = $derived(open && boxed);
@@ -150,7 +145,7 @@
 				<ol class="steps">
 					{#each work.all as step, i (step.id)}
 						{@const when = `${formatDate(step.timestamp)} (${formatOffset(step.timestamp, start)})`}
-						{#if turn.answer && i === turn.steps.length}
+						{#if part.answer && i === part.steps.length}
 							<li class="after">After the answer</li>
 						{/if}
 						<li>

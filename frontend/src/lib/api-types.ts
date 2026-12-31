@@ -61,6 +61,10 @@ export interface TimelineEventMetadata {
 	full_content?: string;
 	full_thinking?: string;
 	full_text?: string;
+	/** A reply of more than 100 words */
+	is_big_response?: boolean;
+	/** Claude stopped after this reply, rather than going on to a tool call */
+	ends_turn?: boolean;
 	todos?: TodoItem[];
 	action?: string;
 	count?: number;
