@@ -28,6 +28,7 @@ def test_everything_read_leaves_not_read_empty():
     ("good_at_age", "why"),
     [
         (40, "last read 40 s ago"),
+        (31, "last read 31 s ago"),
         (-60, "its time is in the future"),
         (None, "never read"),
         (30, None),
@@ -105,7 +106,77 @@ def test_needs_block_five_minutes_behind_the_transcript_is_not_read_and_four_min
     assert got("2026-12-30T10:05:01.000Z") == behind
     assert got("2026-12-30T10:05:00.000Z") == []
     assert got("2026-12-30T10:04:00.000Z") == []
-    assert got("") == got("zqx") == got("2026-12-30T10:09:00.000Z", needs_at="") == []
+    assert got("2026-12-30T10:09:00.000Z", needs_at="") == []
+
+
+AGE_UNKNOWN = ("needs", "ZQX-104", "the age of its asks is not known")
+
+
+@pytest.mark.parametrize("state", ["busy", "idle", "waiting"])
+@pytest.mark.parametrize(
+    ("needs_at", "wrote_at"),
+    [
+        ("2026-12-30T10:00:00.000Z", ""),
+        ("2026-12-30T10:00:00.000Z", None),
+        ("2026-12-30T10:00:00.000Z", "zqx"),
+        ("zqx", "2026-12-30T10:00:00.000Z"),
+        ("2026-12-30T10:00:00", "2026-12-30T10:00:00.000Z"),
+    ],
+)
+def test_asks_of_unknown_age_are_not_read_under_a_live_lead(state, needs_at, wrote_at):
+    one = work("ZQX-104", state=state, needs_at=needs_at, wrote_at=wrote_at)
+    assert unread(view_of(one)) == [AGE_UNKNOWN]
+
+
+@pytest.mark.parametrize("state", ["not running", "odd"])
+def test_the_age_of_asks_is_not_judged_for_an_ended_or_unknown_lead(state):
+    view = view_of(work("ZQX-104", state=state, wrote_at=""))
+    assert AGE_UNKNOWN not in unread(view)
+
+
+@pytest.mark.parametrize("needs_you", [{}, {"session_wrote_at": ""}, {"at": "", "lines": []}])
+def test_a_needs_block_with_no_report_yet_is_read(needs_you):
+    assert view_of(work("ZQX-104", needs_you=needs_you)).not_read == []
+
+
+def test_two_works_under_one_key_are_said():
+    view = view_of(
+        work("ZQX-104", title="First"),
+        work("ZQX-104", title="Second"),
+        work("ZQX-104", title="Third"),
+    )
+    assert unread(view) == [("board", "ZQX-104", "two Works on the board share this key")]
+    assert (view.works, [row.title for row in view.rows]) == (1, ["First"])
+    assert view.resting.works_not_read == 0
+
+
+@pytest.mark.parametrize(
+    ("state", "age", "why"),
+    [
+        ("odd", 0, "state not known (odd)"),
+        ("", 0, "state not known"),
+        ("busy", 31, "the board is too old to tell"),
+        ("busy", -60, "the board is too old to tell"),
+    ],
+)
+def test_the_lead_entry_says_why(state, age, why):
+    one = work("ZQX-104", state=state)
+    view = view_of(one, board=sourced(board(one), age))
+    assert [entry for entry in unread(view) if entry[0] == "lead"] == [("lead", "ZQX-104", why)]
+
+
+def test_one_pull_request_of_two_works_is_filed_under_the_first_by_key():
+    records = {key: read(entry(), pr()) for key in ("ZQX-104", "ZQX-105")}
+    view = view_of(work("ZQX-105"), work("ZQX-104"), records=records)
+    assert unread(view) == [("code host", "ZQX-104", "acme/zqx-app#7: state not read")]
+
+
+@pytest.mark.parametrize(
+    ("state", "dicts"), [("odd", ()), ("busy", (entry(), pr()))], ids=["lead", "code host"]
+)
+def test_a_lead_or_code_host_entry_alone_leaves_every_work_read(state, dicts):
+    view = view_of(work("ZQX-104", state=state), records={"ZQX-104": read(*dicts)})
+    assert view.not_read and view.resting.works_not_read == 0
 
 
 def test_a_record_that_could_not_be_read_is_listed_and_no_record_is_not():
@@ -144,7 +215,7 @@ def test_a_review_the_host_did_not_answer_for_is_listed(hosts, why):
 def test_a_lead_that_is_not_known_is_listed():
     works = [work("ZQX-104", state="odd"), work("ZQX-105", state=None)]
     assert unread(view_of(*works)) == [
-        ("lead", "ZQX-104", "odd"),
+        ("lead", "ZQX-104", "state not known (odd)"),
         ("lead", "ZQX-105", "state not known"),
     ]
 

@@ -10,6 +10,7 @@ from services.factory_models import (
     Inputs,
     LeadState,
     LeadView,
+    ManagerView,
     Need,
     NextView,
     NotRead,
@@ -228,8 +229,33 @@ def _sources(facts: list[WorkFacts], inp: Inputs) -> dict[str, datetime]:
     return {name: at for name, at in newest.items() if at}
 
 
+def _unbuilt(inp: Inputs, error: Exception) -> FactoryView:
+    why = f"the view could not be built: {type(error).__name__}"
+    return FactoryView(
+        read_at=inp.now,
+        installed=inp.installed,
+        reading=inp.reading,
+        manager=ManagerView(state="not_known"),
+        works=None,
+        not_read=[NotRead(source="board", work_key=None, why=why)],
+        sources={},
+        needs=[],
+        rows=[],
+        more_rows=0,
+        resting=Resting(works=0, unchecked=[], works_not_read=0),
+    )
+
+
 def build_view(inp: Inputs) -> FactoryView:
-    """Joins every source into the answer; a Work that throws is listed and spares the rest."""
+    """Joins every source into the answer, and never raises."""
+    try:
+        return _joined_view(inp)
+    except Exception as error:
+        return _unbuilt(inp, error)
+
+
+def _joined_view(inp: Inputs) -> FactoryView:
+    """A Work that throws is listed and spares the rest."""
     common = {
         "read_at": inp.now,
         "installed": inp.installed,
@@ -256,7 +282,7 @@ def build_view(inp: Inputs) -> FactoryView:
             f = work_facts(work, inp)
             needs = needs_for([f], inp)
             open_unstored_lines(f)
-            work_entries(f)
+            work_entries(f, inp)
             joined.append(f)
             rows_for([f], needs, inp)
             drawn.append(f)

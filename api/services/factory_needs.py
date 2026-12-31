@@ -26,6 +26,7 @@ from services.factory_models import (
     Reading,
     Sourced,
     Step,
+    writable,
 )
 from services.factory_rules import BadRecord, card, pulls, questions, steps
 
@@ -61,7 +62,7 @@ def as_dict(value: Any) -> dict:
 
 
 def as_str(value: Any) -> str:
-    return value if isinstance(value, str) else ""
+    return writable(value) if isinstance(value, str) else ""
 
 
 def wrote_recently(diary: Optional[Sourced], now: datetime) -> bool:
@@ -76,6 +77,11 @@ def wrote_recently(diary: Optional[Sourced], now: datetime) -> bool:
 def board_age(inp: Inputs) -> Optional[float]:
     good_at = inp.board.good_at
     return None if good_at is None or good_at.utcoffset() is None else _age(good_at, inp.now)
+
+
+def board_is_old(inp: Inputs) -> bool:
+    age = board_age(inp)
+    return age is None or age > BOARD_MAX_AGE or from_future(age)
 
 
 def work_facts(work: dict, inp: Inputs) -> WorkFacts:
@@ -414,7 +420,6 @@ def needs_for(facts: list[WorkFacts], inp: Inputs) -> list[Need]:
         if f.lead == "waits_for_you" and f.key not in explained
     ]
     found = alone + _merge_decisions(reviews, asked)
-    age = board_age(inp)
-    if age is None or age > BOARD_MAX_AGE or from_future(age):
+    if board_is_old(inp):
         found = [_unconfirmed(need) for need in found]
     return _order(found)

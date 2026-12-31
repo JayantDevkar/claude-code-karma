@@ -4,7 +4,7 @@ from datetime import timedelta
 
 import pytest
 
-from services import factory_join, factory_needs
+from services import factory_join, factory_needs, factory_unread
 from services.factory_join import rows_for, short_name, stage_for
 from services.factory_models import Need, Reading, Resting, Sourced
 from services.factory_needs import needs_for, work_facts
@@ -568,3 +568,57 @@ def test_the_view_never_carries_the_words_of_an_act_or_a_message():
     view = view_of(*works, records=records)
     assert view.needs and view.resting.unchecked
     assert secret not in view.model_dump_json()
+
+
+def test_text_that_json_cannot_hold_is_still_written():
+    bad = "\ud800"
+    step = {"what": bad, "check": "a", "when": "now"}
+    later = {"what": f"later {bad}", "check": "b", "when": "after"}
+    records = {
+        "ZQX-104": read(item("entry", needs=[step, later], pick="1"), approved()),
+        "ZQX-105": Reading(state="not_read", why=bad),
+    }
+    works = [
+        work("ZQX-104", title=f"Tide {bad}", state="idle", repos=[bad], lines=[line(bad, id=bad)]),
+        work("ZQX-105", state=bad),
+        work("ZQX-106", title=bad, state="not running", lines=[line(bad)]),
+        work(f"ZQX-{bad}"),
+    ]
+    held = sourced(board(*works, problems=[bad]))
+    view = view_of(*works, records=records, board=held, reading=[bad])
+    assert view.works == 4 and view.needs and view.rows
+    assert "?" in view.model_dump_json()
+
+
+@pytest.mark.parametrize("name", ["rows_for", "manager_view", "resting_for"])
+def test_a_view_that_cannot_be_built_says_so_and_does_not_raise(monkeypatch, name):
+    def throws(*_args):
+        raise KeyError("zqx")
+
+    monkeypatch.setattr(factory_join, name, throws)
+    view = view_of(work("ZQX-104"), reading=["ZQX-104"])
+    assert (view.works, view.needs, view.rows, view.more_rows) == (None, [], [], 0)
+    assert unread(view) == [("board", None, "the view could not be built: KeyError")]
+    assert (view.installed, view.reading, view.manager.state) == (True, ["ZQX-104"], "not_known")
+
+
+@pytest.mark.parametrize(
+    ("module", "name"),
+    [(factory_join, "open_unstored_lines"), (factory_unread, "_needs_unread")],
+    ids=["unchecked count", "entries"],
+)
+def test_one_work_whose_count_or_entries_throw_leaves_the_other_intact(monkeypatch, module, name):
+    real = getattr(module, name)
+
+    def throws(first):
+        key = first["key"] if name == "_needs_unread" else first.key
+        if key == "ZQX-104":
+            raise KeyError("zqx")
+        return real(first)
+
+    monkeypatch.setattr(module, name, throws)
+    works = [work(f"ZQX-{n}", state="not running", lines=[line("Which port?")]) for n in (104, 105)]
+    view = view_of(*works)
+    assert unread(view) == [("record", "ZQX-104", "could not be joined: KeyError")]
+    assert [(one.work_key, one.count) for one in view.resting.unchecked] == [("ZQX-105", 1)]
+    assert view.works == 2

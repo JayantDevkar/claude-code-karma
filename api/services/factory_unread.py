@@ -9,23 +9,27 @@ from services.factory_needs import (
     as_dict,
     as_str,
     board_age,
+    board_is_old,
     host_state,
     waiting_merge_pull,
 )
 
 
-def open_works(inp: Inputs) -> tuple[list[dict], bool]:
-    """The board's Works by key, the first of each, and whether any entry was no Work."""
+def open_works(inp: Inputs) -> tuple[list[dict], bool, list[str]]:
+    """The board's Works, the first of each key; whether any entry was no Work; the keys shared."""
     listed = as_dict(inp.board.value).get("works")
     found: dict[str, dict] = {}
     broken = False
+    shared: set[str] = set()
     for one in listed if isinstance(listed, list) else []:
         key = as_str(as_dict(one).get("key"))
-        if key:
-            found.setdefault(key, one)
-        else:
+        if not key:
             broken = True
-    return list(found.values()), broken
+        elif key in found:
+            shared.add(key)
+        else:
+            found[key] = one
+    return list(found.values()), broken, sorted(shared)
 
 
 def _board_entries(inp: Inputs) -> list[NotRead]:
@@ -50,9 +54,12 @@ def _board_entries(inp: Inputs) -> list[NotRead]:
         whys.append("a board problem could not be read")
     if not isinstance(value.get("works"), list):
         whys.append("its list of Works could not be read")
-    if open_works(inp)[1]:
+    _, broken, shared = open_works(inp)
+    if broken:
         whys.append("a Work on the board could not be read")
-    return [entry(why) for why in whys]
+    twice = "two Works on the board share this key"
+    found = [NotRead(source="board", work_key=key, why=twice) for key in shared]
+    return [entry(why) for why in whys] + found
 
 
 def _needs_unread(work: dict) -> str:
@@ -72,10 +79,31 @@ def _asks_unread(work: dict) -> bool:
     return not isinstance(lines, list) or not all(isinstance(one, dict) for one in lines)
 
 
-def work_entries(f: WorkFacts) -> list[NotRead]:
+def _age_unknown(f: WorkFacts) -> bool:
+    """A live lead's report whose age cannot be told; with no report yet there is nothing to age."""
+    if f.lead not in ("working", "idle", "waits_for_you"):
+        return False
+    needs_you = as_dict(f.work.get("needs_you"))
+    at = needs_you.get("at")
+    if not isinstance(at, str) or not at:
+        return False
+    return parse_at(at) is None or parse_at(needs_you.get("session_wrote_at")) is None
+
+
+def _lead_why(f: WorkFacts, inp: Inputs) -> str:
+    if board_is_old(inp):
+        return "the board is too old to tell"
+    raw = as_str(as_dict(f.work.get("lead")).get("state"))
+    return f"state not known ({raw})" if raw else "state not known"
+
+
+def work_entries(f: WorkFacts, inp: Inputs) -> list[NotRead]:
     found = []
     why = _needs_unread(f.work)
     if why:
+        found.append(NotRead(source="needs", work_key=f.key, why=why))
+    if _age_unknown(f):
+        why = "the age of its asks is not known"
         found.append(NotRead(source="needs", work_key=f.key, why=why))
     if _asks_unread(f.work):
         found.append(NotRead(source="needs", work_key=f.key, why="its asks could not be read"))
@@ -83,8 +111,7 @@ def work_entries(f: WorkFacts) -> list[NotRead]:
         found.append(NotRead(source="record", work_key=f.key, why=f.reading.why or "not read"))
     found += [NotRead(source="record", work_key=f.key, why=bad) for bad in f.pulls.bad]
     if f.lead == "not_known":
-        raw = as_str(as_dict(f.work.get("lead")).get("state"))
-        found.append(NotRead(source="lead", work_key=f.key, why=raw or "state not known"))
+        found.append(NotRead(source="lead", work_key=f.key, why=_lead_why(f, inp)))
     return found
 
 
@@ -120,7 +147,7 @@ def not_read_for(facts: list[WorkFacts], inp: Inputs) -> list[NotRead]:
     """Everything that could not be read or is too old to trust."""
     found = _board_entries(inp) + _host_entries(facts, inp)
     for f in facts:
-        found += work_entries(f)
+        found += work_entries(f, inp)
     manager = manager_view(inp.manager_find, inp.manager_notes, inp.now)
     if manager.state == "not_known":
         why = inp.manager_find.why or "state not known"

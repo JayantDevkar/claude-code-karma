@@ -1,9 +1,18 @@
 """The shapes of the factory view."""
 
 from datetime import datetime
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict
+
+
+def writable(text: str) -> str:
+    """Text that can always be written as JSON: a lone surrogate becomes "?"."""
+    return text.encode("utf-8", "replace").decode("utf-8")
+
+
+# Every string of the view is cleaned here, whatever source it came from
+Text = Annotated[str, AfterValidator(writable)]
 
 
 class Item(BaseModel):
@@ -108,7 +117,7 @@ class ManagerView(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     state: Literal["watching", "quiet", "stopped", "not_known"]
-    name: str = ""
+    name: Text = ""
     last_check: Optional[datetime] = None
     says: Literal[True] = True
 
@@ -118,10 +127,10 @@ class PullRef(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    repo: str
+    repo: Text
     number: int
     state: Literal["draft", "open", "not_read"]
-    link: str
+    link: Text
 
 
 class Need(BaseModel):
@@ -129,18 +138,18 @@ class Need(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    id: str
-    handle: str
+    id: Text
+    handle: Text
     kind: Literal["card", "step", "review", "yes", "choice", "prompt", "unstored"]
-    act: str
-    work_key: str
-    work_name: str
+    act: Text
+    work_key: Text
+    work_name: Text
     since: Optional[datetime]
     since_known: bool
-    goes_to: str
+    goes_to: Text
     blocks: bool
     confirmed: bool
-    pick: str = ""
+    pick: Text = ""
     pr: Optional[PullRef] = None
 
 
@@ -150,8 +159,8 @@ class LeadView(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     state: LeadState
-    raw_state: str
-    session: Optional[str]
+    raw_state: Text
+    session: Optional[Text]
     stale: bool
     at_prompt: bool
 
@@ -174,7 +183,7 @@ class AgentView(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     state: Literal["working", "none", "not_known"]
-    role: str = ""
+    role: Text = ""
     since: Optional[datetime] = None
     last_wrote: Optional[datetime] = None
     more: int = 0
@@ -185,8 +194,8 @@ class NextView(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    text: str
-    need_id: Optional[str]
+    text: Text
+    need_id: Optional[Text]
     inferred: bool
 
 
@@ -195,16 +204,16 @@ class Row(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    work_key: str
-    name: str
-    title: str
-    repo: str
+    work_key: Text
+    name: Text
+    title: Text
+    repo: Text
     record: Literal["read", "none", "not_read"]
     lead: LeadView
     stage: StageView
     agent: AgentView
     next: NextView
-    later: list[str]
+    later: list[Text]
     yes_given: int
 
 
@@ -213,8 +222,8 @@ class Unchecked(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    work_key: str
-    work_name: str
+    work_key: Text
+    work_name: Text
     count: int
 
 
@@ -234,8 +243,8 @@ class NotRead(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     source: Literal["board", "needs", "record", "code host", "lead", "manager"]
-    work_key: Optional[str]
-    why: str
+    work_key: Optional[Text]
+    why: Text
 
 
 class FactoryView(BaseModel):
@@ -246,7 +255,7 @@ class FactoryView(BaseModel):
     read_at: datetime
     installed: bool
     works: Optional[int]
-    reading: list[str]
+    reading: list[Text]
     not_read: list[NotRead]
     sources: dict[str, datetime]
     manager: ManagerView
