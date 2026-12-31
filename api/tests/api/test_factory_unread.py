@@ -223,11 +223,16 @@ def test_a_record_that_could_not_be_read_is_listed_and_no_record_is_not():
     assert unread(view) == [("record", "ZQX-104", "busy")]
 
 
-def test_each_unreadable_pull_request_report_is_listed_once():
+def test_unreadable_pull_request_reports_are_said_once_for_each_stage():
     bad = item("report", stage="pull request", pull={"repo": "zqx"})
     worse = item("report", stage="pull request", pull={"repo": "sam"})
-    view = view_of(work("ZQX-104"), work("ZQX-105"), records={"ZQX-104": read(entry(), bad, worse)})
-    assert [one[:2] for one in unread(view)] == [("record", "ZQX-104")] * 2
+    merged = item("report", stage="main", pull={"repo": "sam"})
+    records = {"ZQX-104": read(entry(), bad, worse, merged)}
+    view = view_of(work("ZQX-104"), work("ZQX-105"), records=records)
+    assert unread(view) == [
+        ("record", "ZQX-104", "a report of stage main names no readable pull request"),
+        ("record", "ZQX-104", "a report of stage pull request names no readable pull request"),
+    ]
     assert view.resting.works_not_read == 1
 
 

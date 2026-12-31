@@ -76,7 +76,7 @@ class Source:
         if self._tried_at is None:
             return True
         age = (_now() - self._tried_at).total_seconds()
-        return age < 0 or age > max(self.ttl, 3 * self._took)
+        return age < 0 or age > max(self.ttl, 2 * self._took)
 
     def _running(self) -> bool:
         return self._refreshing or (self._run is not None and not self._run.done())
@@ -107,17 +107,20 @@ class Source:
             value = self._fetch()
         except SourceFailed as error:
             why = str(error) or "failed"
-        except Exception as error:
-            logger.warning("Factory source %s could not be read: %s", self.name, error)
+        except BaseException as error:
             why = f"could not be read: {type(error).__name__}"
-        with self._lock:
-            if why:
-                self._said = self._said.model_copy(update={"why": why})
-            else:
-                self._said = Sourced(value=value, good_at=began)
-            self._took = monotonic() - started
-            self._refreshing = False
-        self.first_done.set()
+            if not isinstance(error, Exception):
+                raise
+            logger.warning("Factory source %s could not be read: %s", self.name, error)
+        finally:
+            with self._lock:
+                if why:
+                    self._said = self._said.model_copy(update={"why": why})
+                else:
+                    self._said = Sourced(value=value, good_at=began)
+                self._took = monotonic() - started
+                self._refreshing = False
+            self.first_done.set()
 
 
 def _pool(name: str) -> ThreadPoolExecutor:

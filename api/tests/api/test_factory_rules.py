@@ -560,7 +560,35 @@ def test_an_unreadable_pull_never_raises_and_a_branch_report_is_no_pull():
 
 def test_a_main_report_naming_neither_pull_nor_commit_goes_to_bad():
     read = pulls(items(item("report", stage="main")))
-    assert read.found == [] and len(read.bad) == 1
+    assert (read.found, read.bad) == (
+        [],
+        ["a report of stage main names no pull request or commit"],
+    )
+
+
+UNREADABLE = "a report of stage pull request names no readable pull request"
+
+
+@pytest.mark.parametrize(
+    "pull, why",
+    [
+        ("acme/zqx-app#7", f"{UNREADABLE} (acme/zqx-app#7)"),
+        ("acme/zqx-app#7 SECRET", UNREADABLE),
+        ("acme/zqx-app#7\n", UNREADABLE),
+        ("acme/zqx-app#" + "7" * 5000, UNREADABLE),
+        ({"repo": "acme/zqx-app", "number": "SECRET"}, UNREADABLE),
+        ({"repo": "SECRET SECRET", "number": 7}, UNREADABLE),
+        (["SECRET"], UNREADABLE),
+    ],
+)
+def test_a_bad_report_is_named_by_its_stage_and_a_clean_pull_request_only(pull, why):
+    assert pulls(items(item("report", id="SECRET", stage="pull request", pull=pull))).bad == [why]
+
+
+def test_a_bad_record_names_no_item():
+    with pytest.raises(BadRecord) as raised:
+        questions(items(asked("SECRET", number="SECRET")))
+    assert "SECRET" not in str(raised.value)
 
 
 def test_has_entry():

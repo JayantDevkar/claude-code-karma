@@ -7,6 +7,8 @@ import shutil
 import sqlite3
 from contextlib import closing
 
+import pytest
+
 from services import factory_record
 from services.factory_record import cached_record, read_record, record_path, stamp
 from tests.api.factory_fixtures import SESSION_ID, factory_home, item, make_record
@@ -115,7 +117,8 @@ def test_file_that_is_not_a_database_is_not_read(factory_home):
     path.parent.mkdir(parents=True)
     path.write_bytes(b"not a database" * 100)
     got = read_record(KEY)
-    assert got.state == "not_read" and got.why and got.changed_at is not None
+    assert got.state == "not_read" and got.changed_at is not None
+    assert got.why == "the record is not a database this page knows"
 
 
 def test_unknown_kinds_and_fields_are_ignored(factory_home):
@@ -246,8 +249,86 @@ def test_passing_failure_is_tried_again(factory_home, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(factory_record.sqlite3, "connect", _unopenable)
         for got in (cached_record(KEY), read_record(KEY)):
-            assert (got.state, got.why) == ("not_read", "unable to open database file")
+            assert (got.state, got.why) == ("not_read", "the record could not be opened")
     assert cached_record(KEY).state == "read"
+
+
+def _raising(error):
+    def connect(*args, **kwargs):
+        raise error
+
+    return connect
+
+
+@pytest.mark.parametrize(
+    "error, why",
+    [
+        (sqlite3.OperationalError("database is locked"), "busy"),
+        (sqlite3.OperationalError("database table is locked: item"), "busy"),
+        (
+            sqlite3.OperationalError("Could not decode to UTF-8 column 'line' with text 'locked'"),
+            "the record could not be decoded",
+        ),
+        (sqlite3.OperationalError("SECRET is locked and busy"), "the record could not be opened"),
+        (
+            sqlite3.OperationalError("no such table: SECRET"),
+            "the record is not a database this page knows",
+        ),
+        (sqlite3.DatabaseError("SECRET"), "the record is not a database this page knows"),
+        (ValueError("SECRET"), "the record could not be decoded"),
+        (OSError("SECRET"), "the record could not be opened"),
+        (PermissionError(13, "Permission denied", "/SECRET"), "Permission denied"),
+    ],
+)
+def test_the_reason_is_never_the_drivers_message(factory_home, monkeypatch, error, why):
+    make_record(factory_home, KEY, [item("entry")])
+    monkeypatch.setattr(factory_record.sqlite3, "connect", _raising(error))
+    for got in (cached_record(KEY), read_record(KEY)):
+        assert (got.state, got.why) == ("not_read", why)
+
+
+def _insert(path, id="'0009'", v="1", line="''", body="'{}'"):
+    with closing(sqlite3.connect(path)) as con, con:
+        con.execute(
+            "INSERT INTO item(id,kind,v,at,role,session,line,body) "
+            f"VALUES({id},'need',{v},'2026-12-30T11:00:00.000Z','lead','s',{line},{body})"
+        )
+
+
+# "SECRET locked" and one byte that is not UTF-8
+_UNDECODABLE = "CAST(X'534543524554206C6F636B6564FF' AS TEXT)"
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        {"line": _UNDECODABLE},
+        {"id": "X'534543524554FF'"},
+        {"id": "'SECRET'", "v": "2"},
+        {"id": "'SECRET'", "v": "'SECRET'"},
+        {"id": "'SECRET'", "body": "'[\"SECRET\"]'"},
+    ],
+    ids=["undecodable", "id is no text", "newer version", "version is text", "body is a list"],
+)
+def test_a_row_that_cannot_be_read_never_shows_its_text(factory_home, row):
+    _insert(make_record(factory_home, KEY, [item("entry")]), **row)
+    got = read_record(KEY)
+    assert got.state == "not_read" and got.why and "SECRET" not in got.why
+
+
+def test_a_row_that_became_undecodable_does_not_keep_the_last_reading(factory_home):
+    path = make_record(factory_home, KEY, [item("entry")])
+    assert cached_record(KEY).state == "read"
+    _insert(path, line=_UNDECODABLE)
+    got = cached_record(KEY)
+    assert (got.state, got.why) == ("not_read", "the record could not be decoded")
+
+
+def test_a_database_with_no_item_table_is_not_one_this_page_knows(factory_home):
+    path = make_record(factory_home, KEY, [])
+    with closing(sqlite3.connect(path)) as con, con:
+        con.execute("DROP TABLE item")
+    assert read_record(KEY).why == "the record is not a database this page knows"
 
 
 def test_unreadable_content_stays_cached(factory_home, monkeypatch):

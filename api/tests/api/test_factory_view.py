@@ -4,14 +4,17 @@
 # ruff: noqa: F401, F811
 import asyncio
 import json
+import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from services import factory_cli, factory_sources
+from services.factory_live import BOARD_MAX_AGE
 from services.factory_models import FactoryView
 from services.factory_sources import Source, SourceFailed, current_view, kick, kick_all, source
 from tests.api.factory_fixtures import (
@@ -26,6 +29,7 @@ from tests.api.factory_fixtures import (
     factory_client,
     factory_home,
     fake_run,
+    item,
     make_record,
     pr,
     ran,
@@ -428,8 +432,8 @@ def test_a_source_that_fails_for_ever_is_tried_at_its_interval(factory_client, f
     assert fake_run.calls.count(BOARD) == 4
 
 
-@pytest.mark.parametrize("took, waits", [(1.0, 10.0), (8.0, 24.0)])
-def test_due_after_the_longer_of_the_ttl_and_three_runs(clock, monkeypatch, took, waits):
+@pytest.mark.parametrize("took, waits", [(1.0, 10.0), (8.0, 16.0)])
+def test_due_after_the_longer_of_the_ttl_and_two_runs(clock, monkeypatch, took, waits):
     times = iter([0.0, took])
     monkeypatch.setattr(factory_sources, "monotonic", lambda: next(times))
     src = _source(lambda: 1)
@@ -439,6 +443,25 @@ def test_due_after_the_longer_of_the_ttl_and_three_runs(clock, monkeypatch, took
     assert not src.due()
     clock.tick(0.1)
     assert src.due()
+
+
+# At 10 s a run, waiting for three runs would show a board of 40 s
+@pytest.mark.parametrize("took", [6.5, 10.0])
+def test_one_tab_is_never_served_an_old_board_by_a_slow_run(clock, monkeypatch, took):
+    monkeypatch.setattr(factory_sources, "monotonic", lambda: (clock.now - NOW).total_seconds())
+    src = _source(lambda: clock.tick(took), ttl=factory_sources.BOARD_TTL)
+    ends, shown, ages = NOW, src.read(), []
+    for poll in range(30):
+        clock.now = asked = NOW + timedelta(seconds=10 * poll)
+        # A run under way is served only once it ended
+        if asked >= ends:
+            shown = src.read()
+            if src.due():
+                src.refresh()
+                ends = clock.now
+        if shown.good_at:
+            ages.append((asked - shown.good_at).total_seconds())
+    assert len(ages) >= 28 and max(ages) <= BOARD_MAX_AGE
 
 
 @pytest.mark.parametrize("apart, runs", [(10, 2), (5, 1)])
@@ -493,6 +516,38 @@ def test_one_refresh_runs_at_a_time(factory_client):
     gate.opened.set()
     running.result(5)
     assert not src.running()
+
+
+@pytest.mark.parametrize("error", [SystemExit(1), KeyboardInterrupt()])
+def test_a_source_is_usable_after_a_run_that_was_stopped(factory_client, clock, error):
+    answers = [lambda: 1, _raises(error), lambda: 2]
+    src = _source(lambda: answers.pop(0)())
+    kick(src).result(5)
+    src.first_done.clear()
+    clock.tick(11)
+    with pytest.raises(type(error)):
+        kick(src).result(5)
+    assert src.first_done.is_set() and not src.running()
+    assert (src.read().value, src.read().good_at) == (1, NOW)
+    assert src.read().why == f"could not be read: {type(error).__name__}"
+    clock.tick(11)
+    kick(src).result(5)
+    assert (src.read().value, src.read().why) == (2, "")
+
+
+def test_no_text_of_a_record_reaches_the_view(factory_client, fake_run, factory_home):
+    secret = item("report", stage="pull request", pull={"repo": "SECRET", "why": "SECRET"})
+    make_record(factory_home, KEY, [entry(), secret])
+    path = make_record(factory_home, "ZQX-105", [entry()])
+    with closing(sqlite3.connect(path)) as con, con:
+        con.execute("UPDATE item SET line = CAST(X'534543524554FF' AS TEXT)")
+    fake_run.answers[BOARD] = board_ran(work(KEY), work("ZQX-105"))
+    body = settled(factory_client)
+    assert unread(body, "record") == [
+        "a report of stage pull request names no readable pull request",
+        "the record could not be decoded",
+    ]
+    assert "SECRET" not in json.dumps(body)
 
 
 def test_a_source_that_is_not_due_is_not_run(factory_client):

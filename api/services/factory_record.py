@@ -82,10 +82,10 @@ def _changed_at(mark: tuple) -> float:
 def _item(row: tuple) -> Item:
     fields = dict(zip(_COLUMNS, row))
     if fields["v"] > _VERSION:
-        raise _Unreadable(f"item {fields['id']} is a {fields['kind']} of version {fields['v']}")
+        raise _Unreadable(f"an item is of a newer version than {_VERSION}")
     fields["body"] = json.loads(fields["body"])
     if not isinstance(fields["body"], dict):
-        raise _Unreadable(f"item {fields['id']} has a body that is not an object")
+        raise _Unreadable("an item has a body that is not an object")
     return Item(**fields)
 
 
@@ -101,6 +101,31 @@ def _rows(path: Path) -> list[Item]:
     return items
 
 
+def _busy(error: Exception) -> bool:
+    # Matched at the start: a driver's message can quote the record's own text
+    return isinstance(error, sqlite3.OperationalError) and str(error).startswith(
+        ("database is locked", "database table is locked")
+    )
+
+
+def _why(error: Exception) -> str:
+    """Fixed words for each kind of failure, never the message, which can quote the record."""
+    if isinstance(error, _Unreadable):
+        return str(error)
+    if _busy(error):
+        return "busy"
+    if isinstance(error, OSError):
+        return error.strerror or "the record could not be opened"
+    if isinstance(error, sqlite3.Error):
+        said = str(error)
+        if said.startswith("Could not decode"):
+            return "the record could not be decoded"
+        if isinstance(error, sqlite3.OperationalError) and not said.startswith("no such "):
+            return "the record could not be opened"
+        return "the record is not a database this page knows"
+    return "the record could not be decoded"
+
+
 def _read(path: Path, mark: tuple) -> Reading:
     """Raises OperationalError, a failure that may pass without the file changing."""
     if mark[0] is None:
@@ -111,17 +136,11 @@ def _read(path: Path, mark: tuple) -> Reading:
     except sqlite3.OperationalError:
         raise
     except (_Unreadable, sqlite3.Error, TypeError, ValueError, RecursionError) as error:
-        return Reading(state="not_read", why=str(error), changed_at=changed_at)
-
-
-def _busy(error: sqlite3.OperationalError) -> bool:
-    return "locked" in str(error) or "busy" in str(error)
+        return Reading(state="not_read", why=_why(error), changed_at=changed_at)
 
 
 def _failed(error: sqlite3.OperationalError | OSError) -> Reading:
-    if isinstance(error, OSError):
-        return Reading(state="not_read", why=error.strerror or str(error))
-    return Reading(state="not_read", why="busy" if _busy(error) else str(error))
+    return Reading(state="not_read", why=_why(error))
 
 
 def _no_path() -> Reading:

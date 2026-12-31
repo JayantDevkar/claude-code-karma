@@ -10,6 +10,7 @@ from services.factory_cli import REPO_RE
 from services.factory_models import CardState, Item, Pull, Pulls, QuestionState, Step
 
 _NUMBER_RE = re.compile(r"[0-9]+")
+_NAMED_RE = re.compile(rf"{REPO_RE.pattern}#[0-9]{{1,9}}")
 # What a shell may rewrite, run or drop before gh sees the words
 _REWRITTEN = frozenset("`$\\#{}\n\r")
 # The characters shlex gives as tokens of their own when unquoted
@@ -122,7 +123,7 @@ def questions(items: list[Item]) -> list[QuestionState]:
         since[one.id] = since.get(one.ref or "", one.at)
         # Skipping it would hide an ask
         if type(one.body.get("number")) is not int:
-            raise BadRecord(f"question {one.id} has no whole number")
+            raise BadRecord("a question has no whole number")
         if one.id in replaced:
             continue
         body, act = one.body, _act(one.body)
@@ -245,6 +246,13 @@ def steps(items: list[Item]) -> list[Step]:
     return found
 
 
+def _bad_report(stage: str, given: object) -> str:
+    """Fixed words: of what the report says, only a clean owner/name#number is repeated."""
+    why = f"a report of stage {stage} names no readable pull request"
+    clean = isinstance(given, str) and _NAMED_RE.fullmatch(given)
+    return f"{why} ({given})" if clean else why
+
+
 def pulls(items: list[Item]) -> Pulls:
     """The pull requests that standing reports name, each at its newest `pull request` or `main`."""
     ordered = sorted(items, key=lambda one: one.id)
@@ -263,7 +271,7 @@ def pulls(items: list[Item]) -> Pulls:
             if isinstance(commit, str) and commit:
                 main_without_pull = True
             else:
-                bad.append(f"report {one.id}: names no pull request or commit")
+                bad.append("a report of stage main names no pull request or commit")
             continue
         repo, number = (
             (given.get("repo"), given.get("number")) if isinstance(given, dict) else (None, None)
@@ -272,7 +280,7 @@ def pulls(items: list[Item]) -> Pulls:
             key = repo.lower(), number
             found[key] = Pull(repo=key[0], number=number, stage=stage, since=one.at)
         else:
-            bad.append(f"report {one.id}: {given!r}")
+            bad.append(_bad_report(stage, given))
     return Pulls(found=list(found.values()), bad=bad, main_without_pull=main_without_pull)
 
 
