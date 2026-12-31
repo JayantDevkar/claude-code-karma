@@ -142,7 +142,7 @@ def _row(f: WorkFacts, stage: StageView, need: Optional[Need], inp: Inputs) -> R
 
 
 def rows_for(facts: list[WorkFacts], needs: list[Need], inp: Inputs) -> tuple[list[Row], int]:
-    """The rows shown and how many more there are; a row with a need is never folded away."""
+    """The rows shown and how many more there are; no row with a need or a stopped build is folded."""
     first: dict[str, tuple[int, Need]] = {}
     for index, need in enumerate(needs):
         first.setdefault(need.work_key, (index, need))
@@ -164,6 +164,7 @@ def rows_for(facts: list[WorkFacts], needs: list[Need], inp: Inputs) -> tuple[li
         ),
         key=order,
     )
-    shown = listed[: max(MAX_ROWS, sum(f.key in first for f, _ in listed))]
+    kept = sum(f.key in first or stage.note == "stopped" for f, stage in listed)
+    shown = listed[: max(MAX_ROWS, kept)]
     rows = [_row(f, stage, first.get(f.key, (0, None))[1], inp) for f, stage in shown]
     return rows, len(listed) - len(shown)

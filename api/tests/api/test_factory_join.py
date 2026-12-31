@@ -294,6 +294,7 @@ def test_ten_live_leads_fold_one():
         ),
         ("b" * 50, "b" * 40 + "…"),
         ("", ""),
+        ("   ", ""),
     ],
 )
 def test_short_name_cuts_at_a_word(title, name):
@@ -355,6 +356,16 @@ def test_a_stopped_build_gets_a_row_that_needs_a_lead():
         None,
         False,
     )
+
+
+def test_a_stopped_build_is_never_folded_away():
+    asking = [work(f"ZQX-{n}") for n in range(101, 110)]
+    stopped, idle = work("ZQX-110", state="not running"), work("ZQX-111", state="idle")
+    records = records_of(w110=(entry(), approved()))
+    needs = [need(one["key"]) for one in asking]
+    rows, more = rows_of(*asking, stopped, idle, needs=needs, records=records)
+    assert [row.work_key for row in rows] == [n.work_key for n in needs] + ["ZQX-110"]
+    assert more == 1
 
 
 def test_the_needs_of_a_board_land_on_their_rows():
