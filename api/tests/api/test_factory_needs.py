@@ -720,7 +720,7 @@ def test_line_with_no_state_is_shown():
 
 @pytest.mark.parametrize("seconds,recent", [(179, True), (181, False), (-5, True), (-6, False)])
 def test_recent_write_limits(seconds, recent):
-    assert factory_needs._wrote_recently(wrote(seconds), NOW) is recent
+    assert factory_needs.wrote_recently(wrote(seconds), NOW) is recent
 
 
 def test_unstored_line_carries_the_boards_pick():

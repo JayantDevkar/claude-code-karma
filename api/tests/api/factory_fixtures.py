@@ -129,3 +129,21 @@ def host(state: str = "OPEN", draft: bool = True) -> dict:
 
 def sourced(value, age: float = 0.0, why: str = "") -> Sourced:
     return Sourced(value=value, good_at=NOW - timedelta(seconds=age), why=why)
+
+
+def ago(seconds: float) -> str:
+    return (NOW - timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def agent(last=10, ended="", started=600, kind="factory:builder") -> dict:
+    return {
+        "subagent_type": kind,
+        "started": ago(started),
+        "ended": ended,
+        "last_at": "" if last is None else ago(last),
+    }
+
+
+def diary(*agents, problems=(), age=0.0) -> Sourced:
+    value = {"agents": list(agents), "problems": list(problems)}
+    return Sourced(value=value, good_at=NOW - timedelta(seconds=age))

@@ -6,7 +6,7 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, ConfigDict
 
-from services.factory_join import (
+from services.factory_live import (
     AGENT_WRITE_MAX_AGE,
     BOARD_MAX_AGE,
     _age,
@@ -55,33 +55,33 @@ class WorkFacts(BaseModel):
     lead: LeadState = "not_known"
 
 
-def _dict(value: Any) -> dict:
+def as_dict(value: Any) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _str(value: Any) -> str:
+def as_str(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _wrote_recently(diary: Optional[Sourced], now: datetime) -> bool:
-    agents = _dict(diary.value if diary else None).get("agents")
+def wrote_recently(diary: Optional[Sourced], now: datetime) -> bool:
+    agents = as_dict(diary.value if diary else None).get("agents")
     for agent in agents if isinstance(agents, list) else []:
-        wrote = _trusted(_dict(agent).get("last_at"), now)
+        wrote = _trusted(as_dict(agent).get("last_at"), now)
         if wrote is not None and _age(wrote, now) < AGENT_WRITE_MAX_AGE:
             return True
     return False
 
 
-def _board_age(inp: Inputs) -> Optional[float]:
+def board_age(inp: Inputs) -> Optional[float]:
     good_at = inp.board.good_at
     return None if good_at is None or good_at.utcoffset() is None else _age(good_at, inp.now)
 
 
 def work_facts(work: dict, inp: Inputs) -> WorkFacts:
-    key, lead = _str(work.get("key")), _dict(work.get("lead"))
+    key, lead = as_str(work.get("key")), as_dict(work.get("lead"))
     raw, note = ("" if lead.get(name) is None else lead[name] for name in ("state", "note"))
-    wrote = _wrote_recently(inp.diaries.get(key), inp.now)
-    state = lead_state(raw, note, _board_age(inp), wrote)
+    wrote = wrote_recently(inp.diaries.get(key), inp.now)
+    state = lead_state(raw, note, board_age(inp), wrote)
 
     reading = inp.records.get(key) if key else None
     if reading is None:
@@ -120,7 +120,7 @@ def _need(
         "kind": kind,
         "act": act,
         "work_key": f.key,
-        "work_name": _str(f.work.get("title")) or f.key,
+        "work_name": as_str(f.work.get("title")) or f.key,
         "since": since,
         "since_known": since is not None,
         "blocks": kind in _BLOCKING and f.lead in ("idle", "waits_for_you"),
@@ -179,11 +179,11 @@ def _step_needs(f: WorkFacts, now: datetime) -> list[Need]:
     ]
 
 
-def _host(key: PullKey, inp: Inputs) -> tuple[str, str]:
+def host_state(key: PullKey, inp: Inputs) -> tuple[str, str]:
     """The host's last state of a pull request, and how far it can be shown as draft or open."""
     source = inp.hosts.get(key)
-    value = _dict(source.value if source else None)
-    state, draft = _str(value.get("state")), value.get("isDraft")
+    value = as_dict(source.value if source else None)
+    state, draft = as_str(value.get("state")), value.get("isDraft")
     # A closed one can be reopened, so only a fresh answer says it is closed
     if state == "CLOSED" and _stale(source.good_at, inp.now, HOST_MAX_AGE):
         return "", "not_read"
@@ -205,7 +205,7 @@ def _question_needs(
         if q.state not in _WAITING:
             continue
         pull = (q.pull[0].lower(), q.pull[1]) if q.is_merge and q.pull else None
-        if pull and (pull in merged or _host(pull, inp)[0] == "MERGED"):
+        if pull and (pull in merged or host_state(pull, inp)[0] == "MERGED"):
             continue
         handle = f"{f.key} {q.number}"
         ask = q.ask or q.title or "A question with no text"
@@ -237,7 +237,7 @@ def _review_needs(f: WorkFacts, merged: set[PullKey], inp: Inputs) -> list[tuple
     found = []
     for pull in f.pulls.found:
         key = pull.repo, pull.number
-        state, shown = _host(key, inp)
+        state, shown = host_state(key, inp)
         if pull.stage != "pull request" or key in merged or state in ("MERGED", "CLOSED"):
             continue
         ref = f"{pull.repo}#{pull.number}"
@@ -281,7 +281,7 @@ def _stored(f: WorkFacts) -> Optional[re.Pattern]:
 def _line_needs(f: WorkFacts, now: datetime) -> list[Need]:
     if f.lead not in ("working", "idle", "waits_for_you"):
         return []
-    needs_you = _dict(f.work.get("needs_you"))
+    needs_you = as_dict(f.work.get("needs_you"))
     lines = needs_you.get("lines")
     message_asked = any(q.sort == "message" and q.state in _WAITING for q in f.questions)
     stored = _stored(f)
@@ -292,10 +292,10 @@ def _line_needs(f: WorkFacts, now: datetime) -> list[Need]:
             continue
         # A send line's words are the message itself, which is never shown
         send = one.get("sort") == "send"
-        text = "" if send else _str(one.get("text"))
+        text = "" if send else as_str(one.get("text"))
         if (send and message_asked) or (stored and stored.search(text)):
             continue
-        ref = _str(one.get("id")) or f"line-{index}"
+        ref = as_str(one.get("id")) or f"line-{index}"
         found[ref] = _need(
             f=f,
             now=now,
@@ -306,7 +306,7 @@ def _line_needs(f: WorkFacts, now: datetime) -> list[Need]:
             at=needs_you.get("at"),
             goes_to="Answer in its session",
             confirmed=False,
-            pick=_str(one.get("pick")),
+            pick=as_str(one.get("pick")),
         )
     return list(found.values())
 
@@ -319,9 +319,9 @@ def _prompt_need(f: WorkFacts, now: datetime) -> Need:
         ref="session",
         handle=f"{f.key} session",
         act="Its lead waits at a prompt",
-        at=_dict(f.work.get("needs_you")).get("at"),
+        at=as_dict(f.work.get("needs_you")).get("at"),
         goes_to="Open its session and answer",
-        confirmed=not _dict(f.work.get("lead")).get("note"),
+        confirmed=not as_dict(f.work.get("lead")).get("note"),
     )
 
 
@@ -396,7 +396,7 @@ def needs_for(facts: list[WorkFacts], inp: Inputs) -> list[Need]:
         if f.lead == "waits_for_you" and f.key not in explained
     ]
     found = alone + _merge_decisions(reviews, asked)
-    age = _board_age(inp)
+    age = board_age(inp)
     if age is None or age > BOARD_MAX_AGE or _from_future(age):
         found = [_unconfirmed(need) for need in found]
     return _order(found)
