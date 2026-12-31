@@ -328,3 +328,25 @@ def test_the_shapes_are_frozen():
     for model in (Sourced(), manager_view(Sourced(), None, NOW), agent_view(None, NOW)):
         with pytest.raises(ValidationError):
             setattr(model, next(iter(type(model).model_fields)), None)
+
+
+@pytest.mark.parametrize("last", [180, 900])
+def test_an_agent_that_wrote_after_its_end_and_went_quiet_is_not_known(last):
+    got = agent_view(diary(agent(last=last, ended=ago(1000))), NOW)
+    assert got == AgentView(state="not_known", last_wrote=NOW - timedelta(seconds=last))
+
+
+def test_a_future_last_at_is_not_working():
+    for ended in ("", ago(100)):
+        assert agent_view(diary(agent(last=-5, ended=ended)), NOW).state == "working"
+    assert agent_view(diary(agent(last=-6)), NOW) == AgentView(state="not_known")
+    assert agent_view(diary(agent(last=-6, ended=ago(100))), NOW) == AgentView(state="none")
+
+
+def test_a_future_good_at_is_not_known():
+    assert agent_view(diary(age=-5), NOW).state == "none"
+    assert agent_view(diary(age=-6), NOW).state == "not_known"
+    assert manager_view(find(0, age=-5), checked(60), NOW).state == "watching"
+    assert manager_view(find(0, age=-6), checked(60), NOW).state == "not_known"
+    assert lead_state("busy", "", -5.0, False) == "working"
+    assert lead_state("busy", "", -6.0, False) == "not_known"

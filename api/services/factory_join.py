@@ -11,6 +11,7 @@ FIND_MAX_AGE = 30
 DIARY_MAX_AGE = 60
 AGENT_WRITE_MAX_AGE = 180
 CHECK_MAX_AGE = 3600
+CLOCK_SLACK = 5
 
 _LAST_CHECK_RE = re.compile(r"last check:[ \t]*([^\n]*)")
 _CLOCK_RE = re.compile(
@@ -21,6 +22,18 @@ _CLOCK_RE = re.compile(
 
 def _age(then: datetime, now: datetime) -> float:
     return (now - then).total_seconds()
+
+
+def _from_future(age: float) -> bool:
+    return age < -CLOCK_SLACK
+
+
+def _stale(then: Optional[datetime], now: datetime, max_age: float) -> bool:
+    """True when a source's time is missing, too old or from the future."""
+    if then is None:
+        return True
+    age = _age(then, now)
+    return age > max_age or _from_future(age)
 
 
 def parse_at(text: Any) -> Optional[datetime]:
@@ -39,7 +52,7 @@ def lead_state(
 ) -> LeadState:
     if raw == "waiting" or raw.startswith("blocked"):
         return "waits_for_you"
-    if board_age is None or board_age > BOARD_MAX_AGE or note:
+    if board_age is None or board_age > BOARD_MAX_AGE or _from_future(board_age) or note:
         return "not_known"
     if raw in ("busy", "running"):
         return "working"
@@ -59,7 +72,7 @@ def _role(kind: Any) -> str:
 
 def agent_view(diary: Optional[Sourced], now: datetime) -> AgentView:
     unknown = AgentView(state="not_known")
-    if diary is None or diary.good_at is None or _age(diary.good_at, now) > DIARY_MAX_AGE:
+    if diary is None or _stale(diary.good_at, now, DIARY_MAX_AGE):
         return unknown
     value = diary.value
     if not isinstance(value, dict) or value.get("problems"):
@@ -75,12 +88,15 @@ def agent_view(diary: Optional[Sourced], now: datetime) -> AgentView:
             unended.append(None)
             continue
         wrote = parse_at(agent.get("last_at"))
+        if wrote is not None and _from_future(_age(wrote, now)):
+            wrote = None
         ended = parse_at(agent.get("ended"))
         no_end = agent.get("ended") in (None, "")
         recent = wrote is not None and _age(wrote, now) < AGENT_WRITE_MAX_AGE
-        if recent and (no_end or (ended is not None and wrote > ended)):
+        woken = wrote is not None and ended is not None and wrote > ended
+        if recent and (no_end or woken):
             working.append((wrote, agent))
-        elif ended is None:
+        elif ended is None or woken:
             unended.append(wrote)
 
     if working:
@@ -129,7 +145,7 @@ def manager_view(find: Sourced, notes: Optional[str], now: datetime) -> ManagerV
     if ran is None:
         return ManagerView(state="not_known")
     name = next(iter(ran.out.splitlines()), "")
-    if find.good_at is None or _age(find.good_at, now) > FIND_MAX_AGE:
+    if _stale(find.good_at, now, FIND_MAX_AGE):
         return ManagerView(state="not_known", name=name)
     if ran.code == 7:
         return ManagerView(state="stopped", name=name)
