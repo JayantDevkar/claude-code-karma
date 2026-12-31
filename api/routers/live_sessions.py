@@ -792,7 +792,8 @@ def trusted_dashboard(request: Request, config: Settings, action: str, header: s
         raise HTTPException(
             status_code=403,
             detail=(
-                f"Origin {origin} may not {action} — only the Karma dashboard on this machine can."
+                f"Origin {origin} may not {action} — only the Karma dashboard on this machine can. "
+                "If this is your Karma dashboard, add it to CLAUDE_KARMA_RC_TRUSTED_ORIGINS."
             ),
         )
     if request.headers.get(header) != "1":

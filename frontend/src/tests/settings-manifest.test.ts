@@ -57,13 +57,17 @@ describe('attributionOverridesToggle', () => {
 
 describe('settings page', () => {
 	let puts: unknown[];
+	let putHeaders: HeadersInit | undefined;
 
 	function serve(settings: Record<string, unknown>) {
 		puts = [];
 		vi.stubGlobal(
 			'fetch',
 			vi.fn(async (url: string, init?: RequestInit) => {
-				if (init?.method === 'PUT') puts.push(JSON.parse(String(init.body)));
+				if (init?.method === 'PUT') {
+					puts.push(JSON.parse(String(init.body)));
+					putHeaders = init.headers;
+				}
 				const body = String(url).endsWith('/environment')
 					? { spellcheckers: [], settingsPath: '' }
 					: settings;
@@ -96,6 +100,14 @@ describe('settings page', () => {
 		expect(toggle.getAttribute('aria-checked')).toBe('true');
 		await fireEvent.click(toggle);
 		await waitFor(() => expect(puts).toEqual([{ alwaysThinkingEnabled: false }]));
+	});
+
+	it('marks a save as coming from the dashboard', async () => {
+		serve({});
+		await open('General');
+		await fireEvent.click(await screen.findByRole('switch', { name: 'Extended Thinking' }));
+		await waitFor(() => expect(puts).toHaveLength(1));
+		expect(new Headers(putHeaders).get('X-Karma-Dashboard')).toBe('1');
 	});
 
 	it('sends only the changed permission field', async () => {

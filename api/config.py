@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, List
 
 from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
 
 
 class Settings(BaseSettings):
@@ -95,6 +95,11 @@ class Settings(BaseSettings):
         default=120, description="Seconds of idle before considering reconciliation"
     )
 
+    allowed_hosts: List[str] = Field(
+        default=[],
+        description="Extra host names that may address this API; localhost, 127.0.0.1 and [::1] always may",
+    )
+
     # CORS settings
     cors_origins: List[str] = Field(
         default=[
@@ -111,13 +116,14 @@ class Settings(BaseSettings):
         ],
         description="Allowed CORS origins",
     )
-    # Origins allowed to drive keystroke-injecting endpoints; narrower than cors_origins on purpose (only Karma's :5180).
+    # Origins allowed to drive keystroke-injecting endpoints and save settings; narrower than cors_origins on purpose (only Karma's :5180).
     rc_trusted_origins: List[str] = Field(
         default=[
             "http://localhost:5180",
             "http://127.0.0.1:5180",
         ],
-        description="Origins permitted to drive keystroke-injecting and session-starting endpoints",
+        description="Origins permitted to drive keystroke-injecting and session-starting endpoints, "
+        "and to change Claude Code settings, agents and skills",
     )
 
     cors_allow_credentials: bool = Field(default=True, description="Allow credentials in CORS")
@@ -126,8 +132,14 @@ class Settings(BaseSettings):
         description="Allowed HTTP methods for CORS",
     )
     cors_allow_headers: List[str] = Field(
-        # The X-Karma-* CSRF markers (Remote Control, Works continue) must be listed or the CORS preflight 400s.
-        default=["Content-Type", "Authorization", "X-Karma-RC", "X-Karma-Works"],
+        # The X-Karma-* CSRF markers (Remote Control, Works continue, dashboard writes) must be listed or the CORS preflight 400s.
+        default=[
+            "Content-Type",
+            "Authorization",
+            "X-Karma-RC",
+            "X-Karma-Works",
+            "X-Karma-Dashboard",
+        ],
         description="Allowed headers for CORS",
     )
 
@@ -138,7 +150,7 @@ class Settings(BaseSettings):
 
     # API metadata
     api_title: str = Field(default="Claude Code Karma API", description="API title")
-    api_version: str = Field(default="0.1.0", description="API version")
+    api_version: str = Field(default="0.3.0", description="API version")
     api_description: str = Field(
         default="API for monitoring Claude Code session activity",
         description="API description",
@@ -191,7 +203,14 @@ class Settings(BaseSettings):
 
 
 # Global settings instance
-settings = Settings()
+try:
+    settings = Settings()
+except SettingsError as error:
+    # Only a list that is not JSON gets here; a traceback would hide which one
+    raise SystemExit(
+        f"Karma cannot start: {error}. Write a CLAUDE_KARMA_ list as a JSON array, "
+        """for example CLAUDE_KARMA_ALLOWED_HOSTS='["karma.lan"]'."""
+    ) from None
 
 
 # =============================================================================

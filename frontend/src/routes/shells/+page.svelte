@@ -3,6 +3,7 @@
 	import type { BackgroundShell } from '$lib/api-types';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import StatsGrid from '$lib/components/StatsGrid.svelte';
+	import { API_BASE } from '$lib/config';
 	type Tool = 'bash' | 'monitor' | 'manual';
 	type Status = 'running' | 'closed';
 	type CloseReason = 'kill' | 'natural' | 'timeout' | 'session_end';
@@ -69,6 +70,7 @@
 
 	// ---- kill ----
 	let killing = $state<Set<string>>(new Set());
+	let killError = $state<string | null>(null);
 	// Two-step kill: the first click arms the button, a second within CONFIRM_MS kills
 	const CONFIRM_MS = 4000;
 	let armed = $state<Set<string>>(new Set());
@@ -113,9 +115,18 @@
 
 	async function killShell(toolUseId: string) {
 		killing = new Set([...killing, toolUseId]);
+		killError = null;
 		try {
-			await fetch(`/api/shells/${encodeURIComponent(toolUseId)}/kill`, { method: 'POST' });
+			const res = await fetch(`${API_BASE}/shells/${encodeURIComponent(toolUseId)}/kill`, {
+				method: 'POST'
+			});
+			if (!res.ok) {
+				const body = await res.json().catch(() => null);
+				killError = `Could not kill the shell: ${body?.detail ?? `HTTP ${res.status}`}`;
+			}
 			await invalidateAll();
+		} catch {
+			killError = 'Could not kill the shell: the Karma API did not answer.';
 		} finally {
 			killing = new Set([...killing].filter((id) => id !== toolUseId));
 		}
@@ -357,6 +368,15 @@
 	<p class="mb-3 text-xs tabular-nums text-[var(--text-secondary)]">
 		Showing {filtered.length} of {globalCounts.total}
 	</p>
+
+	{#if killError}
+		<div
+			role="alert"
+			class="mb-3 rounded-lg border border-[var(--error)] bg-[var(--error-subtle)] p-4 text-sm text-[var(--error)]"
+		>
+			{killError}
+		</div>
+	{/if}
 
 	<!-- Triage table -->
 	{#if triaged.length === 0}
