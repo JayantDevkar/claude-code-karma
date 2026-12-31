@@ -32,6 +32,7 @@ from routers.agent_analytics import (
     get_agent_detail,
     get_agent_history,
 )
+from routers.live_sessions import trusted_dashboard
 from routers.projects import safely_resolve_project
 from schemas import (
     AgentCreateRequest,
@@ -799,6 +800,7 @@ async def get_agent(
 async def create_or_update_agent(
     name: str,
     agent: AgentCreateRequest,
+    request: Request,
     agents_dir: Annotated[Path, Depends(get_agents_dir)],
     config: Annotated[Settings, Depends(get_settings)],
 ) -> AgentDetail:
@@ -811,6 +813,7 @@ async def create_or_update_agent(
     Args:
         name: Agent name (filename without .md extension)
         agent: Request body with markdown content
+        request: Checked to come from the Karma dashboard
         agents_dir: Agents directory path (injected)
         config: Application settings (injected)
 
@@ -818,8 +821,9 @@ async def create_or_update_agent(
         Created/updated agent details
 
     Raises:
-        HTTPException: 400 for invalid name/content, 413 if content too large
+        HTTPException: 400 for invalid name/content, 403 for another caller, 413 if content too large
     """
+    trusted_dashboard(request, config, "change agents", "X-Karma-Dashboard")
     validate_agent_name(name)
 
     # Validate content size
@@ -848,7 +852,9 @@ async def create_or_update_agent(
 @router.delete("/agents/{name}", status_code=204)
 async def delete_agent(
     name: str,
+    request: Request,
     agents_dir: Annotated[Path, Depends(get_agents_dir)],
+    config: Annotated[Settings, Depends(get_settings)],
 ) -> None:
     """
     Delete an agent markdown file.
@@ -857,11 +863,14 @@ async def delete_agent(
 
     Args:
         name: Agent name (filename without .md extension)
+        request: Checked to come from the Karma dashboard
         agents_dir: Agents directory path (injected)
+        config: Application settings (injected)
 
     Raises:
-        HTTPException: 400 for invalid name, 404 if agent not found
+        HTTPException: 400 for invalid name, 403 for another caller, 404 if agent not found
     """
+    trusted_dashboard(request, config, "delete agents", "X-Karma-Dashboard")
     validate_agent_name(name)
 
     file_path = agents_dir / f"{name}.md"
