@@ -192,9 +192,9 @@ def test_an_agent_that_cannot_be_read_is_not_none(entry):
 
 
 @pytest.mark.parametrize("ended", ["soon", 5, True])
-def test_an_end_that_cannot_be_read_is_neither_working_nor_none(ended):
-    for last in (10, 900):
-        assert agent_view(diary(agent(last=last, ended=ended)), NOW).state == "not_known"
+def test_an_end_that_cannot_be_read_is_not_an_end(ended):
+    assert agent_view(diary(agent(last=10, ended=ended)), NOW).state == "working"
+    assert agent_view(diary(agent(last=900, ended=ended)), NOW).state == "not_known"
 
 
 @pytest.mark.parametrize("ended", [None, ""])
@@ -340,7 +340,7 @@ def test_a_future_last_at_is_not_working():
     for ended in ("", ago(100)):
         assert agent_view(diary(agent(last=-5, ended=ended)), NOW).state == "working"
     assert agent_view(diary(agent(last=-6)), NOW) == AgentView(state="not_known")
-    assert agent_view(diary(agent(last=-6, ended=ago(100))), NOW) == AgentView(state="none")
+    assert agent_view(diary(agent(last=-6, ended=ago(100))), NOW) == AgentView(state="not_known")
 
 
 def test_a_future_good_at_is_not_known():
@@ -350,3 +350,80 @@ def test_a_future_good_at_is_not_known():
     assert manager_view(find(0, age=-6), checked(60), NOW).state == "not_known"
     assert lead_state("busy", "", -5.0, False) == "working"
     assert lead_state("busy", "", -6.0, False) == "not_known"
+
+
+@pytest.mark.parametrize("last_at", [ago(-3600), "soon", 12])
+def test_an_ended_agent_with_an_untrusted_last_write_is_not_none(last_at):
+    got = agent_view(diary({**agent(ended=ago(100)), "last_at": last_at}), NOW)
+    assert got == AgentView(state="not_known")
+
+
+@pytest.mark.parametrize("last_at", ["", None])
+def test_an_ended_agent_with_no_last_write_is_still_ended(last_at):
+    got = agent_view(diary({**agent(ended=ago(100)), "last_at": last_at}), NOW)
+    assert got == AgentView(state="none")
+
+
+def test_a_future_end_is_not_an_end():
+    assert agent_view(diary(agent(last=10, ended=ago(-3600))), NOW).state == "working"
+    got = agent_view(diary(agent(last=900, ended=ago(-3600))), NOW)
+    assert got == AgentView(state="not_known", last_wrote=NOW - timedelta(seconds=900))
+
+
+@pytest.mark.parametrize("problems", ["missing", None, "", 0, {}])
+def test_a_diary_without_a_problems_list_is_not_known(problems):
+    value = {"agents": []}
+    if problems != "missing":
+        value["problems"] = problems
+    assert agent_view(Sourced(value=value, good_at=NOW), NOW).state == "not_known"
+
+
+def test_an_hour_only_offset_is_never_local_time(monkeypatch):
+    monkeypatch.setenv("TZ", "XXX-02")
+    time.tzset()
+    assert parse_at("2026-12-31T12:00+00") in (NOW, None)
+    assert parse_clock("last check: 2026-12-31T12:00+00", NOW) in (NOW, None)
+
+
+def test_clock_keeps_seconds():
+    got = parse_clock("last check: 2026-12-31 03:59:59", NOW)
+    assert got == datetime(2026, 12, 31, 3, 59, 59, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("raw,note", [(None, ""), (7, ""), ("busy", None), ("waiting", 3)])
+def test_lead_state_of_wrong_types_is_not_known(raw, note):
+    assert lead_state(raw, note, 0.0, False) == "not_known"
+
+
+@pytest.mark.parametrize("value", ["exit 0", 0, {"code": 0}, (True, 0, "", "", 0.1)])
+def test_a_find_answer_that_is_not_a_run_is_not_known(value):
+    got = manager_view(Sourced(value=value, good_at=NOW), checked(60), NOW)
+    assert got == ManagerView(state="not_known")
+
+
+def test_a_naive_good_at_is_not_known():
+    naive = NOW.replace(tzinfo=None)
+    source = Sourced(value=diary().value, good_at=naive)
+    assert agent_view(source, NOW).state == "not_known"
+    source = Sourced(value=find(0).value, good_at=naive)
+    assert manager_view(source, checked(60), NOW).state == "not_known"
+
+
+def test_watching_ends_at_an_hour():
+    now = NOW + timedelta(seconds=59)
+    source = Sourced(value=find(0).value, good_at=now)
+    assert manager_view(source, "last check: 2026-12-31 11:01", now).state == "watching"
+    now = NOW + timedelta(seconds=1)
+    source = Sourced(value=find(0).value, good_at=now)
+    assert manager_view(source, "last check: 2026-12-31 11:00", now).state == "quiet"
+
+
+def test_an_old_exit_7_is_not_known_rather_than_stopped():
+    assert manager_view(find(7, age=31), checked(60), NOW).state == "not_known"
+
+
+def test_clock_month_day_takes_the_local_year(monkeypatch):
+    monkeypatch.setenv("TZ", "XXX-14")
+    time.tzset()
+    got = parse_clock("last check: 01-01 01:00", NOW)
+    assert got == datetime(2026, 12, 31, 11, 0, tzinfo=timezone.utc)

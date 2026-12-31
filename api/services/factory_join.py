@@ -4,6 +4,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
+from services.factory_cli import Ran
 from services.factory_models import AgentView, LeadState, ManagerView, Sourced
 
 BOARD_MAX_AGE = 30
@@ -16,7 +17,7 @@ CLOCK_SLACK = 5
 _LAST_CHECK_RE = re.compile(r"last check:[ \t]*([^\n]*)")
 _CLOCK_RE = re.compile(
     r"(?:(\d{4})-)?(\d\d)-(\d\d)(?:[ \t]|(?<=\d{4}-\d\d-\d\d)T)(\d\d):(\d\d)(?!\d)"
-    r"(?::\d\d(?:\.\d+)?)?(Z|[+-]\d\d:?\d\d)?"
+    r"(?::(\d\d)(?:\.\d+)?)?(Z|[+-]\d\d(?::?\d\d)?)?"
 )
 
 
@@ -29,8 +30,8 @@ def _from_future(age: float) -> bool:
 
 
 def _stale(then: Optional[datetime], now: datetime, max_age: float) -> bool:
-    """True when a source's time is missing, too old or from the future."""
-    if then is None:
+    """True when a source's time is missing, naive, too old or from the future."""
+    if then is None or then.utcoffset() is None:
         return True
     age = _age(then, now)
     return age > max_age or _from_future(age)
@@ -47,9 +48,17 @@ def parse_at(text: Any) -> Optional[datetime]:
         return None
 
 
+def _trusted(text: Any, now: datetime) -> Optional[datetime]:
+    """A stored time that can be read and is not from the future."""
+    at = parse_at(text)
+    return None if at is None or _from_future(_age(at, now)) else at
+
+
 def lead_state(
     raw: str, note: str, board_age: Optional[float], agent_wrote_recently: bool
 ) -> LeadState:
+    if not isinstance(raw, str) or not isinstance(note, str):
+        return "not_known"
     if raw == "waiting" or raw.startswith("blocked"):
         return "waits_for_you"
     if board_age is None or board_age > BOARD_MAX_AGE or _from_future(board_age) or note:
@@ -75,7 +84,7 @@ def agent_view(diary: Optional[Sourced], now: datetime) -> AgentView:
     if diary is None or _stale(diary.good_at, now, DIARY_MAX_AGE):
         return unknown
     value = diary.value
-    if not isinstance(value, dict) or value.get("problems"):
+    if not isinstance(value, dict) or value.get("problems") != []:
         return unknown
     agents = value.get("agents")
     if not isinstance(agents, list):
@@ -87,16 +96,14 @@ def agent_view(diary: Optional[Sourced], now: datetime) -> AgentView:
         if not isinstance(agent, dict):
             unended.append(None)
             continue
-        wrote = parse_at(agent.get("last_at"))
-        if wrote is not None and _from_future(_age(wrote, now)):
-            wrote = None
-        ended = parse_at(agent.get("ended"))
-        no_end = agent.get("ended") in (None, "")
+        wrote = _trusted(agent.get("last_at"), now)
+        ended = _trusted(agent.get("ended"), now)
+        bad_write = wrote is None and agent.get("last_at") not in (None, "")
+        open_or_woken = ended is None or (wrote is not None and wrote > ended)
         recent = wrote is not None and _age(wrote, now) < AGENT_WRITE_MAX_AGE
-        woken = wrote is not None and ended is not None and wrote > ended
-        if recent and (no_end or woken):
+        if recent and open_or_woken:
             working.append((wrote, agent))
-        elif ended is None or woken:
+        elif open_or_woken or bad_write:
             unended.append(wrote)
 
     if working:
@@ -118,14 +125,14 @@ def parse_clock(notes: Optional[str], now: datetime) -> Optional[datetime]:
     found = _CLOCK_RE.match(line.group(1)) if line else None
     if not found:
         return None
-    year, month, day, hour, minute, zone = found.groups()
+    year, month, day, hour, minute, second, zone = found.groups()
 
     def at(in_year: int) -> Optional[datetime]:
         try:
-            when = datetime(in_year, int(month), int(day), int(hour), int(minute))
+            when = datetime(in_year, int(month), int(day), int(hour), int(minute), int(second or 0))
             if zone:
-                colon = zone == "Z" or ":" in zone  # 3.10 needs the colon
-                offset = zone if colon else f"{zone[:3]}:{zone[3:]}"
+                digits = zone[1:].replace(":", "").ljust(4, "0")  # 3.10 needs HH:MM
+                offset = zone if zone == "Z" else f"{zone[0]}{digits[:2]}:{digits[2:]}"
                 return parse_at(when.isoformat() + offset)
             return when.astimezone(timezone.utc)
         except (ValueError, OverflowError, OSError):
@@ -142,7 +149,7 @@ def parse_clock(notes: Optional[str], now: datetime) -> Optional[datetime]:
 
 def manager_view(find: Sourced, notes: Optional[str], now: datetime) -> ManagerView:
     ran = find.value
-    if ran is None:
+    if not isinstance(ran, Ran):
         return ManagerView(state="not_known")
     name = next(iter(ran.out.splitlines()), "")
     if _stale(find.good_at, now, FIND_MAX_AGE):
