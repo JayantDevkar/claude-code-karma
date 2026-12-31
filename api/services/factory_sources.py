@@ -21,9 +21,10 @@ logger = logging.getLogger(__name__)
 MANAGER_NOTES = Path.home() / ".claude" / "local-agents.d" / "manager" / "raised.md"
 NOTES_MAX_BYTES = 200_000
 FIRST_BOARD_WAIT = 5.0
-BOARD_TTL = 10.0
+# Under the page's 10 s between polls, so that each poll finds the source due
+BOARD_TTL = 8.0
 BOARD_LIMIT = 30.0
-MANAGER_TTL = 10.0
+MANAGER_TTL = 8.0
 MANAGER_LIMIT = 10.0
 # 0 and 3: a manager session runs; 7: none does; any other exit is no answer
 MANAGER_ANSWERS = (0, 3, 7)
@@ -40,7 +41,7 @@ class SourceFailed(Exception):
 
 
 class Source:
-    """One command's last answer, when it was given, and why the last try failed."""
+    """One command's last answer, when its run began, and why the last try failed."""
 
     def __init__(self, name: str, key: str, ttl: float, fetch: Callable[[], Any]):
         self.name = name
@@ -99,7 +100,7 @@ class Source:
             if self._refreshing:
                 return
             self._refreshing = True
-            self._tried_at = _now()
+            began = self._tried_at = _now()
         started = monotonic()
         value, why = None, ""
         try:
@@ -113,7 +114,7 @@ class Source:
             if why:
                 self._said = self._said.model_copy(update={"why": why})
             else:
-                self._said = Sourced(value=value, good_at=_now())
+                self._said = Sourced(value=value, good_at=began)
             self._took = monotonic() - started
             self._refreshing = False
         self.first_done.set()

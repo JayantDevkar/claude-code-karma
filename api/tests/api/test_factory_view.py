@@ -346,7 +346,8 @@ def test_the_view_is_dated_after_everything_in_it(factory_client, fake_run, cloc
     fake_run.answers[BOARD] = slow
     body = ask(factory_client)
     assert unread(body, "board") == []
-    assert datetime.fromisoformat(body["read_at"].replace("Z", "+00:00")) >= read_at(body, "board")
+    dated = datetime.fromisoformat(body["read_at"].replace("Z", "+00:00"))
+    assert dated == NOW + timedelta(seconds=8) and read_at(body, "board") == NOW
 
 
 def test_the_callers_time_is_used(factory_client):
@@ -427,6 +428,33 @@ def test_due_after_the_longer_of_the_ttl_and_three_runs(clock, monkeypatch, took
     assert not src.due()
     clock.tick(0.1)
     assert src.due()
+
+
+@pytest.mark.parametrize("apart, runs", [(10, 2), (5, 1)])
+def test_one_tab_gets_a_new_run_at_every_poll(factory_client, fake_run, clock, apart, runs):
+    ask(factory_client)
+    settle()
+    clock.tick(apart)
+    ask(factory_client)
+    settle()
+    assert fake_run.calls.count(BOARD) == runs and fake_run.calls.count(FIND) == runs
+
+
+def test_a_success_is_dated_from_the_start_of_its_run(clock):
+    src = _source(lambda: clock.tick(2))
+    src.refresh()
+    assert clock.now == NOW + timedelta(seconds=2)
+    assert src.read().good_at == NOW
+
+
+def test_a_run_that_spans_a_sleep_is_old(factory_client, fake_run, clock):
+    def slept():
+        clock.tick(3 * 3600)
+        return board_ran(work(KEY))
+
+    fake_run.answers[BOARD] = slept
+    body = ask(factory_client)
+    assert body["works"] == 1 and unread(body, "board") == ["last read 10800 s ago"]
 
 
 def test_a_clock_set_back_makes_a_source_due(clock):
