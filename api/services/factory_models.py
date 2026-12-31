@@ -31,3 +31,33 @@ class Reading(BaseModel):
     why: str = ""
     items: list[Item] = []
     changed_at: Optional[float] = None
+
+
+class QuestionState(BaseModel):
+    """One question a session asked the user, and how it stands."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    number: int
+    title: str
+    ask: str
+    since: str
+    sort: str
+    has_act: bool
+    is_merge: bool
+    pull: Optional[tuple[str, int]]
+    pick: Optional[int]
+    state: Literal["open", "answered_no_grant", "yes_ended", "yes_given", "done"]
+
+
+class CardState(BaseModel):
+    """How a Work's handover card stands."""
+
+    model_config = ConfigDict(frozen=True)
+
+    state: Literal["none", "waiting", "held", "approved", "choice_open"]
+    since: str
+    choice: str
+    in_advance: bool
+    entry_newer: bool
