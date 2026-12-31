@@ -238,6 +238,36 @@ class TestV26ReindexesWakePrompts:
         assert mtimes["quoted"] == untouched
 
 
+class TestV36ReindexesWakePrompts:
+    def test_only_sessions_with_a_wake_prompt_are_reindexed(self):
+        conn = _db_at_version(35, foreign_keys=True)
+        conn.execute(
+            "INSERT INTO projects (encoded_name, display_name, slug) VALUES ('-foo', 'foo', 'foo')"
+        )
+        for uuid, prompt in [
+            (
+                "wake",
+                '<wake reason="mention">\n  <message trigger="true" from="human">yes</message>\n</wake>',
+            ),
+            ("quoted", "Why does Karma show <wake reason=...> as the prompt?"),
+            ("typed", "Fix the login bug"),
+        ]:
+            conn.execute(
+                "INSERT INTO sessions (uuid, project_encoded_name, jsonl_mtime, initial_prompt) "
+                "VALUES (?, '-foo', 10.0, ?)",
+                (uuid, prompt),
+            )
+        conn.commit()
+
+        ensure_schema(conn)
+
+        mtimes = dict(conn.execute("SELECT uuid, jsonl_mtime FROM sessions").fetchall())
+        untouched = mtimes["typed"]
+        assert {u for u, m in mtimes.items() if m < untouched} == {"wake"}
+        assert mtimes["wake"] == untouched - 1
+        assert mtimes["quoted"] == untouched
+
+
 # ============================================================================
 # 2. Indexer delete paths must not depend on the cascade
 # ============================================================================

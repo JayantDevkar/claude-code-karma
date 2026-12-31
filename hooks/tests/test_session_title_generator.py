@@ -168,3 +168,91 @@ def test_clean_title_drops_label_bold_and_quotes():
     assert stg.clean_title("## Review the queue") == "Review the queue"
     assert stg.clean_title("Rename the title field") == "Rename the title field"
     assert stg.clean_title("**") == ""
+
+
+_SPAWN_NOTE = (
+    "The user said yes to starting the login fix. Run the plan "
+    "docs/plans/login-fix.md, then report back here and stop."
+)
+_SPAWN_RELAY = (
+    '<relay from="coordinator" session="session_coordinator" '
+    'current-time="2026-11-01T20:27:28Z" reason="spawn">\n'
+    "  The note below was written by the coordinator session, a Claude session, "
+    "not by your user.\n"
+    f"  <note>\n      {_SPAWN_NOTE}\n  </note>\n</relay>"
+)
+_WAKE = (
+    '<wake reason="mention" current-time="2026-11-01T20:27:28Z">\n'
+    '  <project id="chan_project" type="project">\n'
+    '    <message trigger="true" from="human" trust="principal" mention="true">yes</message>\n'
+    "  </project>\n</wake>\n"
+)
+
+
+def _write_transcript(tmp_path: Path, name: str, entries: list) -> str:
+    transcript = tmp_path / name
+    transcript.write_text("\n".join(json.dumps(e) for e in entries) + "\n", encoding="utf-8")
+    return str(transcript)
+
+
+def test_extract_context_uses_spawn_relay_note(tmp_path):
+    transcript = _write_transcript(
+        tmp_path,
+        "spawned.jsonl",
+        [
+            {"type": "user", "isMeta": True, "message": {"role": "user", "content": _SPAWN_RELAY}},
+            {"type": "user", "message": {"role": "user", "content": _WAKE}},
+            {"type": "assistant", "message": {"role": "assistant", "content": "Starting the fix."}},
+        ],
+    )
+    assert stg.extract_session_context(transcript) == (_SPAWN_NOTE, "Starting the fix.")
+
+
+def test_extract_context_skips_meta_caveat_and_non_spawn_relay(tmp_path):
+    update_relay = _SPAWN_RELAY.replace('reason="spawn"', 'reason="update"')
+    empty_spawn = _SPAWN_RELAY.replace(_SPAWN_NOTE, "   ")
+    transcript = _write_transcript(
+        tmp_path,
+        "meta.jsonl",
+        [
+            {
+                "type": "user",
+                "isMeta": True,
+                "message": {"role": "user", "content": "<local-command-caveat>caveat</local-command-caveat>"},
+            },
+            {"type": "user", "isMeta": True, "message": {"role": "user", "content": update_relay}},
+            {"type": "user", "isMeta": True, "message": {"role": "user", "content": empty_spawn}},
+            {"type": "user", "message": {"role": "user", "content": "Fix the login bug"}},
+        ],
+    )
+    assert stg.extract_session_context(transcript) == ("Fix the login bug", None)
+
+
+def test_extract_context_unwraps_wake_and_skips_triggerless_wake(tmp_path):
+    wake_only = _write_transcript(
+        tmp_path,
+        "wake.jsonl",
+        [{"type": "user", "message": {"role": "user", "content": _WAKE}}],
+    )
+    assert stg.extract_session_context(wake_only) == ("yes", None)
+
+    no_trigger = '<wake reason="mention"><message from="human">background</message></wake>'
+    with_fallback = _write_transcript(
+        tmp_path,
+        "wake_no_trigger.jsonl",
+        [
+            {"type": "user", "message": {"role": "user", "content": no_trigger}},
+            {"type": "user", "message": {"role": "user", "content": "Follow-up prompt"}},
+        ],
+    )
+    assert stg.extract_session_context(with_fallback) == ("Follow-up prompt", None)
+
+
+def test_extract_context_keeps_quoted_wake_text(tmp_path):
+    quoted = "Why does Karma show <wake reason=...> as the prompt?"
+    transcript = _write_transcript(
+        tmp_path,
+        "quoted.jsonl",
+        [{"type": "user", "message": {"role": "user", "content": quoted}}],
+    )
+    assert stg.extract_session_context(transcript) == (quoted, None)
