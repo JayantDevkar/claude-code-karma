@@ -3,6 +3,7 @@
 	import type { BackgroundShell } from '$lib/api-types';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import StatsGrid from '$lib/components/StatsGrid.svelte';
+	import { API_BASE } from '$lib/config';
 	type Tool = 'bash' | 'monitor' | 'manual';
 	type Status = 'running' | 'closed';
 	type CloseReason = 'kill' | 'natural' | 'timeout' | 'session_end';
@@ -114,7 +115,7 @@
 	async function killShell(toolUseId: string) {
 		killing = new Set([...killing, toolUseId]);
 		try {
-			await fetch(`/api/shells/${encodeURIComponent(toolUseId)}/kill`, { method: 'POST' });
+			await fetch(`${API_BASE}/shells/${encodeURIComponent(toolUseId)}/kill`, { method: 'POST' });
 			await invalidateAll();
 		} finally {
 			killing = new Set([...killing].filter((id) => id !== toolUseId));
