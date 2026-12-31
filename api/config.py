@@ -95,6 +95,11 @@ class Settings(BaseSettings):
         default=120, description="Seconds of idle before considering reconciliation"
     )
 
+    allowed_hosts: List[str] = Field(
+        default=[],
+        description="Extra host names that may address this API; localhost, 127.0.0.1 and [::1] always may",
+    )
+
     # CORS settings
     cors_origins: List[str] = Field(
         default=[

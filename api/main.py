@@ -20,6 +20,7 @@ sys.path.insert(0, str(project_root))
 
 from config import settings  # noqa: E402
 from parallel import shutdown_executor  # noqa: E402
+from request_guard import RequestGuard  # noqa: E402
 from routers import (  # noqa: E402
     admin,
     agents,
@@ -168,6 +169,9 @@ app = FastAPI(
 # letting that surface as an opaque 500 (see routers/settings.py for detail;
 # this is app-wide because FastAPI only supports exception handlers here).
 app.add_exception_handler(RecursionError, settings_router.handle_recursion_error)
+
+# Added before CORS, so CORS stays outermost and a refusal is readable by the dashboard
+app.add_middleware(RequestGuard)
 
 # CORS middleware for frontend
 app.add_middleware(
