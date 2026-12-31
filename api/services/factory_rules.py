@@ -10,17 +10,16 @@ from services.factory_cli import REPO_RE
 from services.factory_models import CardState, Item, QuestionState
 
 _NUMBER_RE = re.compile(r"[0-9]+")
-# The options of `gh pr merge` that take a value, so that a value is never read as the number
-_REPO = ("-R", "--repo")
-_TAKES = frozenset(
-    {*_REPO, "-t", "--subject", "-b", "--body", "-F", "--body-file", "-A", "--author-email"}
-    | {"--match-head-commit"}
-)
+# What a shell may rewrite, run or drop before gh sees the words
+_REWRITTEN = frozenset("`$\\#{}\n\r")
 # The characters shlex gives as tokens of their own when unquoted
 _PUNCTUATION = frozenset("();<>|&")
-# The short options of `gh pr merge` that take no value
-_BOOLEAN = frozenset("dmrs")
-_QUOTED_RE = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*\"""")
+# The whole of `gh pr merge` that is read: every other word names no pull request
+_REPO = frozenset({"-R", "--repo"})
+_FLAGS = frozenset({"--squash", "--merge", "--rebase", "--delete-branch", "--auto", "--admin"})
+_CLUSTER_RE = re.compile(r"-[dmrs]+")
+_LONG = frozenset({"--subject", "--body", "--body-file", "--author-email", "--match-head-commit"})
+_TAKES = _LONG | {"-t", "-b", "-F", "-A"}
 
 
 class BadRecord(Exception):
@@ -33,12 +32,10 @@ def _text(value: object) -> str:
 
 def _words(command: str) -> Optional[list[str]]:
     """The command's words, or None when the shell would do more than run them."""
-    # Both run inside double quotes too
-    if "`" in command or "$(" in command:
+    if _REWRITTEN & set(command):
         return None
     lex = shlex.shlex(command, posix=True, punctuation_chars=True)
     lex.whitespace_split = True
-    lex.commenters = ""
     try:
         words = list(lex)
     except ValueError:
@@ -47,11 +44,7 @@ def _words(command: str) -> Optional[list[str]]:
 
 
 def _command_pull(command: str) -> Optional[tuple[str, int]]:
-    """The pull request of a command that is exactly one `gh pr merge` call."""
-    command = command.replace("\\\n", " ").strip()
-    # A newline outside quotes starts another command, which shlex reads as a space
-    if "\n" in _QUOTED_RE.sub("", command):
-        return None
+    """A closed grammar: anything not recognised names no pull request."""
     words = _words(command)
     if words is None or words[:3] != ["gh", "pr", "merge"]:
         return None
@@ -59,16 +52,17 @@ def _command_pull(command: str) -> Optional[tuple[str, int]]:
     left = iter(words[3:])
     for word in left:
         name, equals, value = word.partition("=")
-        if name in _TAKES:
-            value = value if equals else next(left, "")
-            if name in _REPO:
-                repos.append(value)
-        elif word.startswith("-"):
-            # A joined option that takes a value would take the next word
-            if not word.startswith("--") and len(name) > 2 and not set(name[1:]) <= _BOOLEAN:
+        if word in _REPO:
+            repos.append(next(left, ""))
+        elif equals and name == "--repo":
+            repos.append(value)
+        elif word in _TAKES:
+            if next(left, None) is None:
                 return None
         elif _NUMBER_RE.fullmatch(word):
             numbers.append(word)
+        elif not (word in _FLAGS or _CLUSTER_RE.fullmatch(word) or (equals and name in _LONG)):
+            return None
     return (repos[0], int(numbers[0])) if len(repos) == len(numbers) == 1 else None
 
 

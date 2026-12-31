@@ -131,32 +131,9 @@ def test_a_second_yes_that_was_used_is_done():
     assert state(*its) == "done"
 
 
-def test_merge_question_without_a_pull_field_reads_it_from_the_command():
-    for command in (
-        MERGE,
-        "gh pr merge --squash -R acme/zqx-app 7",
-        "gh pr merge 7 --body 'see 12 -R x/y' --repo=acme/zqx-app",
-    ):
-        assert questions(items(asked(command=command)))[0].pull == ("acme/zqx-app", 7), command
-
-
 def test_the_pull_field_wins_over_the_command():
     pull = {"repo": "acme/zqx-lib", "number": 9}
     assert questions(items(asked(pull=pull)))[0].pull == ("acme/zqx-lib", 9)
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "gh pr merge 7 --repo -X",
-        "gh pr merge 0 --repo acme/zqx-app",
-        "gh pr merge --repo acme/zqx-app",
-        "gh pr merge 7 --repo acme/zqx-app --body 'open",
-        "gh api repos/acme/zqx-app/pulls/7/merge",
-    ],
-)
-def test_bad_repo_in_the_command_gives_no_pull(command):
-    assert questions(items(asked(command=command)))[0].pull is None
 
 
 @pytest.mark.parametrize("number", [0, True, "7"])
@@ -311,64 +288,80 @@ def test_a_pick_that_is_no_text_leaves_the_choice_open():
     assert (found.state, found.choice, found.in_advance) == ("choice_open", "which db", True)
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
-        "gh pr merge 7 --repo acme/zqx-app && gh pr merge 8 --repo acme/zqx-lib",
-        "gh pr merge 7 --repo acme/zqx-app; echo",
-        "gh pr merge 7 --repo acme/zqx-app | cat",
-        "gh pr merge 7 --repo acme/zqx-app > log",
-        "gh pr merge 7 --repo acme/zqx-app --body `cat f`",
-        "gh pr merge 7 --repo acme/zqx-app --body $(cat f)",
-        "gh pr merge 7\necho --repo acme/zqx-lib",
-        "cd x && gh pr merge 7 --repo acme/zqx-app",
-        "gh pr merge 7 8 --repo acme/zqx-app",
-        "gh pr merge 7 --repo acme/zqx-app -R acme/zqx-lib",
-        "gh pr merge -sF 12 -R acme/zqx-app",
-    ],
-)
-def test_a_command_that_is_not_one_plain_merge_names_no_pull(command):
-    assert questions(items(asked(command=command)))[0].pull is None
+APP = ("acme/zqx-app", 7)
 
 
 @pytest.mark.parametrize(
-    "command",
+    "command, expected",
     [
-        "gh pr merge -F 12 7 -R acme/zqx-app",
-        "gh pr merge --body-file 12 7 -R acme/zqx-app",
-        "gh pr merge -A 12 7 -R acme/zqx-app",
-        "gh pr merge --author-email 12 7 -R acme/zqx-app",
-        "gh pr merge 7 -R acme/zqx-app --body 'line one\nline two'",
-        "gh pr merge 7 \\\n  --repo acme/zqx-app",
+        ("gh pr merge 7 -R acme/zqx-app", APP),
+        ("gh pr merge 7 --repo acme/zqx-app --squash --delete-branch", APP),
+        ("gh pr merge 7 -sd -R acme/zqx-app", APP),
+        ("gh pr merge 7 -ds --repo acme/zqx-app", APP),
+        ("gh pr merge --squash -R acme/zqx-app 7", APP),
+        ("gh pr merge --repo=acme/zqx-app 7 --auto", APP),
+        ("gh pr merge 7 -R acme/zqx-app -m -r -d -s --merge --rebase --admin", APP),
+        ("gh pr merge -F notes.md 7 -R acme/zqx-app", APP),
+        ("gh pr merge -F 12 7 -R acme/zqx-app", APP),
+        ("gh pr merge --body-file 12 7 -R acme/zqx-app", APP),
+        ("gh pr merge -A 12 7 -R acme/zqx-app", APP),
+        ("gh pr merge --author-email 12 7 -R acme/zqx-app", APP),
+        ("gh pr merge 7 -R acme/zqx-app --body=12 --subject=8", APP),
+        ("gh pr merge 7 --body 'see 12 -R x/y' --repo=acme/zqx-app", APP),
+        ('gh pr merge 7 --repo acme/zqx-app --body "a -> b"', APP),
+        ('gh pr merge 7 --repo acme/zqx-app --subject "x; y"', APP),
+        ('gh pr merge 7 -R acme/zqx-app -t "it\'s fine"', APP),
+        ("gh pr merge 7 -R acme/zqx-app --match-head-commit abc123", APP),
+        # Not one plain command
+        ("gh pr merge -R acme/zqx-app # 8", None),
+        ("gh pr merge 7 -R acme/zqx-\\\napp", None),
+        ("gh pr merge 7 \\\n  --repo acme/zqx-app", None),
+        ("gh pr merge 7 -R acme/zqx-app {-R,acme/zqx-lib}", None),
+        ("gh pr merge 7 -R acme/zqx-app --body $'a\\'b'", None),
+        ("gh pr merge 7 -R acme/zqx-app --body $HOME", None),
+        ('gh pr merge 7 --repo acme/zqx-app --body "$(cat x)"', None),
+        ('gh pr merge 7 --repo acme/zqx-app --body "`cat x`"', None),
+        ("gh pr merge 7 --repo acme/zqx-app --body `cat f`", None),
+        ("gh pr merge 7 -R acme/zqx-app --body 'line one\nline two'", None),
+        ("gh pr merge 7\necho --repo acme/zqx-lib", None),
+        ("gh pr merge 7 -R acme/zqx-app\r", None),
+        ("gh pr merge 7 -R acme/zqx-app && gh pr merge 8 -R acme/zqx-lib", None),
+        ("gh pr merge 7 -R acme/zqx-app&&gh pr merge 8 -R acme/zqx-lib", None),
+        ("gh pr merge 7 --repo acme/zqx-app; echo", None),
+        ("gh pr merge 7 --repo acme/zqx-app;echo", None),
+        ("gh pr merge 7 --repo acme/zqx-app&&echo", None),
+        ("gh pr merge 7 --repo acme/zqx-app | cat", None),
+        ("gh pr merge 7 --repo acme/zqx-app > log", None),
+        ("gh pr merge 7 -R acme/zqx-app>log", None),
+        ('gh pr merge 7 --repo acme/zqx-app --body ";"', None),
+        ("(gh pr merge 7 --repo acme/zqx-app)", None),
+        ("cd x && gh pr merge 7 --repo acme/zqx-app", None),
+        ("echo gh pr merge 7 -R acme/zqx-app", None),
+        ("gh api repos/acme/zqx-app/pulls/7/merge", None),
+        ("gh pr merge 7 --repo acme/zqx-app --body 'open", None),
+        # A token the grammar does not know
+        ("gh pr merge 7 -R acme/zqx-app --disable-auto", None),
+        ("gh pr merge 7 -R acme/zqx-app --help", None),
+        ("gh pr merge 7 -R acme/zqx-app -h", None),
+        ("gh pr merge 7 -R acme/zqx-app --unknown-flag", None),
+        ("gh pr merge 7 -R acme/zqx-app a-branch", None),
+        ("gh pr merge https://github.com/acme/zqx-app/pull/7", None),
+        ("gh pr merge https://github.com/acme/zqx-app/pull/7 7 -R acme/zqx-app", None),
+        ("gh pr merge 7 -Racme/zqx-app", None),
+        ("gh pr merge 7 -R=acme/zqx-app", None),
+        ("gh pr merge -sF 12 7 -R acme/zqx-app", None),
+        ("gh pr merge -sF 12 -R acme/zqx-app", None),
+        ("gh pr merge 7 -R acme/zqx-app --body", None),
+        # Not exactly one number and one repo
+        ("gh pr merge 7 8 -R acme/zqx-app", None),
+        ("gh pr merge --repo acme/zqx-app", None),
+        ("gh pr merge 0 --repo acme/zqx-app", None),
+        ("gh pr merge 7", None),
+        ("gh pr merge 7 -R", None),
+        ("gh pr merge 7 --repo -X", None),
+        ("gh pr merge 7 -R acme/zqx-app -R acme/zqx-lib", None),
+        ("gh pr merge 7 --repo acme/zqx-app --repo=acme/zqx-app", None),
     ],
 )
-def test_a_value_of_an_option_is_never_the_number(command):
-    assert questions(items(asked(command=command)))[0].pull == ("acme/zqx-app", 7)
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "gh pr merge 7 -sd -R acme/zqx-app",
-        "gh pr merge 7 -ds --repo acme/zqx-app",
-        'gh pr merge 7 --repo acme/zqx-app --body "a -> b"',
-        'gh pr merge 7 --repo acme/zqx-app --subject "x; y"',
-    ],
-)
-def test_boolean_flag_clusters_and_quoted_operators_keep_the_pull(command):
-    assert questions(items(asked(command=command)))[0].pull == ("acme/zqx-app", 7)
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        'gh pr merge 7 --repo acme/zqx-app --body "$(cat x)"',
-        'gh pr merge 7 --repo acme/zqx-app --body "`cat x`"',
-        "gh pr merge 7 --repo acme/zqx-app>log",
-        "gh pr merge 7 --repo acme/zqx-app;echo",
-        "gh pr merge 7 --repo acme/zqx-app&&echo",
-        "(gh pr merge 7 --repo acme/zqx-app)",
-    ],
-)
-def test_an_unquoted_operator_or_a_substitution_gives_no_pull(command):
-    assert questions(items(asked(command=command)))[0].pull is None
+def test_a_merge_command_names_its_pull_request_or_none(command, expected):
+    assert questions(items(asked(command=command)))[0].pull == expected
