@@ -10,7 +10,7 @@ from pathlib import Path
 
 from collectors import collect_session_data
 from models import Session
-from utils import get_initial_prompt
+from utils import get_initial_prompt, get_initial_prompt_from_index
 
 NOTE = (
     "The user said yes to starting the login fix. Run the plan "
@@ -81,3 +81,50 @@ def test_non_spawn_meta_relay_is_skipped(tmp_path: Path):
 
     assert get_initial_prompt(session) == "Fix the login bug"
     assert collect_session_data(session).initial_prompt == "Fix the login bug"
+
+
+def test_wake_only_session_uses_triggering_message(tmp_path: Path):
+    """A session woken by a mention without a spawn relay shows its triggering message."""
+    session = _session_from(
+        tmp_path,
+        [_user("u1", WAKE, "2026-11-01T20:27:47.100Z")],
+    )
+
+    assert get_initial_prompt(session) == "yes"
+    assert collect_session_data(session).initial_prompt == "yes"
+
+
+def test_wake_without_trigger_or_empty_trigger_is_skipped(tmp_path: Path):
+    no_trigger = '<wake reason="mention"><message from="human">background</message></wake>'
+    empty_trigger = (
+        '<wake reason="mention"><message trigger="true" from="human">   </message></wake>'
+    )
+    session = _session_from(
+        tmp_path,
+        [
+            _user("u1", no_trigger, "2026-11-01T20:27:47.100Z"),
+            _user("u2", empty_trigger, "2026-11-01T20:27:47.200Z"),
+            _user("u3", [{"type": "text", "text": "Fix the login bug"}], "2026-11-01T20:28:00Z"),
+        ],
+    )
+
+    assert get_initial_prompt(session) == "Fix the login bug"
+    assert collect_session_data(session).initial_prompt == "Fix the login bug"
+
+
+def test_quoted_wake_in_user_prompt_is_preserved(tmp_path: Path):
+    quoted = "Why does Karma show <wake reason=...> as the prompt?"
+    session = _session_from(
+        tmp_path,
+        [_user("u1", quoted, "2026-11-01T20:28:00Z")],
+    )
+
+    assert get_initial_prompt(session) == quoted
+    assert collect_session_data(session).initial_prompt == quoted
+
+
+def test_index_fast_path_unwraps_spawn_relay_and_wake():
+    assert get_initial_prompt_from_index(RELAY) == NOTE
+    assert get_initial_prompt_from_index(WAKE) == "yes"
+    quoted = "Why does Karma show <wake reason=...> as the prompt?"
+    assert get_initial_prompt_from_index(quoted) == quoted

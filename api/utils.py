@@ -333,11 +333,22 @@ def extract_prompt_from_content(content: str) -> str:
 _SPAWN_RELAY_NOTE = re.compile(
     r'\A\s*<relay\b[^>]*\breason="spawn"[^>]*>.*?<note>(.*?)</note>', re.DOTALL
 )
+_WAKE_START = re.compile(r"\A\s*<wake\b")
+_WAKE_MESSAGE = re.compile(
+    r'\A\s*<wake\b[^>]*>.*?<message\b[^>]*\btrigger="true"[^>]*>(.*?)</message>',
+    re.DOTALL,
+)
 
 
 def _spawn_relay_note(content: str) -> Optional[str]:
     """Return the coordinator's note from a spawn relay, or None for any other content."""
     match = _SPAWN_RELAY_NOTE.match(content)
+    return (match.group(1).strip() or None) if match else None
+
+
+def _wake_message(content: str) -> Optional[str]:
+    """Return the triggering message text from a leading <wake> block, or None."""
+    match = _WAKE_MESSAGE.match(content)
     return (match.group(1).strip() or None) if match else None
 
 
@@ -392,6 +403,8 @@ def prompt_from_user_message(
         and "<command-name>" in msg.content
     ):
         return None
+    if _WAKE_START.match(msg.content):
+        return _wake_message(msg.content)
     return extract_prompt_from_content(msg.content) or None
 
 
@@ -470,8 +483,14 @@ def get_initial_prompt_from_index(
     if not first_prompt or first_prompt == "No prompt":
         return None
 
-    # Extract actual prompt from command-wrapped content
-    extracted = extract_prompt_from_content(first_prompt)
+    # Unwrap spawn relay notes and leading <wake> blocks, else command-wrapped content
+    relay_note = _spawn_relay_note(first_prompt)
+    if relay_note is not None:
+        extracted = relay_note
+    elif _WAKE_START.match(first_prompt):
+        extracted = _wake_message(first_prompt)
+    else:
+        extracted = extract_prompt_from_content(first_prompt)
 
     # Return None if extraction resulted in empty string
     # (happens with truncated command content or missing args)

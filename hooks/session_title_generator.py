@@ -24,6 +24,28 @@ TITLE_MAX_WORDS = 10
 FALLBACK_TITLE_MAX_CHARS = 60
 
 
+_SPAWN_RELAY_NOTE = re.compile(
+    r'\A\s*<relay\b[^>]*\breason="spawn"[^>]*>.*?<note>(.*?)</note>', re.DOTALL
+)
+_WAKE_START = re.compile(r"\A\s*<wake\b")
+_WAKE_MESSAGE = re.compile(
+    r'\A\s*<wake\b[^>]*>.*?<message\b[^>]*\btrigger="true"[^>]*>(.*?)</message>',
+    re.DOTALL,
+)
+
+
+def _spawn_relay_note(content: str) -> Optional[str]:
+    """Return the coordinator's note from a spawn relay, or None for any other content."""
+    match = _SPAWN_RELAY_NOTE.match(content)
+    return (match.group(1).strip() or None) if match else None
+
+
+def _wake_message(content: str) -> Optional[str]:
+    """Return the triggering message text from a leading <wake> block, or None."""
+    match = _WAKE_MESSAGE.match(content)
+    return (match.group(1).strip() or None) if match else None
+
+
 def _strip_system_tags(text: str) -> str:
     """Remove XML system/skill tags, keeping any real user text around them."""
     cleaned = re.sub(
@@ -144,7 +166,13 @@ def extract_session_context(transcript_path: str) -> Tuple[Optional[str], Option
                     continue
 
                 if role == "user" and initial_prompt is None:
-                    text = _strip_system_tags(_extract_text(msg))
+                    raw = _extract_text(msg)
+                    if entry.get("isMeta"):
+                        text = _spawn_relay_note(raw) or ""
+                    elif _WAKE_START.match(raw):
+                        text = _wake_message(raw) or ""
+                    else:
+                        text = _strip_system_tags(raw)
                     if text:
                         initial_prompt = text[:MAX_PROMPT_LENGTH]
 
