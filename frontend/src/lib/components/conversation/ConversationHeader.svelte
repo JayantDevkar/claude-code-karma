@@ -92,8 +92,8 @@
 	let isSyncing = $derived.by(() => {
 		if (!liveStatus || liveStatus.status === 'ended') return false;
 		if (!isSubagentSession(entity)) return true;
-		const agent = liveStatus.subagents?.[entity.agent_id];
-		return !agent || agent.status === 'running';
+		// Only a listed agent is known to run; the parent often goes on after it
+		return liveStatus.subagents?.[entity.agent_id]?.status === 'running';
 	});
 
 	// Status configuration for live sessions
