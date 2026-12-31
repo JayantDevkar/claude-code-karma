@@ -16,7 +16,10 @@ _TAKES = frozenset(
     {*_REPO, "-t", "--subject", "-b", "--body", "-F", "--body-file", "-A", "--author-email"}
     | {"--match-head-commit"}
 )
-_OPERATORS = ("&&", "||", ";", "|", "&", ">", "<", "`", "$(")
+# The characters shlex gives as tokens of their own when unquoted
+_PUNCTUATION = frozenset("();<>|&")
+# The short options of `gh pr merge` that take no value
+_BOOLEAN = frozenset("dmrs")
 _QUOTED_RE = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*\"""")
 
 
@@ -28,17 +31,29 @@ def _text(value: object) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _words(command: str) -> Optional[list[str]]:
+    """The command's words, or None when the shell would do more than run them."""
+    # Both run inside double quotes too
+    if "`" in command or "$(" in command:
+        return None
+    lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    lex.commenters = ""
+    try:
+        words = list(lex)
+    except ValueError:
+        return None
+    return None if any(word and set(word) <= _PUNCTUATION for word in words) else words
+
+
 def _command_pull(command: str) -> Optional[tuple[str, int]]:
     """The pull request of a command that is exactly one `gh pr merge` call."""
     command = command.replace("\\\n", " ").strip()
     # A newline outside quotes starts another command, which shlex reads as a space
     if "\n" in _QUOTED_RE.sub("", command):
         return None
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        return None
-    if words[:3] != ["gh", "pr", "merge"] or any(op in word for word in words for op in _OPERATORS):
+    words = _words(command)
+    if words is None or words[:3] != ["gh", "pr", "merge"]:
         return None
     repos, numbers = [], []
     left = iter(words[3:])
@@ -49,8 +64,8 @@ def _command_pull(command: str) -> Optional[tuple[str, int]]:
             if name in _REPO:
                 repos.append(value)
         elif word.startswith("-"):
-            # Joined short options hide which of them takes the next word
-            if not word.startswith("--") and len(name) > 2:
+            # A joined option that takes a value would take the next word
+            if not word.startswith("--") and len(name) > 2 and not set(name[1:]) <= _BOOLEAN:
                 return None
         elif _NUMBER_RE.fullmatch(word):
             numbers.append(word)

@@ -344,3 +344,31 @@ def test_a_command_that_is_not_one_plain_merge_names_no_pull(command):
 )
 def test_a_value_of_an_option_is_never_the_number(command):
     assert questions(items(asked(command=command)))[0].pull == ("acme/zqx-app", 7)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr merge 7 -sd -R acme/zqx-app",
+        "gh pr merge 7 -ds --repo acme/zqx-app",
+        'gh pr merge 7 --repo acme/zqx-app --body "a -> b"',
+        'gh pr merge 7 --repo acme/zqx-app --subject "x; y"',
+    ],
+)
+def test_boolean_flag_clusters_and_quoted_operators_keep_the_pull(command):
+    assert questions(items(asked(command=command)))[0].pull == ("acme/zqx-app", 7)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'gh pr merge 7 --repo acme/zqx-app --body "$(cat x)"',
+        'gh pr merge 7 --repo acme/zqx-app --body "`cat x`"',
+        "gh pr merge 7 --repo acme/zqx-app>log",
+        "gh pr merge 7 --repo acme/zqx-app;echo",
+        "gh pr merge 7 --repo acme/zqx-app&&echo",
+        "(gh pr merge 7 --repo acme/zqx-app)",
+    ],
+)
+def test_an_unquoted_operator_or_a_substitution_gives_no_pull(command):
+    assert questions(items(asked(command=command)))[0].pull is None
