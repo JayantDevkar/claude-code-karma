@@ -674,7 +674,7 @@ def test_review_and_merge_yes_of_one_pull_request_are_one_item_that_blocks():
         "review",
         "zqx-app#7",
         "Review, then say yes to the merge",
-        "Open #7 on GitHub",
+        f"Open #7 on GitHub, then answer the manager with {KEY} 1",
     )
     assert got.blocks and got.pr.state == "draft" and got.pick == ""
 
@@ -693,6 +693,16 @@ def test_review_in_one_work_and_merge_yes_in_another_is_one_item_under_the_yes()
 def test_merge_question_is_dropped_once_the_host_says_merged():
     held = record(report(), merge_question())
     assert needs(work(KEY), records={KEY: held}, hosts=merged_host()) == []
+
+
+def test_merge_question_is_dropped_once_a_report_says_main_with_no_host_answer():
+    held = record(report(), merge_question(), report(stage="main"))
+    assert needs(work(KEY), records={KEY: held}) == []
+
+
+def test_merge_question_is_dropped_when_another_works_report_says_main():
+    records = {KEY: record(merge_question()), OTHER: record(report(stage="main"))}
+    assert needs(work(KEY), work(OTHER), records=records, hosts=open_host()) == []
 
 
 def test_merge_question_with_no_report_stays_a_yes():
@@ -724,10 +734,36 @@ def test_prompt_item_only_when_nothing_else_explains_the_wait():
     assert got.kind == "choice"
 
 
-def test_merged_review_under_one_work_explains_the_wait_of_both():
-    records = {KEY: record(report()), OTHER: record(report())}
-    got = one_need(work(KEY), work(OTHER, state="waiting"), records=records, hosts=open_host())
-    assert got.kind == "review"
+def test_waiting_lead_with_only_a_ready_pull_request_gets_a_prompt_beside_it():
+    got = needs(work(KEY, state="waiting"), records={KEY: record(report())}, hosts=open_host())
+    assert [(n.kind, n.blocks) for n in got] == [("prompt", True), ("review", False)]
+
+
+def test_waiting_lead_with_an_unstored_line_gets_a_prompt_beside_it():
+    got = needs(work(KEY, state="waiting", lines=[line("Which port?")]))
+    assert [n.kind for n in got] == ["prompt", "unstored"]
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        record(entry()),
+        record(entry(not_ready="Which region?"), approved()),
+        record(question(act=DEPLOY)),
+        record(question()),
+        record(question(1, "action")),
+        record(entry(("Turn the key", "now")), approved()),
+    ],
+)
+def test_waiting_lead_with_something_it_can_wait_on_gets_no_prompt(held):
+    assert one_need(work(KEY, state="waiting"), records={KEY: held}).kind != "prompt"
+
+
+def test_merge_yes_inside_a_review_explains_the_wait_of_the_work_that_asked_only():
+    records = {KEY: record(report()), OTHER: record(merge_question())}
+    works = work(KEY, state="waiting"), work(OTHER, state="waiting")
+    got = needs(*works, records=records, hosts=open_host())
+    assert [(n.kind, n.work_key) for n in got] == [("review", OTHER), ("prompt", KEY)]
 
 
 def test_waiting_lead_with_a_note_gives_a_prompt_that_is_not_confirmed():

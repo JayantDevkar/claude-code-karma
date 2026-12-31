@@ -33,6 +33,8 @@ HOST_MAX_AGE = 240
 
 _KINDS = ("card", "step", "review", "yes", "choice", "prompt", "unstored")
 _BLOCKING = frozenset({"card", "step", "yes", "choice", "prompt"})
+# What a lead stopped at a prompt can be waiting on
+_EXPLAINS = frozenset({"card", "step", "yes", "choice"})
 _WAITING = frozenset({"open", "answered_no_grant", "yes_ended"})
 _NO_CARD = CardState(state="none", since="", choice="", in_advance=False, entry_newer=False)
 PullKey = tuple[str, int]
@@ -317,14 +319,16 @@ def _host(key: PullKey, inp: Inputs) -> tuple[str, str]:
     return state, "draft" if draft else "open"
 
 
-def _question_needs(f: WorkFacts, inp: Inputs) -> list[tuple[Optional[PullKey], Need]]:
+def _question_needs(
+    f: WorkFacts, merged: set[PullKey], inp: Inputs
+) -> list[tuple[Optional[PullKey], Need]]:
     """Each waiting question's need, with the pull request a merge question is about."""
     found = []
     for q in f.questions:
         if q.state not in _WAITING:
             continue
         pull = (q.pull[0].lower(), q.pull[1]) if q.is_merge and q.pull else None
-        if pull and _host(pull, inp)[0] == "MERGED":
+        if pull and (pull in merged or _host(pull, inp)[0] == "MERGED"):
             continue
         handle = f"{f.key} {q.number}"
         act, goes_to = q.ask, f"Answer the manager with {handle}"
@@ -456,6 +460,7 @@ def _merge_decisions(
                     "work_key": yes.work_key,
                     "work_name": yes.work_name,
                     "act": "Review, then say yes to the merge",
+                    "goes_to": f"{review.goes_to}, then answer the manager with {yes.handle}",
                     "blocks": yes.blocks,
                 }
             )
@@ -477,9 +482,9 @@ def needs_for(facts: list[WorkFacts], inp: Inputs) -> list[Need]:
     for f in keyed:
         alone += _card_needs(f, inp.now) + _step_needs(f, inp.now) + _line_needs(f, inp.now)
         reviews += _review_needs(f, merged, inp)
-        asked += _question_needs(f, inp)
-    explained = {need.work_key for need in alone}
-    explained |= {need.work_key for _, need in [*reviews, *asked]}
+        asked += _question_needs(f, merged, inp)
+    waited_on = alone + [need for _, need in asked]
+    explained = {need.work_key for need in waited_on if need.kind in _EXPLAINS}
     alone += [
         _prompt_need(f, inp.now)
         for f in keyed
