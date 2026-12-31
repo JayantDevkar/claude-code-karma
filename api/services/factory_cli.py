@@ -123,6 +123,7 @@ def run(cmd: list[str], limit: float) -> Ran:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
             errors="replace",
             start_new_session=True,
             env=child_env(),

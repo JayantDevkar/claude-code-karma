@@ -75,6 +75,11 @@ def test_the_four_shapes_are_allowed(cmd):
         ["board", "--json", "--write"],
         ["diary", "--json", "ZQX-104"],
         ["diary", "--json", "--", "-x"],
+        ["diary", "--json", "--", "ZQX"],
+        ["diary", "--json", "--", "ZQX-104 --write"],
+        ["diary", "--json", "--", "../ZQX-104"],
+        ["diary", "--json", "--", "ZQX-104\n"],
+        ["diary", "--json", "--", "ZQX-104", "ZQX-105"],
         ["manager", "--wait"],
     ],
 )
@@ -87,6 +92,10 @@ def test_factory_shapes_that_are_not_allowed(args):
     [
         ["pr", "view", "7", "-R", "-X", "--json", GH_FIELDS],
         ["pr", "view", "-7", "-R", "acme/zqx-app", "--json", GH_FIELDS],
+        ["pr", "view", "7", "-R", "acme/zqx-app", "--json", "state"],
+        ["pr", "view", "7", "-R", "acme/zqx-app", "--json", f"{GH_FIELDS},body"],
+        ["pr", "view", "7", "-R", "acme/zqx app", "--json", GH_FIELDS],
+        ["pr", "view", "7", "-R", "acme/zqx-app ", "--json", GH_FIELDS],
         ["pr", "merge", "7"],
         ["api", "user"],
     ],
@@ -97,7 +106,9 @@ def test_gh_shapes_that_are_not_allowed(args):
 
 def test_a_shape_belongs_to_one_binary():
     assert not factory_cli.allowed(["/x/gh", *BOARD])
-    assert not factory_cli.allowed(["/x/factory", "pr", "view", "7", "-R", "a/b", "--json", "x"])
+    view = ["pr", "view", "7", "-R", "acme/zqx-app", "--json", GH_FIELDS]
+    assert factory_cli.allowed(["/x/gh", *view])
+    assert not factory_cli.allowed(["/x/factory", *view])
     assert not factory_cli.allowed([])
 
 
@@ -111,9 +122,9 @@ def test_run_kills_the_whole_group_on_the_limit(tmp_path):
     body = f"[ $# -eq 0 ] && exit 0\nsleep 30 &\necho $! > '{pidfile}'\nsleep 30"
     exe = _script(tmp_path, "factory", body)
     subprocess.run([str(exe)], check=True)  # macOS checks a new script on its first start
-    ran = factory_cli.run([str(exe), *BOARD], 0.3)
+    ran = factory_cli.run([str(exe), *BOARD], 1)
     assert not ran.ok
-    assert ran.why == "took over 0.3 s"
+    assert ran.why == "took over 1 s"
     assert ran.took < 5
     assert _gone(int(pidfile.read_text()))
 
@@ -151,6 +162,19 @@ def test_run_good_exit(tmp_path):
     exe = _script(tmp_path, "factory", "echo zqx-out")
     ran = factory_cli.run([str(exe), *BOARD], 5)
     assert (ran.ok, ran.code, ran.out, ran.why) == (True, 0, "zqx-out\n", "")
+
+
+def test_run_reads_utf_8_whatever_the_locale_and_replaces_what_is_not(tmp_path, monkeypatch):
+    real, given = factory_cli.subprocess.Popen, []
+
+    def spy(*args, **kwargs):
+        given.append(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(factory_cli.subprocess, "Popen", spy)
+    exe = _script(tmp_path, "factory", "printf 'caf\\303\\251 \\377'")
+    assert factory_cli.run([str(exe), *BOARD], 5).out == "café \ufffd"
+    assert (given[0]["encoding"], given[0]["errors"]) == ("utf-8", "replace")
 
 
 def test_run_never_raises_on_oserror(monkeypatch):

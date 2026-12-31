@@ -65,15 +65,15 @@ api/
 │   ├── agent_registry.py         # Subagent names, types and colours (meta.json)
 │   ├── works_activity.py         # What each live session of a Work is doing or waiting on
 │   ├── works_diary.py            # What a Work's sessions did and left behind (local-agent diary)
-│   ├── factory_cli.py           # The only commands the factory view may run, and how they are stopped
-│   ├── factory_record.py        # Reads a Work's factory record, read-only
-│   ├── factory_rules.py         # How a record's questions, card, steps and pull requests stand
-│   ├── factory_models.py        # The shapes of the factory view
-│   ├── factory_live.py          # Which leads, agents and managers count as alive
-│   ├── factory_needs.py         # What needs the user
-│   ├── factory_unread.py        # What could not be read or is too old to trust
-│   ├── factory_join.py          # Joins the factory's sources into one view; pure
-│   ├── factory_sources.py       # Refreshes those sources in the background and caches their answers
+│   ├── factory_cli.py            # The only commands the factory view may run, and how they are stopped
+│   ├── factory_record.py         # Reads a Work's factory record, read-only
+│   ├── factory_rules.py          # How a record's questions, card, steps and pull requests stand
+│   ├── factory_models.py         # The shapes of the factory view
+│   ├── factory_live.py           # Which leads, agents and managers count as alive
+│   ├── factory_needs.py          # What needs the user
+│   ├── factory_unread.py         # What could not be read or is too old to trust
+│   ├── factory_join.py           # Joins the factory's sources into one view; pure
+│   ├── factory_sources.py        # Refreshes those sources in the background and caches their answers
 │   ├── session_folder.py         # The folder a session worked in (resume and Continue)
 │   ├── live_phrases.py           # A pending tool call as a short phrase; what a session waits on
 │   ├── timeline_parsing.py       # Text parsers for message and notification wrappers

@@ -9,10 +9,10 @@ from typing import Optional
 from services.factory_cli import REPO_RE
 from services.factory_models import CardState, Item, Pull, Pulls, QuestionState, Step
 
-_NUMBER_RE = re.compile(r"[0-9]+")
-_NAMED_RE = re.compile(rf"{REPO_RE.pattern}#[0-9]{{1,9}}")
+_NUMBER_RE = re.compile(r"[0-9]{1,9}")
+_NAMED_RE = re.compile(f"{REPO_RE.pattern}#{_NUMBER_RE.pattern}")
 # What a shell may rewrite, run or drop before gh sees the words
-_REWRITTEN = frozenset("`$\\#{}\n\r")
+_REWRITTEN = frozenset("`$\\#{}*?[~\n\r")
 # The characters shlex gives as tokens of their own when unquoted
 _PUNCTUATION = frozenset("();<>|&")
 # The whole of `gh pr merge` that is read: every other word names no pull request
