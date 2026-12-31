@@ -8,7 +8,9 @@ from pydantic import BaseModel, ConfigDict
 
 from services.factory_join import (
     AGENT_WRITE_MAX_AGE,
+    BOARD_MAX_AGE,
     _age,
+    _from_future,
     _stale,
     _trusted,
     lead_state,
@@ -70,12 +72,16 @@ def _wrote_recently(diary: Optional[Sourced], now: datetime) -> bool:
     return False
 
 
+def _board_age(inp: Inputs) -> Optional[float]:
+    good_at = inp.board.good_at
+    return None if good_at is None or good_at.utcoffset() is None else _age(good_at, inp.now)
+
+
 def work_facts(work: dict, inp: Inputs) -> WorkFacts:
     key, lead = _str(work.get("key")), _dict(work.get("lead"))
     raw, note = ("" if lead.get(name) is None else lead[name] for name in ("state", "note"))
-    good_at = inp.board.good_at
-    board_age = None if good_at is None or good_at.utcoffset() is None else _age(good_at, inp.now)
-    state = lead_state(raw, note, board_age, _wrote_recently(inp.diaries.get(key), inp.now))
+    wrote = _wrote_recently(inp.diaries.get(key), inp.now)
+    state = lead_state(raw, note, _board_age(inp), wrote)
 
     reading = inp.records.get(key) if key else None
     if reading is None:
@@ -97,7 +103,15 @@ def work_facts(work: dict, inp: Inputs) -> WorkFacts:
 
 
 def _need(
-    f: WorkFacts, now: datetime, kind: str, ref: str, handle: str, act: str, at: Any, **given: Any
+    *,
+    f: WorkFacts,
+    now: datetime,
+    kind: str,
+    ref: str,
+    handle: str,
+    act: str,
+    at: Any,
+    **given: Any,
 ) -> Need:
     since = _trusted(at, now)
     fields: dict[str, Any] = {
@@ -128,7 +142,18 @@ def _card_needs(f: WorkFacts, now: datetime) -> list[Need]:
     else:
         return []
     handle, goes_to = f"{f.key} card", "Tell the manager"
-    return [_need(f, now, kind, "card", handle, act, _entry_at(f), goes_to=goes_to)]
+    return [
+        _need(
+            f=f,
+            now=now,
+            kind=kind,
+            ref="card",
+            handle=handle,
+            act=act,
+            at=_entry_at(f),
+            goes_to=goes_to,
+        )
+    ]
 
 
 def _step_needs(f: WorkFacts, now: datetime) -> list[Need]:
@@ -136,13 +161,13 @@ def _step_needs(f: WorkFacts, now: datetime) -> list[Need]:
         return []
     return [
         _need(
-            f,
-            now,
-            "step",
-            str(step.number),
-            f"{f.key} step {step.number}",
-            step.what,
-            _entry_at(f) if step.listed_again else step.since,
+            f=f,
+            now=now,
+            kind="step",
+            ref=str(step.number),
+            handle=f"{f.key} step {step.number}",
+            act=step.what,
+            at=_entry_at(f) if step.listed_again else step.since,
             goes_to="Do it, then tell the manager",
         )
         for step in f.steps
@@ -155,6 +180,9 @@ def _host(key: PullKey, inp: Inputs) -> tuple[str, str]:
     source = inp.hosts.get(key)
     value = _dict(source.value if source else None)
     state, draft = _str(value.get("state")), value.get("isDraft")
+    # A closed one can be reopened, so only a fresh answer says it is closed
+    if state == "CLOSED" and _stale(source.good_at, inp.now, HOST_MAX_AGE):
+        return "", "not_read"
     if (
         state != "OPEN"
         or not isinstance(draft, bool)
@@ -176,16 +204,27 @@ def _question_needs(
         if pull and (pull in merged or _host(pull, inp)[0] == "MERGED"):
             continue
         handle = f"{f.key} {q.number}"
-        act, goes_to = q.ask, f"Answer the manager with {handle}"
+        ask = q.ask or q.title or "A question with no text"
+        act, goes_to = ask, f"Answer the manager with {handle}"
         if q.sort == "action":
             kind, goes_to = "step", "Do it, then tell the manager"
         elif q.has_act:
             kind = "yes"
-            act = "Your yes ended; it may need another" if q.state == "yes_ended" else q.ask
+            act = "Your yes ended; it may need another" if q.state == "yes_ended" else ask
         else:
             kind = "choice"
         pick = "" if q.pick is None else f"option {q.pick}"
-        need = _need(f, inp.now, kind, q.id, handle, act, q.since, goes_to=goes_to, pick=pick)
+        need = _need(
+            f=f,
+            now=inp.now,
+            kind=kind,
+            ref=q.id,
+            handle=handle,
+            act=act,
+            at=q.since,
+            goes_to=goes_to,
+            pick=pick,
+        )
         found.append((pull, need))
     return found
 
@@ -201,13 +240,13 @@ def _review_needs(f: WorkFacts, merged: set[PullKey], inp: Inputs) -> list[tuple
         # With no host answer the words must not claim it is a draft
         act = "Draft pull request is ready" if shown == "draft" else "Pull request is ready"
         need = _need(
-            f,
-            inp.now,
-            "review",
-            ref,
-            f"{pull.repo.split('/')[-1]}#{pull.number}",
-            act,
-            pull.since,
+            f=f,
+            now=inp.now,
+            kind="review",
+            ref=ref,
+            handle=f"{pull.repo.split('/')[-1]}#{pull.number}",
+            act=act,
+            at=pull.since,
             goes_to=f"Open #{pull.number} on GitHub",
             pr=PullRef(
                 repo=pull.repo,
@@ -220,15 +259,19 @@ def _review_needs(f: WorkFacts, merged: set[PullKey], inp: Inputs) -> list[tuple
     return found
 
 
-def _stored(text: str, f: WorkFacts) -> bool:
-    numbers = {
-        one.body.get("number")
+def _stored(f: WorkFacts) -> Optional[re.Pattern]:
+    """Matches a line that names something the Work already stores."""
+    names = [
+        rf"{one.body.get('number')}(?!\d)"
         for one in f.reading.items
         if f.reading.state == "read" and one.kind == "question"
-    }
-    return any(
-        re.search(rf"(?<![\w-]){re.escape(f.key)} {number}(?!\d)", text) for number in numbers
-    )
+    ]
+    if f.card.state in ("waiting", "choice_open"):
+        names.append(r"card(?!\w)")
+    names += [rf"step {step.number}(?!\d)" for step in f.steps if step.state == "open"]
+    if not names:
+        return None
+    return re.compile(rf"(?<![\w-]){re.escape(f.key)} (?:{'|'.join(names)})")
 
 
 def _line_needs(f: WorkFacts, now: datetime) -> list[Need]:
@@ -237,24 +280,26 @@ def _line_needs(f: WorkFacts, now: datetime) -> list[Need]:
     needs_you = _dict(f.work.get("needs_you"))
     lines = needs_you.get("lines")
     message_asked = any(q.sort == "message" and q.state in _WAITING for q in f.questions)
+    stored = _stored(f)
     found: dict[str, Need] = {}
     for index, one in enumerate(lines if isinstance(lines, list) else []):
-        if not isinstance(one, dict) or one.get("state", "open") not in ("open", "answered?"):
+        # A state this reader does not know is shown, never dropped
+        if not isinstance(one, dict) or one.get("state") in ("decided", "fact"):
             continue
         # A send line's words are the message itself, which is never shown
         send = one.get("sort") == "send"
         text = "" if send else _str(one.get("text"))
-        if (send and message_asked) or (text and _stored(text, f)):
+        if (send and message_asked) or (stored and stored.search(text)):
             continue
         ref = _str(one.get("id")) or f"line-{index}"
         found[ref] = _need(
-            f,
-            now,
-            "unstored",
-            ref,
-            f"{f.key} report",
-            text or "A message waits to be sent",
-            needs_you.get("at"),
+            f=f,
+            now=now,
+            kind="unstored",
+            ref=ref,
+            handle=f"{f.key} report",
+            act=text or ("A message waits to be sent" if send else "An ask with no text"),
+            at=needs_you.get("at"),
             goes_to="Answer in its session",
             confirmed=False,
             pick=_str(one.get("pick")),
@@ -264,13 +309,13 @@ def _line_needs(f: WorkFacts, now: datetime) -> list[Need]:
 
 def _prompt_need(f: WorkFacts, now: datetime) -> Need:
     return _need(
-        f,
-        now,
-        "prompt",
-        "session",
-        f"{f.key} session",
-        "Its lead waits at a prompt",
-        _dict(f.work.get("needs_you")).get("at"),
+        f=f,
+        now=now,
+        kind="prompt",
+        ref="session",
+        handle=f"{f.key} session",
+        act="Its lead waits at a prompt",
+        at=_dict(f.work.get("needs_you")).get("at"),
         goes_to="Open its session and answer",
         confirmed=not _dict(f.work.get("lead")).get("note"),
     )
@@ -278,6 +323,18 @@ def _prompt_need(f: WorkFacts, now: datetime) -> Need:
 
 def _age_order(need: Need) -> tuple:
     return need.since is None, need.since or datetime.min.replace(tzinfo=timezone.utc), need.id
+
+
+def _handle_order(need: Need) -> tuple[str, int]:
+    return need.work_key, int(need.handle.rsplit(" ", 1)[1])
+
+
+def _unconfirmed(need: Need) -> Need:
+    """A need as an old board shows it: nothing is claimed to be stopped."""
+    update: dict[str, Any] = {"blocks": False}
+    if need.kind == "prompt":
+        update["confirmed"] = False
+    return need.model_copy(update=update)
 
 
 def _merge_decisions(
@@ -295,21 +352,20 @@ def _merge_decisions(
         else:
             found.append(need)
     for key, named in by_pull.items():
-        review = min(named, key=_age_order)
+        # Filed under the first Work by key, dated by the oldest report
+        review = min(named, key=lambda one: one.work_key)
+        oldest = min(named, key=_age_order)
+        update: dict[str, Any] = {"since": oldest.since, "since_known": oldest.since_known}
         if key in merges:
-            # It is filed under the Work whose session asked, a stopped one first
-            yes = min(merges[key], key=lambda one: (not one.blocks, *_age_order(one)))
-            review = review.model_copy(
-                update={
-                    "id": f"review:{yes.work_key}:{key[0]}#{key[1]}",
-                    "work_key": yes.work_key,
-                    "work_name": yes.work_name,
-                    "act": "Review, then say yes to the merge",
-                    "goes_to": f"{review.goes_to}, then answer the manager with {yes.handle}",
-                    "blocks": yes.blocks,
-                }
-            )
-        found.append(review)
+            yeses = sorted(merges[key], key=_handle_order)
+            *first, last = [one.handle for one in yeses]
+            handles = f"{', '.join(first)} and {last}" if first else last
+            update |= {
+                "act": "Review, then say yes to the merge",
+                "goes_to": f"{review.goes_to}, then answer the manager with {handles}",
+                "blocks": any(one.blocks for one in yeses),
+            }
+        found.append(review.model_copy(update=update))
     return found
 
 
@@ -335,4 +391,8 @@ def needs_for(facts: list[WorkFacts], inp: Inputs) -> list[Need]:
         for f in keyed
         if f.lead == "waits_for_you" and f.key not in explained
     ]
-    return _order(alone + _merge_decisions(reviews, asked))
+    found = alone + _merge_decisions(reviews, asked)
+    age = _board_age(inp)
+    if age is None or age > BOARD_MAX_AGE or _from_future(age):
+        found = [_unconfirmed(need) for need in found]
+    return _order(found)
