@@ -1,4 +1,4 @@
-"""The state of each question and of the handover card, as the factory computes them."""
+"""States as the factory computes them; `yes_given` says a yes stands, not that it is unused."""
 
 from __future__ import annotations
 
@@ -9,43 +9,73 @@ from typing import Optional
 from services.factory_cli import REPO_RE
 from services.factory_models import CardState, Item, QuestionState
 
-_NUMBER_RE = re.compile(r"[1-9][0-9]*")
+_NUMBER_RE = re.compile(r"[0-9]+")
 # The options of `gh pr merge` that take a value, so that a value is never read as the number
-_TAKES = frozenset({"-R", "--repo", "-t", "--subject", "-b", "--body", "--match-head-commit"})
+_REPO = ("-R", "--repo")
+_TAKES = frozenset(
+    {*_REPO, "-t", "--subject", "-b", "--body", "-F", "--body-file", "-A", "--author-email"}
+    | {"--match-head-commit"}
+)
+_OPERATORS = ("&&", "||", ";", "|", "&", ">", "<", "`", "$(")
+_QUOTED_RE = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*\"""")
+
+
+class BadRecord(Exception):
+    """A known item has a shape this reader cannot trust, so the Work's record is shown as not read."""
+
+
+def _text(value: object) -> str:
+    return value if isinstance(value, str) else ""
 
 
 def _command_pull(command: str) -> Optional[tuple[str, int]]:
+    """The pull request of a command that is exactly one `gh pr merge` call."""
+    command = command.replace("\\\n", " ").strip()
+    # A newline outside quotes starts another command, which shlex reads as a space
+    if "\n" in _QUOTED_RE.sub("", command):
+        return None
     try:
         words = shlex.split(command)
     except ValueError:
         return None
-    if words[:3] != ["gh", "pr", "merge"]:
+    if words[:3] != ["gh", "pr", "merge"] or any(op in word for word in words for op in _OPERATORS):
         return None
-    repo = number = ""
+    repos, numbers = [], []
     left = iter(words[3:])
     for word in left:
         name, equals, value = word.partition("=")
         if name in _TAKES:
             value = value if equals else next(left, "")
-            repo = value if name in ("-R", "--repo") else repo
-        elif not word.startswith("-"):
-            number = number or word
-    return (repo, int(number)) if _NUMBER_RE.fullmatch(number) else None
+            if name in _REPO:
+                repos.append(value)
+        elif word.startswith("-"):
+            # Joined short options hide which of them takes the next word
+            if not word.startswith("--") and len(name) > 2:
+                return None
+        elif _NUMBER_RE.fullmatch(word):
+            numbers.append(word)
+    return (repos[0], int(numbers[0])) if len(repos) == len(numbers) == 1 else None
 
 
-def _pull(body: dict) -> Optional[tuple[str, int]]:
-    given, act = body.get("pull"), body.get("act")
-    if given:
+def _pull(body: dict, act: Optional[dict]) -> Optional[tuple[str, int]]:
+    given = body.get("pull")
+    found = None
+    if isinstance(given, dict):
         found = given.get("repo"), given.get("number")
-    elif act and act["kind"] == "merge":
-        found = _command_pull(act["input"].get("command", ""))
-    else:
-        found = None
+    elif act and act.get("kind") == "merge":
+        inputs = act.get("input")
+        command = inputs.get("command") if isinstance(inputs, dict) else None
+        found = _command_pull(command) if isinstance(command, str) else None
     if not found:
         return None
     repo, number = found
     good = isinstance(repo, str) and REPO_RE.fullmatch(repo) and type(number) is int and number > 0
     return (repo, number) if good else None
+
+
+def _act(body: dict) -> Optional[dict]:
+    act = body.get("act")
+    return act if isinstance(act, dict) else None
 
 
 def _state(question: Item, mine: list[Item], lapsed: set, used: set) -> str:
@@ -59,15 +89,20 @@ def _state(question: Item, mine: list[Item], lapsed: set, used: set) -> str:
     if not answers:
         return "open"
     newest = answers[-1].body
-    if newest.get("no_grant"):
+    no_grant = newest.get("no_grant")
+    if isinstance(no_grant, list) and no_grant:
         return "answered_no_grant"
-    if question.body.get("act") and grants and newest.get("said") == grants[-1].body.get("said"):
+    if (
+        _act(question.body) is not None
+        and grants
+        and newest.get("said") == grants[-1].body.get("said")
+    ):
         return "yes_ended"
     return "done"
 
 
 def questions(items: list[Item]) -> list[QuestionState]:
-    """Every question that no later one replaces, the oldest first."""
+    """Every question that no later one replaces, the oldest first. Raises BadRecord."""
     ordered = sorted(items, key=lambda one: one.id)
     asked = [one for one in ordered if one.kind == "question"]
     replaced = {one.ref for one in asked}
@@ -77,21 +112,24 @@ def questions(items: list[Item]) -> list[QuestionState]:
     found = []
     for one in asked:
         since[one.id] = since.get(one.ref or "", one.at)
+        # Skipping it would hide an ask
+        if type(one.body.get("number")) is not int:
+            raise BadRecord(f"question {one.id} has no whole number")
         if one.id in replaced:
             continue
-        body, act = one.body, one.body.get("act")
+        body, act = one.body, _act(one.body)
         found.append(
             QuestionState(
                 id=one.id,
                 number=body["number"],
-                title=body["title"],
-                ask=body["ask"],
+                title=_text(body.get("title")),
+                ask=_text(body.get("ask")),
                 since=since[one.id],
-                sort=body["sort"],
+                sort=_text(body.get("sort")),
                 has_act=act is not None,
-                is_merge=bool(act) and act["kind"] == "merge",
-                pull=_pull(body),
-                pick=body.get("pick"),
+                is_merge=bool(act) and act.get("kind") == "merge",
+                pull=_pull(body, act),
+                pick=body["pick"] if type(body.get("pick")) is int else None,
                 state=_state(one, [i for i in ordered if i.ref == one.id], lapsed, used),
             )
         )
@@ -123,7 +161,8 @@ def card(items: list[Item]) -> CardState:
     elif found.kind == "card-held":
         state, since = "held", found.at
     else:
-        choice = entry.body.get("not_ready", "") if entry and not entry.body.get("pick") else ""
+        if entry and not _text(entry.body.get("pick")):
+            choice = _text(entry.body.get("not_ready"))
         state, since = "choice_open" if choice else "approved", found.at
         in_advance = bool(found.body.get("advance"))
         entry_newer = bool(entry) and entry.id > found.id

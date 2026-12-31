@@ -3,7 +3,7 @@
 import pytest
 
 from services.factory_models import CardState
-from services.factory_rules import card, questions
+from services.factory_rules import BadRecord, card, questions
 from tests.api.factory_fixtures import item, items
 
 MERGE = "gh pr merge 7 --repo acme/zqx-app"
@@ -89,11 +89,7 @@ def test_an_answer_with_no_act_is_done():
 
 
 def test_yes_given():
-    assert state(asked(), answer(), grant()) == "yes_given"
-
-
-def test_a_grant_whose_act_ran_without_a_use_item_is_still_yes_given():
-    # The factory would call it used, from the run and held items that the reader never returns
+    # The factory would call a yes whose act ran used, from run and held items that the reader never returns
     assert state(asked(), answer(), grant()) == "yes_given"
 
 
@@ -216,3 +212,135 @@ def test_approved_in_advance_and_entry_newer_are_said():
     )
     plain = card(items(entry(), approved()))
     assert (plain.in_advance, plain.entry_newer) == (False, False)
+
+
+def test_settled_wins_over_a_live_grant():
+    assert state(asked(), answer(), grant(), item("settled", ref="q1")) == "done"
+
+
+def test_a_live_grant_wins_over_a_newer_answer_with_no_grant():
+    assert state(asked(), answer(), grant(), answer("s2", no_grant=["x"])) == "yes_given"
+
+
+def test_the_newest_live_grant_is_the_one_read_for_a_use():
+    its = (asked(), grant("g1"), grant("g2", "s2"), item("use", ref="g1"))
+    assert state(*its) == "yes_given"
+
+
+@pytest.mark.parametrize("said, expected", [("s2", "yes_ended"), ("s1", "done")])
+def test_the_newest_lapsed_grant_is_the_one_compared(said, expected):
+    lapses = (item("lapse", ref="g1"), item("lapse", ref="g2"))
+    its = (asked(), grant("g1"), grant("g2", "s2"), *lapses, answer(said))
+    assert state(*its) == expected
+
+
+def test_the_order_of_the_list_does_not_matter():
+    its = items(
+        asked(),
+        answer(no_grant=["x"]),
+        answer("s2"),
+        entry(not_ready="which db"),
+        entry(),
+        item("card-held"),
+        approved(),
+    )
+    assert questions(its[::-1]) == questions(its)
+    assert card(its[::-1]) == card(its)
+
+
+@pytest.mark.parametrize(
+    "body, field, expected",
+    [
+        ({"act": ["x"]}, "has_act", False),
+        ({"act": "x"}, "is_merge", False),
+        ({"act": {}}, "pull", None),
+        ({"act": {"kind": ["merge"], "input": {"command": MERGE}}}, "is_merge", False),
+        ({"act": {"kind": "merge"}}, "pull", None),
+        ({"act": {"kind": "merge", "input": [MERGE]}}, "pull", None),
+        ({"act": {"kind": "merge", "input": {"command": None}}}, "pull", None),
+        ({"act": {"kind": "merge", "input": {"command": [MERGE]}}}, "pull", None),
+        ({"act": act("gh pr merge 7 --body 'open")}, "pull", None),
+        ({"pull": ["x"]}, "pull", ("acme/zqx-app", 7)),
+        ({"pull": {"repo": ["x"], "number": 7}}, "pull", None),
+        ({"pick": "1"}, "pick", None),
+        ({"pick": True}, "pick", None),
+        ({"sort": None}, "sort", ""),
+        ({"title": 3}, "title", ""),
+        ({"ask": ["x"]}, "ask", ""),
+    ],
+)
+def test_an_odd_part_of_a_question_falls_back(body, field, expected):
+    bad = asked()
+    bad["body"].update(body)
+    first, good = questions(items(bad, asked("q2", number=2)))
+    assert (getattr(first, field), first.state) == (expected, "open")
+    assert (good.id, good.pull) == ("q2", ("acme/zqx-app", 7))
+
+
+@pytest.mark.parametrize("field", ["sort", "title", "ask", "act"])
+def test_a_missing_part_of_a_question_falls_back(field):
+    bad = asked()
+    del bad["body"][field]
+    (q,) = questions(items(bad))
+    assert q.state == "open" and getattr(q, "has_act" if field == "act" else field) in ("", False)
+
+
+@pytest.mark.parametrize("no_grant", ["x", 1, {}, []])
+def test_a_no_grant_that_is_no_filled_list_is_not_read(no_grant):
+    assert state(asked(), answer(no_grant=no_grant)) == "done"
+
+
+@pytest.mark.parametrize("number", ["x", "7", True, None, "missing"])
+def test_a_question_without_a_whole_number_is_a_bad_record(number):
+    bad = asked(number=number)
+    if number == "missing":
+        del bad["body"]["number"]
+    with pytest.raises(BadRecord):
+        questions(items(asked("q2"), bad))
+
+
+@pytest.mark.parametrize(
+    "body", [{"not_ready": None}, {"not_ready": ["x"]}, {"not_ready": 1, "pick": ["x"]}]
+)
+def test_an_odd_choice_in_the_entry_is_no_choice(body):
+    assert card(items(entry(**body), approved())).state == "approved"
+
+
+def test_a_pick_that_is_no_text_leaves_the_choice_open():
+    found = card(items(entry(not_ready="which db", pick=["x"]), approved(advance="yes")))
+    assert (found.state, found.choice, found.in_advance) == ("choice_open", "which db", True)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr merge 7 --repo acme/zqx-app && gh pr merge 8 --repo acme/zqx-lib",
+        "gh pr merge 7 --repo acme/zqx-app; echo",
+        "gh pr merge 7 --repo acme/zqx-app | cat",
+        "gh pr merge 7 --repo acme/zqx-app > log",
+        "gh pr merge 7 --repo acme/zqx-app --body `cat f`",
+        "gh pr merge 7 --repo acme/zqx-app --body $(cat f)",
+        "gh pr merge 7\necho --repo acme/zqx-lib",
+        "cd x && gh pr merge 7 --repo acme/zqx-app",
+        "gh pr merge 7 8 --repo acme/zqx-app",
+        "gh pr merge 7 --repo acme/zqx-app -R acme/zqx-lib",
+        "gh pr merge -sF 12 -R acme/zqx-app",
+    ],
+)
+def test_a_command_that_is_not_one_plain_merge_names_no_pull(command):
+    assert questions(items(asked(command=command)))[0].pull is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr merge -F 12 7 -R acme/zqx-app",
+        "gh pr merge --body-file 12 7 -R acme/zqx-app",
+        "gh pr merge -A 12 7 -R acme/zqx-app",
+        "gh pr merge --author-email 12 7 -R acme/zqx-app",
+        "gh pr merge 7 -R acme/zqx-app --body 'line one\nline two'",
+        "gh pr merge 7 \\\n  --repo acme/zqx-app",
+    ],
+)
+def test_a_value_of_an_option_is_never_the_number(command):
+    assert questions(items(asked(command=command)))[0].pull == ("acme/zqx-app", 7)
