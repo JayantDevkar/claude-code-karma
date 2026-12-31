@@ -22,7 +22,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 _tests_dir = Path(__file__).parent
@@ -382,13 +382,21 @@ class TestSchemaValidation:
         assert resp.status_code == 422
         assert not settings_path.exists()
 
-    def test_typo_in_nested_strict_object_is_rejected(self, client, settings_path):
-        # `tpye` (typo of `type`) would be ignored by Claude Code without a word.
-        resp = client.put(
-            "/settings/", json={"statusLine": {"tpye": "command", "command": "echo hi"}}
-        )
-        assert resp.status_code == 422
-        assert not settings_path.exists()
+    def test_an_added_unknown_nested_key_is_rejected_by_the_schema_itself(self):
+        # Called directly: over HTTP, Pydantic refuses such a key first.
+        merged = {"statusLine": {"tpye": "command", "command": "echo hi"}}
+        with pytest.raises(HTTPException) as refused:
+            settings_router._validate_and_normalize(merged, {})
+        assert refused.value.status_code == 422
+        assert "tpye" in refused.value.detail
+
+    def test_each_unknown_nested_key_is_a_problem_of_its_own(self):
+        on_disk = {"permissions": {"futureA": True}}
+        assert settings_router._validate_and_normalize(on_disk, on_disk) == on_disk
+        with pytest.raises(HTTPException):
+            settings_router._validate_and_normalize(
+                {"permissions": {"futureA": True, "futureB": True}}, on_disk
+            )
 
     def test_correctly_spelled_nested_strict_object_is_accepted(self, client, settings_path):
         payload = {"statusLine": {"type": "command", "command": "echo hi"}}
