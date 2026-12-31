@@ -84,6 +84,8 @@ class Step(BaseModel):
     when: Literal["now", "after"]
     state: Literal["open", "done"]
     listed_again: bool
+    # Recorded by its own item, not only listed by a handover entry
+    own: bool = False
     since: str
 
 

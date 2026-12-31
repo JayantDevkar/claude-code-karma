@@ -5,11 +5,13 @@ import pytest
 from services.factory_models import Reading, Sourced
 from tests.api.factory_fixtures import (
     PULL,
+    ago,
     answered,
     board,
     entry,
     host,
     item,
+    line,
     pr,
     read,
     sourced,
@@ -74,7 +76,7 @@ def test_board_with_only_skipped_works_has_a_not_read_entry():
 
 
 def test_a_board_entry_that_is_no_work_is_said_once():
-    held = sourced({"works": ["zqx", {"title": "x"}, {"key": 5}, {"key": ""}]})
+    held = sourced(board("zqx", {"title": "x"}, {"key": 5}, {"key": ""}))
     view = view_of(board=held)
     assert view.works == 0
     assert unread(view) == [("board", None, "a Work on the board could not be read")]
@@ -83,12 +85,24 @@ def test_a_board_entry_that_is_no_work_is_said_once():
 @pytest.mark.parametrize(
     ("value", "why"),
     [
-        ({}, "its list of Works could not be read"),
-        ({"works": [], "problems": "zqx"}, "a board problem could not be read"),
+        ({"v": 1, "problems": []}, "its list of Works could not be read"),
+        ({"v": 1, "works": [], "problems": "zqx"}, "a board problem could not be read"),
+        ({"v": 1, "works": []}, "a board problem could not be read"),
     ],
 )
 def test_a_board_part_that_is_no_list_is_not_read(value, why):
     assert unread(view_of(board=sourced(value))) == [("board", None, why)]
+
+
+@pytest.mark.parametrize("v", [2, 0, "1", 1.0, True, None, "missing"])
+def test_a_board_in_another_format_is_no_board(v):
+    one = work("ZQX-104", state="waiting", lines=[line("Which port?")])
+    held = {**board(one, problems=["zqx skipped"]), "v": v}
+    if v == "missing":
+        del held["v"]
+    view = view_of(one, board=sourced(held))
+    assert (view.installed, view.works, view.needs, view.rows) == (True, None, [], [])
+    assert unread(view) == [("board", None, "the board's format is not one this page knows")]
 
 
 @pytest.mark.parametrize("needs_you", [None, "zqx"])
@@ -109,6 +123,11 @@ def test_needs_block_five_minutes_behind_the_transcript_is_not_read_and_four_min
     assert got("2026-12-30T10:09:00.000Z", needs_at="") == []
 
 
+def test_an_ended_lead_that_wrote_after_the_needs_block_is_still_said():
+    one = work("ZQX-104", state="not running", wrote_at="2026-12-30T10:05:01.000Z")
+    assert unread(view_of(one)) == [("needs", "ZQX-104", "its lead wrote after the needs block")]
+
+
 AGE_UNKNOWN = ("needs", "ZQX-104", "the age of its asks is not known")
 
 
@@ -121,11 +140,21 @@ AGE_UNKNOWN = ("needs", "ZQX-104", "the age of its asks is not known")
         ("2026-12-30T10:00:00.000Z", "zqx"),
         ("zqx", "2026-12-30T10:00:00.000Z"),
         ("2026-12-30T10:00:00", "2026-12-30T10:00:00.000Z"),
+        (ago(-6), ago(60)),
+        (ago(60), ago(-6)),
+        (ago(-3600), ago(-3600)),
+        (1798624800, "2026-12-30T10:00:00.000Z"),
+        (0, "2026-12-30T10:00:00.000Z"),
+        (["2026-12-30T10:00:00.000Z"], "2026-12-30T10:00:00.000Z"),
     ],
 )
 def test_asks_of_unknown_age_are_not_read_under_a_live_lead(state, needs_at, wrote_at):
     one = work("ZQX-104", state=state, needs_at=needs_at, wrote_at=wrote_at)
     assert unread(view_of(one)) == [AGE_UNKNOWN]
+
+
+def test_a_report_a_few_seconds_ahead_of_this_clock_is_trusted():
+    assert unread(view_of(work("ZQX-104", needs_at=ago(-5), wrote_at=ago(-5)))) == []
 
 
 @pytest.mark.parametrize("state", ["not running", "odd"])
@@ -148,6 +177,14 @@ def test_two_works_under_one_key_are_said():
     assert unread(view) == [("board", "ZQX-104", "two Works on the board share this key")]
     assert (view.works, [row.title for row in view.rows]) == (1, ["First"])
     assert view.resting.works_not_read == 0
+
+
+def test_two_works_whose_keys_differ_only_by_case_share_a_key():
+    records = {"zqx-104": read(entry()), "ZQX-104": read(entry())}
+    view = view_of(work("zqx-104", title="First"), work("ZQX-104", title="Second"), records=records)
+    assert unread(view) == [("board", "zqx-104", "two Works on the board share this key")]
+    assert (view.works, [row.title for row in view.rows]) == (1, ["First"])
+    assert [need.work_name for need in view.needs] == ["First"]
 
 
 @pytest.mark.parametrize(
@@ -256,21 +293,29 @@ def test_asks_that_cannot_be_read_are_not_read(lines):
     assert view.resting.works_not_read == 1
 
 
-def test_a_needs_block_with_no_lines_key_is_read():
-    one = work("ZQX-104")
+@pytest.mark.parametrize("state", ["busy", "not running"])
+def test_a_report_with_no_lines_key_is_not_read(state):
+    one = work("ZQX-104", state=state)
+    del one["needs_you"]["lines"]
+    assert unread(view_of(one)) == [ASKS_UNREAD]
+
+
+@pytest.mark.parametrize("at", ["", None])
+def test_a_needs_block_with_no_report_and_no_lines_key_is_read(at):
+    one = work("ZQX-104", needs_at=at)
     del one["needs_you"]["lines"]
     assert view_of(one).not_read == []
 
 
 @pytest.mark.parametrize("problems", [[5], [None, {}], "zqx", None])
 def test_a_board_problem_that_is_no_text_is_not_read(problems):
-    held = sourced({"works": [], "problems": problems})
+    held = sourced({"v": 1, "works": [], "problems": problems})
     got = unread(view_of(board=held))
     assert got == [("board", None, "a board problem could not be read")]
 
 
 def test_a_readable_board_problem_is_kept_beside_an_unreadable_one():
-    held = sourced({"works": [], "problems": ["zqx skipped", 5, 6]})
+    held = sourced(board(problems=["zqx skipped", 5, 6]))
     assert [one[2] for one in unread(view_of(board=held))] == [
         "a board problem could not be read",
         "zqx skipped",

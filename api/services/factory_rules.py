@@ -98,8 +98,7 @@ def _state(question: Item, mine: list[Item], lapsed: set, used: set) -> str:
     if not answers:
         return "open"
     newest = answers[-1].body
-    no_grant = newest.get("no_grant")
-    if isinstance(no_grant, list) and no_grant:
+    if newest.get("no_grant"):
         return "answered_no_grant"
     if (
         _act(question.body) is not None
@@ -193,11 +192,14 @@ def steps(items: list[Item]) -> list[Step]:
     first: dict[tuple[str, str], Item] = {}
     holders: dict[tuple[str, str], tuple[str, dict]] = {}
     again: set[tuple[str, str]] = set()
+    own: set[tuple[str, str]] = set()
     unreadable = 0
     for one in ordered:
         if one.kind == "entry":
-            needs = one.body.get("needs")
-            needs = needs if isinstance(needs, list) else []
+            needs = one.body.get("needs", [])
+            # Reading it as empty would hide the steps it lists
+            if not isinstance(needs, list):
+                raise BadRecord("the steps of a handover entry could not be read")
         elif one.kind == "need":
             needs = [one.body]
         else:
@@ -209,6 +211,8 @@ def steps(items: list[Item]) -> list[Step]:
                 continue
             numbers.setdefault(pair, len(numbers) + 1)
             origin = first.setdefault(pair, one)
+            if one.kind == "need":
+                own.add(pair)
             if one.kind == "need" or one.id == newest:
                 holders[pair] = one.id, need
             if one.id == newest and origin.kind == "entry" and origin.id != newest:
@@ -234,6 +238,7 @@ def steps(items: list[Item]) -> list[Step]:
                 when="after" if need.get("when") == "after" else "now",
                 state="done" if need.get("state") == "ok" or (holder, *pair) in done else "open",
                 listed_again=pair in again,
+                own=pair in own,
                 since=first[pair].at,
             )
         )

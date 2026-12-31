@@ -28,11 +28,13 @@ from services.factory_needs import (
     host_state,
     needs_for,
     open_unstored_lines,
+    question_pull,
     work_facts,
     wrote_recently,
 )
 from services.factory_rules import has_entry
 from services.factory_unread import (
+    board_value,
     join_failed,
     not_read_for,
     open_works,
@@ -219,7 +221,7 @@ def _newest(sources: Iterable[Optional[Sourced]]) -> Optional[datetime]:
 
 def _sources(facts: list[WorkFacts], inp: Inputs) -> dict[str, datetime]:
     pulls = {(pull.repo, pull.number) for f in facts for pull in f.pulls.found}
-    pulls |= {(q.pull[0].lower(), q.pull[1]) for f in facts for q in f.questions if q.pull}
+    pulls |= set(filter(None, (question_pull(q) for f in facts for q in f.questions)))
     newest = {
         "board": _newest([inp.board]),
         "manager": _newest([inp.manager_find]),
@@ -266,7 +268,7 @@ def _joined_view(inp: Inputs) -> FactoryView:
     if not inp.installed:
         resting = Resting(works=0, unchecked=[], works_not_read=0)
         return FactoryView(**common, **empty, not_read=[], sources={}, resting=resting)
-    if not isinstance(inp.board.value, dict):
+    if board_value(inp) is None:
         not_read = not_read_for([], inp)
         resting = Resting(works=0, unchecked=[], works_not_read=0)
         sources = _sources([], inp)

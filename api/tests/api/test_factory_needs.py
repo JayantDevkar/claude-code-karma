@@ -110,6 +110,33 @@ def test_waiting_card_holds_its_own_now_steps_inside():
     assert got.kind == "card"
 
 
+def test_waiting_card_leaves_a_step_recorded_on_its_own_as_an_item():
+    parked = item("need", what="Sign in", check="c")
+    held = record(parked, entry(("Turn the key", "now"), ("Sign in", "now")))
+    lines = [line(f"Do {KEY} step 1", id="a-1"), line(f"Do {KEY} step 2", id="a-2")]
+    got = needs(work(KEY, lines=lines), records={KEY: held})
+    assert [(n.kind, n.act) for n in got] == [
+        ("card", "Approve the handover card"),
+        ("step", "Sign in"),
+        ("unstored", f"Do {KEY} step 2"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "parked",
+    [
+        (item("need", what="Sign in", check="c", when="after"),),
+        (
+            item("need", what="Sign in", check="c"),
+            item("need-done", ref="0001", what="Sign in", check="c"),
+        ),
+    ],
+    ids=["after", "done"],
+)
+def test_waiting_card_shows_no_step_of_its_own_that_is_not_due(parked):
+    assert one_need(work(KEY), records={KEY: record(*parked, entry())}).kind == "card"
+
+
 def test_held_card_leaves_its_now_steps_as_items():
     held = record(entry(("Turn the key", "now")), item("card-held"))
     assert one_need(work(KEY), records={KEY: held}).kind == "step"
@@ -412,7 +439,14 @@ def test_merge_yes_inside_a_review_explains_the_wait_of_the_work_that_asked_only
 
 def test_waiting_lead_with_a_note_gives_a_prompt_that_is_not_confirmed():
     got = one_need(work(KEY, state="waiting", note="another session has its name"))
-    assert got.kind == "prompt" and not got.confirmed
+    assert got.kind == "prompt" and not got.confirmed and not got.blocks
+
+
+def test_nothing_blocks_under_a_waiting_lead_with_a_note():
+    held = record(entry(), question(1, act=DEPLOY), report(), merge_question(2))
+    noted = work(KEY, state="waiting", note="another session has its name")
+    got = needs(noted, records={KEY: held}, hosts=open_host())
+    assert [(n.kind, n.blocks) for n in got] == [("card", False), ("review", False), ("yes", False)]
 
 
 def test_lead_that_is_not_known_gives_no_prompt_and_no_line():
@@ -463,10 +497,36 @@ def test_stored_question_that_also_shows_as_a_line_is_one_item():
     assert got.kind == "choice"
 
 
-def test_line_naming_a_done_or_replaced_question_is_not_an_item():
+def test_line_naming_a_done_or_replaced_question_is_its_own_item():
     held = record(question(2), question(3, ref="0001"), item("settled", ref="0002"))
     lines = [line(f"{KEY} 2 stands", id="a-1"), line(f"and {KEY} 3", id="a-2")]
-    assert needs(work(KEY, lines=lines), records={KEY: held}) == []
+    got = needs(work(KEY, lines=lines), records={KEY: held})
+    assert [(n.kind, n.act) for n in got] == [
+        ("unstored", f"{KEY} 2 stands"),
+        ("unstored", f"and {KEY} 3"),
+    ]
+    gone = work(KEY, state="not running", lines=lines)
+    facts = work_facts(gone, inputs(gone, records={KEY: held}))
+    assert len(factory_needs.open_unstored_lines(facts)) == 2
+
+
+ANSWER, GRANT = item("answer", ref="0001", said="s"), item("grant", ref="0001", said="s")
+
+
+@pytest.mark.parametrize(
+    "after, kinds",
+    [
+        ((), ["yes"]),
+        ((item("answer", ref="0001", said="s", no_grant=["x"]),), ["yes"]),
+        ((ANSWER, GRANT, item("lapse", ref="0003")), ["yes"]),
+        ((ANSWER, GRANT), []),
+    ],
+    ids=["open", "answered with no grant", "yes ended", "yes given"],
+)
+def test_line_naming_a_question_that_still_stands_is_stored(after, kinds):
+    held = record(question(2, act=DEPLOY), *after)
+    got = needs(work(KEY, lines=[line(f"{KEY} 2: deploy?")]), records={KEY: held})
+    assert [n.kind for n in got] == kinds
 
 
 @pytest.mark.parametrize("text", [f"{KEY} 21 is new", f"X{KEY} 2", f"pre-{KEY} 2"])
@@ -493,6 +553,18 @@ def test_ids_are_unique_for_two_lines_and_two_owners_of_one_repo_name():
     lines = [line("One?", id="a-1"), line("Two?", id="a-2"), line("Two?", id="a-2")]
     found = needs(work(KEY, lines=lines), records={KEY: held})
     assert Counter(n.kind for n in found) == {"review": 2, "unstored": 2}
+
+
+def test_two_lines_under_one_id_are_merged_only_when_their_text_is_equal():
+    lines = [line(text) for text in ("Which port?", "Which host?", "Which port?", "Which zone?")]
+    got = needs(work(KEY, lines=lines))
+    assert {(n.id, n.act) for n in got} == {
+        (f"unstored:{KEY}:a-1", "Which port?"),
+        (f"unstored:{KEY}:a-1-2", "Which host?"),
+        (f"unstored:{KEY}:a-1-3", "Which zone?"),
+    }
+    gone = work(KEY, state="not running", lines=lines)
+    assert len(factory_needs.open_unstored_lines(work_facts(gone, inputs(gone)))) == 3
 
 
 def test_lines_with_no_id_are_all_kept():

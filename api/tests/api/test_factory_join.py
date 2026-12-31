@@ -506,6 +506,14 @@ def test_sources_hold_the_newest_good_answer_of_each_kind():
     assert set(never.sources) == {"board"}
 
 
+def test_a_questions_pull_request_in_another_letter_case_dates_the_code_host():
+    pull = {"repo": "Acme/ZQX-App", "number": 7}
+    asked = item("question", number=1, ask="Merge?", act={"kind": "merge"}, pull=pull)
+    records = {"ZQX-104": read(asked)}
+    view = view_of(work("ZQX-104"), records=records, hosts={PULL: answered(age=30)})
+    assert view.sources["code host"] == NOW - timedelta(seconds=30)
+
+
 def test_whole_view_from_the_working_fixture():
     step = {"what": "Reload the cloud sign-in", "check": "aws sts", "when": "now"}
     records = {
@@ -610,11 +618,11 @@ def test_a_view_that_cannot_be_built_says_so_and_does_not_raise(monkeypatch, nam
 def test_one_work_whose_count_or_entries_throw_leaves_the_other_intact(monkeypatch, module, name):
     real = getattr(module, name)
 
-    def throws(first):
+    def throws(first, *rest):
         key = first["key"] if name == "_needs_unread" else first.key
         if key == "ZQX-104":
             raise KeyError("zqx")
-        return real(first)
+        return real(first, *rest)
 
     monkeypatch.setattr(module, name, throws)
     works = [work(f"ZQX-{n}", state="not running", lines=[line("Which port?")]) for n in (104, 105)]

@@ -262,8 +262,13 @@ def test_a_missing_part_of_a_question_falls_back(field):
     assert q.state == "open" and getattr(q, "has_act" if field == "act" else field) in ("", False)
 
 
-@pytest.mark.parametrize("no_grant", ["x", 1, {}, []])
-def test_a_no_grant_that_is_no_filled_list_is_not_read(no_grant):
+@pytest.mark.parametrize("no_grant", ["x", 1, True, {"why": "x"}, ["x"]])
+def test_any_filled_no_grant_still_waits(no_grant):
+    assert state(asked(), answer(no_grant=no_grant)) == "answered_no_grant"
+
+
+@pytest.mark.parametrize("no_grant", ["", 0, False, None, {}, []])
+def test_an_empty_no_grant_is_an_answer(no_grant):
     assert state(asked(), answer(no_grant=no_grant)) == "done"
 
 
@@ -444,8 +449,15 @@ def test_after_steps_are_kept_with_their_when():
         "when": "after",
         "state": "open",
         "listed_again": False,
+        "own": False,
         "since": "2026-12-30T10:00:00.000Z",
     }
+
+
+def test_a_step_that_a_need_item_holds_is_its_own():
+    found = steps(items(parked(A), listing(A, B)))
+    assert [(one.what, one.own) for one in found] == [(A["what"], True), (B["what"], False)]
+    assert [one.own for one in steps(items(listing(A), parked(A)))] == [True]
 
 
 def test_ok_state_is_done():
@@ -463,7 +475,13 @@ def test_a_step_listed_again_by_a_new_entry_says_so():
 def test_odd_optional_parts_of_a_step_fall_back():
     (one,) = steps(items(listing({**A, "when": 3, "state": ["ok"]})))
     assert (one.when, one.state) == ("now", "open")
-    assert steps(items(item("entry", needs="sign in"), item("entry"))) == []
+    assert steps(items(item("entry"))) == []
+
+
+@pytest.mark.parametrize("needs", ["sign in", None, {"what": "sign in"}, 0])
+def test_an_entry_whose_needs_are_no_list_is_a_bad_record(needs):
+    with pytest.raises(BadRecord):
+        steps(items(item("entry", needs=needs), listing(A)))
 
 
 def test_an_unreadable_step_is_not_dropped_quietly():

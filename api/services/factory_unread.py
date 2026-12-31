@@ -1,8 +1,9 @@
 """What could not be read or is too old to trust; a missing entry here is how the page would lie."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
+from typing import Optional
 
-from services.factory_live import BOARD_MAX_AGE, from_future, manager_view, parse_at
+from services.factory_live import BOARD_MAX_AGE, _trusted, from_future, manager_view
 from services.factory_models import Inputs, NotRead
 from services.factory_needs import (
     WorkFacts,
@@ -11,13 +12,26 @@ from services.factory_needs import (
     board_age,
     board_is_old,
     host_state,
+    merged_by_report,
     waiting_merge_pull,
 )
+
+BOARD_VERSION = 1
+
+
+def board_value(inp: Inputs) -> Optional[dict]:
+    """The board, or None when there is none or its format is not the one read here."""
+    value = inp.board.value
+    if not isinstance(value, dict):
+        return None
+    version = value.get("v")
+    return value if type(version) is int and version == BOARD_VERSION else None
 
 
 def open_works(inp: Inputs) -> tuple[list[dict], bool, list[str]]:
     """The board's Works, the first of each key; whether any entry was no Work; the keys shared."""
-    listed = as_dict(inp.board.value).get("works")
+    listed = as_dict(board_value(inp)).get("works")
+    # By the upper-case key: two spellings of one key are one record
     found: dict[str, dict] = {}
     broken = False
     shared: set[str] = set()
@@ -25,10 +39,10 @@ def open_works(inp: Inputs) -> tuple[list[dict], bool, list[str]]:
         key = as_str(as_dict(one).get("key"))
         if not key:
             broken = True
-        elif key in found:
-            shared.add(key)
+        elif key.upper() in found:
+            shared.add(as_str(found[key.upper()]["key"]))
         else:
-            found[key] = one
+            found[key.upper()] = one
     return list(found.values()), broken, sorted(shared)
 
 
@@ -36,9 +50,11 @@ def _board_entries(inp: Inputs) -> list[NotRead]:
     def entry(why: str) -> NotRead:
         return NotRead(source="board", work_key=None, why=why)
 
-    value = inp.board.value
-    if not isinstance(value, dict):
+    if not isinstance(inp.board.value, dict):
         return [entry(inp.board.why or "never read")]
+    value = board_value(inp)
+    if value is None:
+        return [entry("the board's format is not one this page knows")]
     whys = []
     age = board_age(inp)
     if age is None:
@@ -47,7 +63,7 @@ def _board_entries(inp: Inputs) -> list[NotRead]:
         whys.append("its time is in the future")
     elif age > BOARD_MAX_AGE:
         whys.append(f"last read {int(age)} s ago")
-    problems = value.get("problems", [])
+    problems = value.get("problems")
     lines = problems if isinstance(problems, list) else [None]
     whys += [line for line in lines if isinstance(line, str)]
     if not all(isinstance(line, str) for line in lines):
@@ -62,12 +78,17 @@ def _board_entries(inp: Inputs) -> list[NotRead]:
     return [entry(why) for why in whys] + found
 
 
-def _needs_unread(work: dict) -> str:
+def _reported(needs_you: dict) -> bool:
+    """Whether the block names a time for its report, readable or not."""
+    return needs_you.get("at") not in (None, "")
+
+
+def _needs_unread(work: dict, now: datetime) -> str:
     """Why a Work's needs block cannot be relied on, or nothing."""
     needs_you = work.get("needs_you")
     if not isinstance(needs_you, dict):
         return "no needs block"
-    at, wrote = parse_at(needs_you.get("at")), parse_at(needs_you.get("session_wrote_at"))
+    at, wrote = (_trusted(needs_you.get(name), now) for name in ("at", "session_wrote_at"))
     if at and wrote and wrote - at > NEEDS_LAG:
         return "its lead wrote after the needs block"
     return ""
@@ -75,19 +96,18 @@ def _needs_unread(work: dict) -> str:
 
 def _asks_unread(work: dict) -> bool:
     needs_you = as_dict(work.get("needs_you"))
-    lines = needs_you.get("lines", [])
+    # With no report yet there are no asks to miss
+    lines = needs_you.get("lines", None if _reported(needs_you) else [])
     return not isinstance(lines, list) or not all(isinstance(one, dict) for one in lines)
 
 
-def _age_unknown(f: WorkFacts) -> bool:
+def _age_unknown(f: WorkFacts, now: datetime) -> bool:
     """A live lead's report whose age cannot be told; with no report yet there is nothing to age."""
     if f.lead not in ("working", "idle", "waits_for_you"):
         return False
     needs_you = as_dict(f.work.get("needs_you"))
-    at = needs_you.get("at")
-    if not isinstance(at, str) or not at:
-        return False
-    return parse_at(at) is None or parse_at(needs_you.get("session_wrote_at")) is None
+    times = (needs_you.get("at"), needs_you.get("session_wrote_at"))
+    return _reported(needs_you) and any(_trusted(one, now) is None for one in times)
 
 
 def _lead_why(f: WorkFacts, inp: Inputs) -> str:
@@ -99,10 +119,10 @@ def _lead_why(f: WorkFacts, inp: Inputs) -> str:
 
 def work_entries(f: WorkFacts, inp: Inputs) -> list[NotRead]:
     found = []
-    why = _needs_unread(f.work)
+    why = _needs_unread(f.work, inp.now)
     if why:
         found.append(NotRead(source="needs", work_key=f.key, why=why))
-    if _age_unknown(f):
+    if _age_unknown(f, inp.now):
         why = "the age of its asks is not known"
         found.append(NotRead(source="needs", work_key=f.key, why=why))
     if _asks_unread(f.work):
@@ -117,7 +137,7 @@ def work_entries(f: WorkFacts, inp: Inputs) -> list[NotRead]:
 
 def _host_entries(facts: list[WorkFacts], inp: Inputs) -> list[NotRead]:
     """One entry for each pull request the view asked about and got no reliable answer on."""
-    merged = {(p.repo, p.number) for f in facts for p in f.pulls.found if p.stage == "main"}
+    merged = merged_by_report(facts)
     found: dict[tuple[str, int], NotRead] = {}
     for f in sorted(facts, key=lambda one: one.key):
         asked = [(p.repo, p.number) for p in f.pulls.found if p.stage == "pull request"]

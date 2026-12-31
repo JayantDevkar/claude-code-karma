@@ -109,6 +109,11 @@ def work_facts(work: dict, inp: Inputs) -> WorkFacts:
     return WorkFacts(work=work, key=key, reading=reading, lead=state, **found)
 
 
+def _noted(f: WorkFacts) -> bool:
+    """The board adds a note to a lead it is not sure about."""
+    return bool(as_dict(f.work.get("lead")).get("note"))
+
+
 def _need(
     *,
     f: WorkFacts,
@@ -130,7 +135,7 @@ def _need(
         "work_name": as_str(f.work.get("title")) or f.key,
         "since": since,
         "since_known": since is not None,
-        "blocks": kind in _BLOCKING and f.lead in ("idle", "waits_for_you"),
+        "blocks": kind in _BLOCKING and f.lead in ("idle", "waits_for_you") and not _noted(f),
         "confirmed": True,
     }
     return Need(**{**fields, **given})
@@ -164,10 +169,13 @@ def _card_needs(f: WorkFacts, now: datetime) -> list[Need]:
 
 
 def _due_steps(f: WorkFacts) -> list[Step]:
-    """The steps that are items of their own: a waiting card holds its steps inside it."""
-    if f.card.state == "waiting":
-        return []
-    return [step for step in f.steps if step.state == "open" and step.when == "now"]
+    """The steps that are items of their own: a waiting card holds the steps only an entry lists."""
+    folded = f.card.state == "waiting"
+    return [
+        step
+        for step in f.steps
+        if step.state == "open" and step.when == "now" and (step.own or not folded)
+    ]
 
 
 def _step_needs(f: WorkFacts, now: datetime) -> list[Need]:
@@ -203,11 +211,19 @@ def host_state(key: PullKey, inp: Inputs) -> tuple[str, str]:
     return state, "draft" if draft else "open"
 
 
+def question_pull(q: QuestionState) -> Optional[PullKey]:
+    """The pull request a question names, spelled as the reports' pull requests are."""
+    return (q.pull[0].lower(), q.pull[1]) if q.pull else None
+
+
 def waiting_merge_pull(q: QuestionState) -> Optional[PullKey]:
     """The pull request a waiting merge question is about."""
-    if q.state not in _WAITING or not (q.is_merge and q.pull):
-        return None
-    return q.pull[0].lower(), q.pull[1]
+    return question_pull(q) if q.state in _WAITING and q.is_merge else None
+
+
+def merged_by_report(facts: list[WorkFacts]) -> set[PullKey]:
+    """The pull requests that any Work's report says are on main."""
+    return {(p.repo, p.number) for f in facts for p in f.pulls.found if p.stage == "main"}
 
 
 def _question_needs(
@@ -278,12 +294,10 @@ def _review_needs(f: WorkFacts, merged: set[PullKey], inp: Inputs) -> list[tuple
 
 
 def _stored(f: WorkFacts) -> Optional[re.Pattern]:
-    """Matches a line that names something the Work already stores."""
-    names = [
-        rf"{one.body.get('number')}(?!\d)"
-        for one in f.reading.items
-        if f.reading.state == "read" and one.kind == "question"
-    ]
+    """Matches a line that names something the Work stores and that still stands."""
+    # A finished question asks nothing, so a line that names it is a new ask
+    standing = _WAITING | {"yes_given"}
+    names = [rf"{q.number}(?!\d)" for q in f.questions if q.state in standing]
     if f.card.state in ("waiting", "choice_open"):
         names.append(r"card(?!\w)")
     names += [rf"step {step.number}(?!\d)" for step in _due_steps(f)]
@@ -306,7 +320,13 @@ def open_unstored_lines(f: WorkFacts) -> dict[str, dict]:
         text = "" if send else as_str(one.get("text"))
         if (send and message_asked) or (stored and stored.search(text)):
             continue
-        found[as_str(one.get("id")) or f"line-{index}"] = one
+        ref = name = as_str(one.get("id")) or f"line-{index}"
+        copy = 1
+        # Two different asks under one id are both kept
+        while name in found and found[name].get("text") != one.get("text"):
+            copy += 1
+            name = f"{ref}-{copy}"
+        found[name] = one
     return found
 
 
@@ -345,7 +365,7 @@ def _prompt_need(f: WorkFacts, now: datetime) -> Need:
         act="Its lead waits at a prompt",
         at=as_dict(f.work.get("needs_you")).get("at"),
         goes_to="Open its session and answer",
-        confirmed=not as_dict(f.work.get("lead")).get("note"),
+        confirmed=not _noted(f),
     )
 
 
@@ -402,7 +422,7 @@ def _order(needs: list[Need]) -> list[Need]:
 
 
 def needs_for(facts: list[WorkFacts], inp: Inputs) -> list[Need]:
-    merged = {(p.repo, p.number) for f in facts for p in f.pulls.found if p.stage == "main"}
+    merged = merged_by_report(facts)
     alone: list[Need] = []
     reviews: list[tuple[PullKey, Need]] = []
     asked: list[tuple[Optional[PullKey], Need]] = []

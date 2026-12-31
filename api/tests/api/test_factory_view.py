@@ -3,6 +3,7 @@
 # A fixture imported by name is shadowed by each test argument
 # ruff: noqa: F401, F811
 import asyncio
+import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -18,6 +19,7 @@ from tests.api.factory_fixtures import (
     FIND,
     NOW,
     Gate,
+    board,
     board_ran,
     clock,
     entry,
@@ -212,6 +214,15 @@ def test_a_board_answer_that_cannot_be_used_is_a_failure(factory_client, fake_ru
     fake_run.answers[BOARD] = answer
     body = settled(factory_client)
     assert body["works"] is None and unread(body, "board") == [why]
+
+
+def test_a_board_in_another_format_opens_no_record(factory_client, fake_run, monkeypatch):
+    asked = []
+    monkeypatch.setattr(factory_sources.factory_record, "cached_record", asked.append)
+    fake_run.answers[BOARD] = ran(json.dumps({**board(work(KEY)), "v": 2}))
+    body = settled(factory_client)
+    assert body["works"] is None and body["rows"] == [] and asked == []
+    assert unread(body, "board") == ["the board's format is not one this page knows"]
 
 
 def test_manager_find_exit_7_is_stopped_and_exit_3_runs(factory_client, fake_run, clock):
