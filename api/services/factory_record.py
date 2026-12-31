@@ -102,20 +102,26 @@ def _rows(path: Path) -> list[Item]:
 
 
 def _read(path: Path, mark: tuple) -> Reading:
-    """Raises OperationalError when a writer holds the file."""
+    """Raises OperationalError, a failure that may pass without the file changing."""
     if mark[0] is None:
         return Reading(state="none")
     changed_at = _changed_at(mark)
     try:
         return Reading(state="read", items=_rows(path), changed_at=changed_at)
+    except sqlite3.OperationalError:
+        raise
     except (_Unreadable, sqlite3.Error, TypeError, ValueError, RecursionError) as error:
-        if isinstance(error, sqlite3.OperationalError) and _busy(error):
-            raise
         return Reading(state="not_read", why=str(error), changed_at=changed_at)
 
 
 def _busy(error: sqlite3.OperationalError) -> bool:
     return "locked" in str(error) or "busy" in str(error)
+
+
+def _failed(error: sqlite3.OperationalError | OSError) -> Reading:
+    if isinstance(error, OSError):
+        return Reading(state="not_read", why=error.strerror or str(error))
+    return Reading(state="not_read", why="busy" if _busy(error) else str(error))
 
 
 def _no_path() -> Reading:
@@ -128,10 +134,8 @@ def read_record(key: str) -> Reading:
         return _no_path()
     try:
         return _read(path, stamp(path))
-    except sqlite3.OperationalError:
-        return Reading(state="not_read", why="busy")
-    except OSError as error:
-        return Reading(state="not_read", why=error.strerror or str(error))
+    except (sqlite3.OperationalError, OSError) as error:
+        return _failed(error)
 
 
 def cached_record(key: str) -> Reading:
@@ -144,10 +148,13 @@ def cached_record(key: str) -> Reading:
         if kept and kept[0] == mark:
             return kept[1]
         reading = _read(path, mark)
-    except sqlite3.OperationalError:
-        return kept[1] if kept else Reading(state="not_read", why="busy")
+    except sqlite3.OperationalError as error:
+        # Only a reading of the record stands in: a kept none or not_read may no longer be true
+        if _busy(error) and kept and kept[1].state == "read":
+            return kept[1]
+        return _failed(error)
     except OSError as error:
-        return Reading(state="not_read", why=error.strerror or str(error))
+        return _failed(error)
     _cache[path] = (mark, reading)
     return reading
 

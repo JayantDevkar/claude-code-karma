@@ -9,10 +9,9 @@ from contextlib import closing
 
 from services import factory_record
 from services.factory_record import cached_record, read_record, record_path, stamp
-from tests.api.factory_fixtures import factory_home, item, make_record
+from tests.api.factory_fixtures import SESSION_ID, factory_home, item, make_record
 
 KEY = "ZQX-104"
-SESSION = "5e1ead00-0000-4000-8000-0000000000a1"
 INSERT = (
     "INSERT INTO item(id,kind,v,at,role,session,line,body) "
     "VALUES('0009','need',1,'2026-12-30T11:00:00.000Z','lead',?,'',?)"
@@ -40,7 +39,7 @@ def test_reads_known_kinds_in_order(factory_home):
         "0003",
         "tool",
         "go",
-        SESSION,
+        SESSION_ID,
     )
     assert approved.at == "2026-12-30T10:02:00.000Z" and approved.body == {"sent_at": "t"}
 
@@ -106,7 +105,7 @@ def test_item_of_a_newer_version_is_not_read(factory_home):
 def test_body_that_is_not_an_object_is_not_read(factory_home):
     path = make_record(factory_home, KEY, [])
     with closing(sqlite3.connect(path)) as con, con:
-        con.execute(INSERT, (SESSION, "[]"))
+        con.execute(INSERT, (SESSION_ID, "[]"))
     got = read_record(KEY)
     assert got.state == "not_read" and got.why
 
@@ -143,7 +142,7 @@ def test_commit_in_the_wal_is_seen_while_a_writer_stays_open(factory_home):
     main = os.stat(path)
     writer = sqlite3.connect(path)  # stays open, so nothing is checkpointed
     try:
-        writer.execute(INSERT, (SESSION, "{}"))
+        writer.execute(INSERT, (SESSION_ID, "{}"))
         writer.commit()
         after = os.stat(path)
         assert (after.st_size, after.st_mtime_ns) == (main.st_size, main.st_mtime_ns)
@@ -196,7 +195,7 @@ def test_changed_at_is_the_newer_of_file_and_wal(factory_home):
     wal = path.with_name(path.name + "-wal")
     writer = sqlite3.connect(path)
     try:
-        writer.execute(INSERT, (SESSION, "{}"))
+        writer.execute(INSERT, (SESSION_ID, "{}"))
         writer.commit()
         os.utime(path, (1_000, 1_000))
         os.utime(wal, (2_000, 2_000))
@@ -220,3 +219,40 @@ def test_reading_alone_does_not_move_changed_at(factory_home):
     os.utime(path, (1_000, 1_000))
     assert cached_record(KEY).changed_at == 1_000
     assert cached_record(KEY).changed_at == 1_000
+
+
+def test_lock_after_a_none_reading_is_not_read(factory_home, monkeypatch):
+    assert cached_record(KEY).state == "none"
+    make_record(factory_home, KEY, [item("entry")])
+    monkeypatch.setattr(factory_record.sqlite3, "connect", _locked)
+    got = cached_record(KEY)
+    assert (got.state, got.why) == ("not_read", "busy")
+
+
+def test_lock_after_a_not_read_reading_says_busy(factory_home, monkeypatch):
+    path = make_record(factory_home, KEY, [item("entry")], user_version=2)
+    assert cached_record(KEY).state == "not_read"
+    monkeypatch.setattr(factory_record.sqlite3, "connect", _locked)
+    os.utime(path, ns=(1, 1))
+    assert cached_record(KEY).why == "busy"
+
+
+def _unopenable(*args, **kwargs):
+    raise sqlite3.OperationalError("unable to open database file")
+
+
+def test_passing_failure_is_tried_again(factory_home, monkeypatch):
+    make_record(factory_home, KEY, [item("entry")])
+    with monkeypatch.context() as patch:
+        patch.setattr(factory_record.sqlite3, "connect", _unopenable)
+        for got in (cached_record(KEY), read_record(KEY)):
+            assert (got.state, got.why) == ("not_read", "unable to open database file")
+    assert cached_record(KEY).state == "read"
+
+
+def test_unreadable_content_stays_cached(factory_home, monkeypatch):
+    make_record(factory_home, KEY, [item("entry", v=2)])
+    cached_record(KEY)  # the first read may leave an empty -wal behind
+    first = cached_record(KEY)
+    monkeypatch.setattr(factory_record.sqlite3, "connect", _unopenable)
+    assert first.state == "not_read" and cached_record(KEY) is first
