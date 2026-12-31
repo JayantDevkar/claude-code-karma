@@ -156,9 +156,14 @@ def _card_needs(f: WorkFacts, now: datetime) -> list[Need]:
     ]
 
 
-def _step_needs(f: WorkFacts, now: datetime) -> list[Need]:
+def _due_steps(f: WorkFacts) -> list[Step]:
+    """The steps that are items of their own: a waiting card holds its steps inside it."""
     if f.card.state == "waiting":
         return []
+    return [step for step in f.steps if step.state == "open" and step.when == "now"]
+
+
+def _step_needs(f: WorkFacts, now: datetime) -> list[Need]:
     return [
         _need(
             f=f,
@@ -170,8 +175,7 @@ def _step_needs(f: WorkFacts, now: datetime) -> list[Need]:
             at=_entry_at(f) if step.listed_again else step.since,
             goes_to="Do it, then tell the manager",
         )
-        for step in f.steps
-        if step.state == "open" and step.when == "now"
+        for step in _due_steps(f)
     ]
 
 
@@ -268,7 +272,7 @@ def _stored(f: WorkFacts) -> Optional[re.Pattern]:
     ]
     if f.card.state in ("waiting", "choice_open"):
         names.append(r"card(?!\w)")
-    names += [rf"step {step.number}(?!\d)" for step in f.steps if step.state == "open"]
+    names += [rf"step {step.number}(?!\d)" for step in _due_steps(f)]
     if not names:
         return None
     return re.compile(rf"(?<![\w-]){re.escape(f.key)} (?:{'|'.join(names)})")

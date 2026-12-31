@@ -691,11 +691,22 @@ def test_line_naming_nothing_stored_is_its_own_item(text, held):
     assert "unstored" in [n.kind for n in got]
 
 
-@pytest.mark.parametrize("when", ["now", "after"])
-def test_line_naming_an_open_step_is_stored(when):
-    held = record(entry(("Turn", when)), approved())
+def test_line_naming_a_step_that_is_an_item_is_stored():
+    held = record(entry(("Turn", "now")), approved())
+    got = one_need(work(KEY, lines=[line(f"Do {KEY} step 1 please")]), records={KEY: held})
+    assert got.kind == "step"
+
+
+def test_line_naming_an_after_step_is_shown():
+    held = record(entry(("Turn", "after")), approved())
+    got = one_need(work(KEY, lines=[line(f"Do {KEY} step 1 now?")]), records={KEY: held})
+    assert (got.kind, got.act) == ("unstored", f"Do {KEY} step 1 now?")
+
+
+def test_line_naming_a_step_inside_a_waiting_card_is_shown():
+    held = record(entry(("Turn", "now")))
     got = needs(work(KEY, lines=[line(f"Do {KEY} step 1 please")]), records={KEY: held})
-    assert "unstored" not in [n.kind for n in got]
+    assert [n.kind for n in got] == ["card", "unstored"]
 
 
 @pytest.mark.parametrize("state", [None, "later", "", 3, ["open"]])
