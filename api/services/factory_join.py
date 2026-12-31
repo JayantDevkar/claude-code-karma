@@ -34,6 +34,7 @@ from services.factory_needs import (
     host_state,
     needs_for,
     open_unstored_lines,
+    waiting_merge_pull,
     work_facts,
     wrote_recently,
 )
@@ -218,10 +219,10 @@ def _board_entries(inp: Inputs) -> list[NotRead]:
     elif age > BOARD_MAX_AGE:
         whys.append(f"last read {int(age)} s ago")
     problems = value.get("problems", [])
-    if isinstance(problems, list):
-        whys += [line for line in problems if isinstance(line, str)]
-    else:
-        whys.append("its problems could not be read")
+    lines = problems if isinstance(problems, list) else [None]
+    whys += [line for line in lines if isinstance(line, str)]
+    if not all(isinstance(line, str) for line in lines):
+        whys.append("a board problem could not be read")
     if not isinstance(value.get("works"), list):
         whys.append("its list of Works could not be read")
     if _open_works(inp)[1]:
@@ -240,11 +241,19 @@ def _needs_unread(work: dict) -> str:
     return ""
 
 
+def _asks_unread(work: dict) -> bool:
+    needs_you = as_dict(work.get("needs_you"))
+    lines = needs_you.get("lines", [])
+    return not isinstance(lines, list) or not all(isinstance(one, dict) for one in lines)
+
+
 def _work_entries(f: WorkFacts) -> list[NotRead]:
     found = []
     why = _needs_unread(f.work)
     if why:
         found.append(NotRead(source="needs", work_key=f.key, why=why))
+    if _asks_unread(f.work):
+        found.append(NotRead(source="needs", work_key=f.key, why="its asks could not be read"))
     if f.reading.state == "not_read":
         found.append(NotRead(source="record", work_key=f.key, why=f.reading.why or "not read"))
     found += [NotRead(source="record", work_key=f.key, why=bad) for bad in f.pulls.bad]
@@ -255,16 +264,23 @@ def _work_entries(f: WorkFacts) -> list[NotRead]:
 
 
 def _host_entries(facts: list[WorkFacts], inp: Inputs) -> list[NotRead]:
-    found = []
-    for need in needs_for(facts, inp):
-        if need.kind != "review" or need.pr is None:
-            continue
-        source = inp.hosts.get((need.pr.repo, need.pr.number))
-        failed = source.why if source else ""
-        if failed or need.pr.state == "not_read":
-            why = f"{need.pr.repo}#{need.pr.number}: {failed or 'state not read'}"
-            found.append(NotRead(source="code host", work_key=need.work_key, why=why))
-    return found
+    """One entry for each pull request the view asked about and got no reliable answer on."""
+    merged = {(p.repo, p.number) for f in facts for p in f.pulls.found if p.stage == "main"}
+    found: dict[tuple[str, int], NotRead] = {}
+    for f in sorted(facts, key=lambda one: one.key):
+        asked = [(p.repo, p.number) for p in f.pulls.found if p.stage == "pull request"]
+        asked += filter(None, map(waiting_merge_pull, f.questions))
+        for key in asked:
+            if key in merged or key in found:
+                continue
+            source = inp.hosts.get(key)
+            failed = source.why if source else ""
+            state, shown = host_state(key, inp)
+            # A merged or closed answer is read, though it is neither draft nor open
+            if failed or (shown == "not_read" and state not in ("MERGED", "CLOSED")):
+                why = f"{key[0]}#{key[1]}: {failed or 'state not read'}"
+                found[key] = NotRead(source="code host", work_key=f.key, why=why)
+    return list(found.values())
 
 
 def _ordered(entries: list[NotRead]) -> list[NotRead]:

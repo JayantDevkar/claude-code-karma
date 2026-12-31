@@ -528,7 +528,7 @@ def test_board_with_no_work_has_works_zero():
 
 
 def test_board_with_only_skipped_works_has_a_not_read_entry():
-    held = sourced(board(problems=["ZQX-104 was skipped", 5]))
+    held = sourced(board(problems=["ZQX-104 was skipped"]))
     view = view_of(board=held)
     assert (view.works, unread(view)) == (0, [("board", None, "ZQX-104 was skipped")])
 
@@ -544,7 +544,7 @@ def test_a_board_entry_that_is_no_work_is_said_once():
     ("value", "why"),
     [
         ({}, "its list of Works could not be read"),
-        ({"works": [], "problems": "zqx"}, "its problems could not be read"),
+        ({"works": [], "problems": "zqx"}, "a board problem could not be read"),
     ],
 )
 def test_a_board_part_that_is_no_list_is_not_read(value, why):
@@ -770,3 +770,100 @@ def test_the_view_never_carries_the_words_of_an_act_or_a_message():
     view = view_of(*works, records=records)
     assert view.needs and view.resting.unchecked
     assert secret not in view.model_dump_json()
+
+
+ASKS_UNREAD = ("needs", "ZQX-104", "its asks could not be read")
+
+
+def with_lines(lines) -> dict:
+    one = work("ZQX-104")
+    one["needs_you"]["lines"] = lines
+    return one
+
+
+@pytest.mark.parametrize("lines", ["zqx", None, {"a": 1}, ["zqx"], [None, 5]])
+def test_asks_that_cannot_be_read_are_not_read(lines):
+    view = view_of(with_lines(lines))
+    assert unread(view) == [ASKS_UNREAD]
+    assert view.resting.works_not_read == 1
+
+
+def test_a_needs_block_with_no_lines_key_is_read():
+    one = work("ZQX-104")
+    del one["needs_you"]["lines"]
+    assert view_of(one).not_read == []
+
+
+@pytest.mark.parametrize("problems", [[5], [None, {}], "zqx", None])
+def test_a_board_problem_that_is_no_text_is_not_read(problems):
+    held = sourced({"works": [], "problems": problems})
+    got = unread(view_of(board=held))
+    assert got == [("board", None, "a board problem could not be read")]
+
+
+def test_a_readable_board_problem_is_kept_beside_an_unreadable_one():
+    held = sourced({"works": [], "problems": ["zqx skipped", 5, 6]})
+    assert [one[2] for one in unread(view_of(board=held))] == [
+        "a board problem could not be read",
+        "zqx skipped",
+    ]
+
+
+def merge_question(number=7, **body) -> dict:
+    pull = {"repo": "acme/zqx-app", "number": number}
+    return item("question", number=1, ask="Merge?", act={"kind": "merge"}, pull=pull, **body)
+
+
+def host_entries(*dicts, hosts=None) -> list[tuple]:
+    view = view_of(work("ZQX-104"), records={"ZQX-104": read(*dicts)}, hosts=hosts or {})
+    return [one for one in unread(view) if one[0] == "code host"]
+
+
+def named(why="state not read") -> list[tuple]:
+    return [("code host", "ZQX-104", f"acme/zqx-app#7: {why}")]
+
+
+def test_a_closed_pull_request_whose_refresh_failed_is_listed_at_once():
+    hosts = {PULL: sourced(host("CLOSED"), 10, why="exited 1")}
+    assert host_entries(entry(), pr(), hosts=hosts) == named("exited 1")
+
+
+@pytest.mark.parametrize(
+    "held",
+    [answered("CLOSED"), answered("MERGED"), answered("MERGED", age=90_000)],
+    ids=["closed", "merged", "merged long ago"],
+)
+def test_a_pull_request_the_host_says_is_over_is_read(held):
+    assert host_entries(entry(), pr(), hosts={PULL: held}) == []
+
+
+@pytest.mark.parametrize(
+    ("hosts", "expected"),
+    [
+        ({}, named()),
+        ({PULL: Sourced(why="exited 1")}, named("exited 1")),
+        ({PULL: answered(age=241)}, named()),
+        ({PULL: answered()}, []),
+    ],
+    ids=["absent", "failed", "old", "answered"],
+)
+def test_the_pull_request_of_a_waiting_merge_question_is_listed(hosts, expected):
+    assert host_entries(entry(), merge_question(), hosts=hosts) == expected
+
+
+def test_a_pull_request_named_by_a_report_and_a_question_is_listed_once():
+    assert host_entries(entry(), pr(), merge_question()) == named()
+
+
+def test_an_answered_merge_question_names_no_pull_request():
+    done = item("settled", ref="0002")
+    assert host_entries(entry(), merge_question(), done) == []
+
+
+def test_a_pull_request_merged_by_report_is_never_listed():
+    records = {
+        "ZQX-104": read(entry(), merge_question(), pr()),
+        "ZQX-105": read(entry(), pr("main")),
+    }
+    view = view_of(work("ZQX-104"), work("ZQX-105"), records=records)
+    assert view.not_read == []

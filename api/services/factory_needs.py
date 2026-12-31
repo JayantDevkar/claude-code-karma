@@ -197,6 +197,13 @@ def host_state(key: PullKey, inp: Inputs) -> tuple[str, str]:
     return state, "draft" if draft else "open"
 
 
+def waiting_merge_pull(q: QuestionState) -> Optional[PullKey]:
+    """The pull request a waiting merge question is about."""
+    if q.state not in _WAITING or not (q.is_merge and q.pull):
+        return None
+    return q.pull[0].lower(), q.pull[1]
+
+
 def _question_needs(
     f: WorkFacts, merged: set[PullKey], inp: Inputs
 ) -> list[tuple[Optional[PullKey], Need]]:
@@ -205,7 +212,7 @@ def _question_needs(
     for q in f.questions:
         if q.state not in _WAITING:
             continue
-        pull = (q.pull[0].lower(), q.pull[1]) if q.is_merge and q.pull else None
+        pull = waiting_merge_pull(q)
         if pull and (pull in merged or host_state(pull, inp)[0] == "MERGED"):
             continue
         handle = f"{f.key} {q.number}"
