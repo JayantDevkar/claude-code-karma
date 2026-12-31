@@ -11,6 +11,7 @@ vi.mock('$app/environment', () => ({ browser: true }));
 
 const { default: ConversationView } =
 	await import('$lib/components/conversation/ConversationView.svelte');
+const { keyboardOverrides } = await import('$lib/stores/keyboardOverrides');
 const { clearTabResourceCache } = await import('$lib/components/conversation/tabData');
 
 const UUID = 'abcdef12-0000-0000-0000-000000000000';
@@ -68,10 +69,10 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-async function open(query: string, session = entity) {
+async function open(query: string, session = entity, sessionUuid?: string) {
 	window.history.replaceState(null, '', `${PATH}${query}`);
 	const view = render(ConversationView, {
-		props: { entity: session, encodedName: '-x-ferry', sessionSlug: 'ferry' }
+		props: { entity: session, encodedName: '-x-ferry', sessionSlug: 'ferry', sessionUuid }
 	});
 	if (query.includes('tab=timeline') && !query.includes('view=log')) {
 		await waitFor(() => expect(view.container.querySelector('[data-turn-id]')).toBeTruthy());
@@ -126,6 +127,81 @@ describe('the session page around the conversation', () => {
 		await go(/Overview/);
 		await go(/Event log/);
 		expect(box().value).toBe('push');
+	});
+
+	it('gives Cmd+K back to the command menu when the Event log is left', async () => {
+		const view = await open('?tab=timeline');
+		const go = async (name: RegExp) => {
+			await fireEvent.focus(view.getByRole('tab', { name }));
+			await wait(50);
+		};
+		expect(keyboardOverrides.getCtrlKOverride()).toBeNull();
+		await go(/Event log/);
+		expect(keyboardOverrides.getCtrlKOverride()).not.toBeNull();
+		await go(/Conversation/);
+		expect(keyboardOverrides.getCtrlKOverride()).toBeNull();
+		await go(/Event log/);
+		expect(keyboardOverrides.getCtrlKOverride()).not.toBeNull();
+	});
+
+	it('gives the Event log no new events while another tab is open', async () => {
+		live = { status: 'active', session_id: UUID };
+		localStorage.setItem('claude-code-karma-tail-events', 'false');
+		const view = await open('?tab=log');
+		const cards = () => view.container.querySelectorAll('[data-event-index]').length;
+		await waitFor(() => expect(cards()).toBe(events.length));
+		await fireEvent.focus(view.getByRole('tab', { name: /Conversation/ }));
+		const turns = () => view.container.querySelectorAll('[data-turn-id]').length;
+		await waitFor(() => expect(turns()).toBe(4));
+		const before = events.length;
+		events.push(prompt('late'));
+		try {
+			await waitFor(() => expect(turns()).toBe(5), { timeout: 5000 });
+			expect(cards()).toBe(before);
+			await fireEvent.focus(view.getByRole('tab', { name: /Event log/ }));
+			await waitFor(() => expect(cards()).toBe(before + 1));
+		} finally {
+			events.pop();
+		}
+	});
+
+	it('starts another tab at its top when the bar is pinned, and leaves it alone when not', async () => {
+		const view = await open('?tab=timeline');
+		const root = view.container.querySelector<HTMLElement>('[data-tab-bar]')!.parentElement!;
+		const scroll = vi.fn();
+		window.scrollBy = scroll as unknown as typeof window.scrollBy;
+		const at = (top: number) => (root.getBoundingClientRect = () => ({ top }) as DOMRect);
+		at(-900);
+		await fireEvent.focus(view.getByRole('tab', { name: /Overview/ }));
+		await wait(20);
+		expect(scroll).toHaveBeenLastCalledWith({ top: -956, behavior: 'instant' });
+		await fireEvent.focus(view.getByRole('tab', { name: /Conversation/ }));
+		await wait(100);
+		scroll.mockClear();
+		at(300);
+		await fireEvent.focus(view.getByRole('tab', { name: /Overview/ }));
+		await wait(20);
+		expect(scroll).not.toHaveBeenCalled();
+	});
+
+	it('says that a subagent works only while its parent lists it as running', async () => {
+		const agent = {
+			...entity,
+			agent_id: 'a1',
+			is_subagent: true,
+			context: 'subagent',
+			parent_session_uuid: UUID
+		} as unknown as SessionDetail;
+		const WORKING = 'Claude is working…';
+		live = { status: 'active', session_id: UUID, subagents: {} };
+		await open('?tab=timeline', agent, UUID);
+		await wait(50);
+		expect(document.body.textContent).not.toContain(WORKING);
+		cleanup();
+		clearTabResourceCache();
+		live.subagents = { a1: { agent_id: 'a1', status: 'running' } } as never;
+		await open('?tab=timeline', agent, UUID);
+		await waitFor(() => expect(document.body.textContent).toContain(WORKING));
 	});
 
 	it('keeps Files in the bar only when the session touched a file', async () => {

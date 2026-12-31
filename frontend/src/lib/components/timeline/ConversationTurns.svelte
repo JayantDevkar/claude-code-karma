@@ -33,6 +33,7 @@
 		formatOffset,
 		formatSpan,
 		groupTurns,
+		isInterruption,
 		promptLine,
 		promptRows,
 		repliesFrom,
@@ -81,7 +82,7 @@
 		onFocused
 	}: Props = $props();
 
-	// Below the sticky top bar; a turn counts as read once its top is this far under it
+	// Where a turn lands when its scroll margin, below the pinned bars, cannot be read
 	const TOP = 68;
 
 	// A notice once shown stays, though a later reply marks its error healed
@@ -414,6 +415,7 @@
 					{@const newest = turn.id === newestId}
 					{@const unfinished = newest && (running || !!waitingFor)}
 					{@const shown = replies(turn)}
+					{@const stopped = [...turn.steps, ...turn.trailing].some(isInterruption)}
 					<article
 						class="turn"
 						data-turn-id={turn.id}
@@ -500,6 +502,8 @@
 						{:else}
 							{#if waitingFor && newest}
 								<p class="quiet">Claude stopped to ask you something first.</p>
+							{:else if turn.prompt && !unfinished && stopped}
+								<p class="quiet">You interrupted Claude.</p>
 							{:else if turn.prompt && !unfinished}
 								<p class="quiet">
 									No answer to show. Karma leaves out replies of 50 characters or
@@ -510,8 +514,9 @@
 						<!-- Tool calls after the last reply mean a later, short one may have been left out -->
 						{#if shown.length && !unfinished && turn.trailing.some((e) => e.metadata?.tool_id)}
 							<p class="quiet later">
-								Claude worked on after this reply. A short closing reply is not
-								kept.
+								{stopped
+									? 'You interrupted Claude.'
+									: 'Claude worked on after this reply. A short closing reply is not kept.'}
 							</p>
 						{/if}
 
@@ -603,7 +608,7 @@
 		max-width: 900px;
 		margin-inline: auto;
 		padding: 0 4px;
-		scroll-margin-top: 68px;
+		scroll-margin-top: calc(var(--pinned, 56px) + 12px);
 		content-visibility: auto;
 		contain-intrinsic-size: auto 500px;
 	}
@@ -770,9 +775,9 @@
 			display: block;
 		}
 
-		/* The sticky picker stands under the top bar */
+		/* The sticky picker stands under the pinned bars */
 		.turn {
-			scroll-margin-top: 124px;
+			scroll-margin-top: calc(var(--pinned, 56px) + 68px);
 		}
 	}
 

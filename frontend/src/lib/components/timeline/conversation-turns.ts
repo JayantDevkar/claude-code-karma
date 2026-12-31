@@ -34,6 +34,11 @@ export function isTurnNotice(event: TimelineEvent, shown?: ReadonlySet<string>):
 	return event.event_type === 'api_error' && !event.metadata?.healed;
 }
 
+/** You pressed Esc while Claude worked. */
+export function isInterruption(event: TimelineEvent): boolean {
+	return event.event_type === 'system_notice' && event.metadata?.kind === 'interrupted';
+}
+
 function buildTurn(
 	prompt: TimelineEvent | null,
 	body: TimelineEvent[],
@@ -250,7 +255,12 @@ export function waitingCalls(
 		return pending.filter((e) => tool(e) === 'ExitPlanMode').slice(-1);
 	}
 	if (waitingFor === 'permission') {
-		return pending.filter((e) => !['AskUserQuestion', 'ExitPlanMode'].includes(tool(e)));
+		// A launch stays unfinished while its subagent runs, and it is the subagent that asks
+		return pending.filter(
+			(e) =>
+				e.event_type !== 'subagent_spawn' &&
+				!['AskUserQuestion', 'ExitPlanMode'].includes(tool(e))
+		);
 	}
 	return [];
 }

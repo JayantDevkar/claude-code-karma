@@ -167,13 +167,13 @@ describe('waitingCalls', () => {
 		expect(waitingCalls(undefined, 'question')).toEqual([]);
 	});
 
-	it('counts a pending call of any event type', () => {
+	it('counts a pending call of any event type, but not the launch of a running subagent', () => {
 		const calls = [
 			ev('skill_invocation', { tool_name: 'Skill', tool_id: 's' }),
-			ev('subagent_spawn', { tool_name: 'Agent', tool_id: 'a' }),
 			ev('message', { tool_name: 'SendMessage', tool_id: 'm' })
 		];
-		const [t] = groupTurns([ev('prompt'), ...calls]);
+		const spawn = ev('subagent_spawn', { tool_name: 'Agent', tool_id: 'a' });
+		const [t] = groupTurns([ev('prompt'), spawn, ...calls]);
 		expect(waitingCalls(t, 'permission')).toEqual(calls);
 	});
 });

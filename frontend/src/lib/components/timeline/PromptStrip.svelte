@@ -106,11 +106,13 @@
 		if (!rail || !card || !mark) return;
 		const at = mark.getBoundingClientRect();
 		const height = card.offsetHeight;
+		// The rail starts where the pinned bars end
+		const least = rail.getBoundingClientRect().top;
 		const top = Math.min(
-			Math.max(at.top + MARK / 2 - height / 2, 8),
+			Math.max(at.top + MARK / 2 - height / 2, least),
 			window.innerHeight - height - 8
 		);
-		cardTop = top - rail.getBoundingClientRect().top;
+		cardTop = top - least;
 	}
 
 	function hide() {
@@ -342,9 +344,9 @@
 
 <style>
 	.prompts {
-		/* Below the sticky top bar (56px) */
+		/* Below the top bar (56px), and the tab bar where there is one */
 		position: sticky;
-		top: 56px;
+		top: var(--pinned, 56px);
 		align-self: start;
 		z-index: 6;
 		min-width: 0;
@@ -592,7 +594,7 @@
 	}
 
 	@container turns (max-width: 900px) {
-		/* Stays under the top bar, so any prompt is one choice away */
+		/* Stays under the pinned bars, so any prompt is one choice away */
 		.prompts {
 			padding: 8px 0;
 			background: var(--bg-base);

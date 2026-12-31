@@ -33,7 +33,11 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import { TimelineRail, ConversationTurns } from '$lib/components/timeline/index';
-	import type { Place, WaitingFor } from '$lib/components/timeline/conversation-turns';
+	import {
+		isInterruption,
+		type Place,
+		type WaitingFor
+	} from '$lib/components/timeline/conversation-turns';
 	import { setSessionUuid } from '$lib/context/session';
 	import SummaryStrip, { type SummaryCell } from './SummaryStrip.svelte';
 	import { ToolsChart } from '$lib/components/charts/index';
@@ -741,10 +745,30 @@
 	let primaryTabs = $derived(tabDefs.filter((t) => barTabs.includes(t.value)));
 	let secondaryTabs = $derived(tabDefs.filter((t) => !barTabs.includes(t.value)));
 	let activeTab = $state('overview');
+	// Heights in px: the page's own top bar, and the tab bar with 8px above and below it
+	const TOP_BAR = 56;
+	const TAB_BAR = 62;
 	let logOpened = $state(false);
 	$effect(() => {
 		if (activeTab === 'log' && !logOpened) logOpened = true;
 	});
+	// While another tab is open the kept log gets no new events, so a poll does not redraw it
+	let logSeen: TimelineEvent[] = [];
+	const logEvents = $derived(activeTab === 'log' ? (logSeen = timelineEvents) : logSeen);
+
+	let tabBarEl = $state<HTMLElement | null>(null);
+	// The tabs share the page's scroll, so one opened from the pinned bar would start midway.
+	// Conversation is left out: it goes back to the reader's place by itself
+	async function toTabStart(tab: string) {
+		if (tab === 'timeline') return;
+		await tick();
+		const above = (tabBarEl?.parentElement?.getBoundingClientRect().top ?? 0) - TOP_BAR;
+		if (tabBarEl && above < 0) window.scrollBy({ top: above, behavior: 'instant' });
+	}
+	function openTab(tab: string) {
+		activeTab = tab;
+		toTabStart(tab);
+	}
 	// Analytics tab: 'own' is the session's own work, 'total' adds every subagent
 	let analyticsScope = $state<'own' | 'total'>('own');
 	// An event the Overview asked the conversation to scroll to, by its timestamp
@@ -770,7 +794,7 @@
 	// The live record can miss an interruption and go on as `idle`; the transcript has it
 	const interrupted = $derived.by(() => {
 		const last = timelineEvents.at(-1);
-		return last?.event_type === 'system_notice' && last.metadata?.kind === 'interrupted';
+		return !!last && isInterruption(last);
 	});
 	// Claude is still on the newest turn; `idle` is a turn that has been quiet for 30 seconds
 	const turnRunning = $derived.by(() => {
@@ -778,8 +802,8 @@
 		if (!isSubagentSession(entity)) {
 			return ['starting', 'active', 'idle', 'waiting'].includes(liveStatus.status);
 		}
-		const agent = liveStatus.subagents?.[entity.agent_id];
-		return !agent || agent.status === 'running';
+		// Only a listed agent is known to run; the parent often goes on after it
+		return liveStatus.subagents?.[entity.agent_id]?.status === 'running';
 	});
 	// A subagent page polls its parent's status, which says nothing about this agent
 	const waitingFor = $derived<WaitingFor | null>(
@@ -1304,92 +1328,107 @@
 
 		<!-- Tabs -->
 		{#if tabsReady}
-			<Tabs.Root bind:value={activeTab} class="space-y-6">
+			<!-- --pinned: the top bar and this one, for what sticks or lands below them -->
+			<Tabs.Root
+				bind:value={activeTab}
+				onValueChange={toTabStart}
+				class="space-y-6"
+				style="--pinned: {TOP_BAR + TAB_BAR}px"
+			>
 				<div
-					class="flex items-center gap-1 p-1 bg-[var(--bg-subtle)] rounded-lg w-fit mx-auto border border-[var(--border)] max-w-full"
+					bind:this={tabBarEl}
+					data-tab-bar
+					class="sticky z-30 -mt-2 mb-4 pt-2 bg-[var(--bg-base)]"
+					style="top: {TOP_BAR}px; height: {TAB_BAR}px"
 				>
-					<Tabs.List
-						bind:ref={tabListEl}
-						class="flex items-center gap-1 min-w-0 overflow-x-auto"
+					<div
+						class="flex items-center gap-1 p-1 bg-[var(--bg-subtle)] rounded-lg w-fit mx-auto border border-[var(--border)] max-w-full"
 					>
-						{#each primaryTabs as tab (tab.value)}
-							<TabsTrigger
-								value={tab.value}
-								icon={smUp.current ? tab.icon : undefined}
-								class="max-sm:px-3 {BAR_HIDDEN_BELOW[barTabs.indexOf(tab.value)]}"
-							>
-								{tab.label}
-								{#if tab.badge}
-									<span class="text-xs font-mono text-[var(--text-muted)]"
-										>{tab.badge}</span
-									>
-								{/if}
-							</TabsTrigger>
-						{/each}
-					</Tabs.List>
-					{#if secondaryTabs.length > 0}
-						<DropdownMenu.Root>
-							<DropdownMenu.Trigger
-								class="
+						<Tabs.List
+							bind:ref={tabListEl}
+							class="flex items-center gap-1 min-w-0 overflow-x-auto"
+						>
+							{#each primaryTabs as tab (tab.value)}
+								<TabsTrigger
+									value={tab.value}
+									icon={smUp.current ? tab.icon : undefined}
+									class="max-sm:px-3 {BAR_HIDDEN_BELOW[
+										barTabs.indexOf(tab.value)
+									]}"
+								>
+									{tab.label}
+									{#if tab.badge}
+										<span class="text-xs font-mono text-[var(--text-muted)]"
+											>{tab.badge}</span
+										>
+									{/if}
+								</TabsTrigger>
+							{/each}
+						</Tabs.List>
+						{#if secondaryTabs.length > 0}
+							<DropdownMenu.Root>
+								<DropdownMenu.Trigger
+									class="
 									px-3 py-2 text-sm font-medium rounded-md shrink-0 whitespace-nowrap
 									flex items-center gap-2 transition-all duration-200 ease-out
 									focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-base)]
 									{activeSecondary
-									? 'bg-[var(--bg-base)] text-[var(--text-primary)] shadow-sm'
-									: 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}
+										? 'bg-[var(--bg-base)] text-[var(--text-primary)] shadow-sm'
+										: 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}
 								"
-								aria-label={activeSecondary
-									? `${activeSecondary.label}, more tabs`
-									: 'More tabs'}
-							>
-								{#if activeSecondary}
-									<activeSecondary.icon
-										size={16}
-										strokeWidth={2}
-										class="max-sm:hidden"
-									/>
-									{activeSecondary.label}
-								{:else}
-									<Ellipsis size={16} strokeWidth={2} class="max-sm:hidden" />
-									More
-								{/if}
-								<ChevronDown
-									size={14}
-									strokeWidth={2}
-									class="text-[var(--text-muted)]"
-								/>
-							</DropdownMenu.Trigger>
-							<DropdownMenu.Portal>
-								<DropdownMenu.Content
-									align="end"
-									sideOffset={6}
-									class="z-50 min-w-[200px] rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-1 shadow-lg"
+									aria-label={activeSecondary
+										? `${activeSecondary.label}, more tabs`
+										: 'More tabs'}
 								>
-									{#each secondaryTabs as tab (tab.value)}
-										<DropdownMenu.Item
-											onSelect={() => (activeTab = tab.value)}
-											class="
+									{#if activeSecondary}
+										<activeSecondary.icon
+											size={16}
+											strokeWidth={2}
+											class="max-sm:hidden"
+										/>
+										{activeSecondary.label}
+									{:else}
+										<Ellipsis size={16} strokeWidth={2} class="max-sm:hidden" />
+										More
+									{/if}
+									<ChevronDown
+										size={14}
+										strokeWidth={2}
+										class="text-[var(--text-muted)]"
+									/>
+								</DropdownMenu.Trigger>
+								<DropdownMenu.Portal>
+									<DropdownMenu.Content
+										align="end"
+										sideOffset={6}
+										class="z-50 min-w-[200px] rounded-lg border border-[var(--border)] bg-[var(--bg-base)] p-1 shadow-lg"
+									>
+										{#each secondaryTabs as tab (tab.value)}
+											<DropdownMenu.Item
+												onSelect={() => openTab(tab.value)}
+												class="
 												flex items-center gap-2 px-3 py-2 text-sm rounded-md cursor-pointer select-none outline-none
 												data-highlighted:bg-[var(--bg-muted)] data-highlighted:text-[var(--text-primary)]
 												{activeTab === tab.value
-												? 'text-[var(--text-primary)] font-medium'
-												: 'text-[var(--text-secondary)]'}
+													? 'text-[var(--text-primary)] font-medium'
+													: 'text-[var(--text-secondary)]'}
 											"
-										>
-											<tab.icon size={16} strokeWidth={2} />
-											<span class="flex-1">{tab.label}</span>
-											{#if tab.badge}
-												<span
-													class="text-xs font-mono text-[var(--text-muted)]"
-													>{tab.badge}</span
-												>
-											{/if}
-										</DropdownMenu.Item>
-									{/each}
-								</DropdownMenu.Content>
-							</DropdownMenu.Portal>
-						</DropdownMenu.Root>
-					{/if}
+											>
+												<tab.icon size={16} strokeWidth={2} />
+												<span class="flex-1">{tab.label}</span>
+												{#if tab.badge}
+													<span
+														class="text-xs font-mono text-[var(--text-muted)]"
+														>{tab.badge}</span
+													>
+												{/if}
+											</DropdownMenu.Item>
+										{/each}
+									</DropdownMenu.Content>
+								</DropdownMenu.Portal>
+							</DropdownMenu.Root>
+						{/if}
+					</div>
 				</div>
 
 				<!-- Overview Tab -->
@@ -1405,7 +1444,7 @@
 						tasksDone={tasksArray.filter((t) => t.status === 'completed').length}
 						tasksTotal={tasksArray.length}
 						onNavigate={(tab, at) => {
-							activeTab = tab;
+							openTab(tab);
 							if (at) {
 								focusAt = at;
 							}
@@ -1492,7 +1531,8 @@
 							{@render tabSkeleton('Loading events')}
 						{:else if timelineEvents.length > 0}
 							<TimelineRail
-								events={timelineEvents}
+								events={logEvents}
+								active={activeTab === 'log'}
 								isLive={isCurrentlyLive}
 								running={turnRunning && !waitingFor}
 								{isTailing}

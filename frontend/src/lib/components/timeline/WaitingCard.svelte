@@ -47,8 +47,20 @@
 	}
 </script>
 
+{#snippet act()}
+	<div class="act">
+		{#if terminalSessionId}
+			<TerminalFocusButton sessionId={terminalSessionId} variant="answer" />
+		{:else}
+			<p class="hint">Answer it in the terminal that runs this session.</p>
+		{/if}
+	</div>
+{/snippet}
+
 <section class="waiting-card" aria-label="Waiting on you">
 	<h3 class="kicker">{TITLES[waitingFor]}</h3>
+	<!-- Above the calls: many can be pending at once, and would push it off the screen -->
+	{#if waitingFor === 'permission'}{@render act()}{/if}
 
 	{#if questions.length}
 		{#each questions as q, i (i)}
@@ -82,13 +94,7 @@
 		<p class="hint">What it asks is shown in the terminal.</p>
 	{/if}
 
-	<div class="act">
-		{#if terminalSessionId}
-			<TerminalFocusButton sessionId={terminalSessionId} variant="answer" />
-		{:else}
-			<p class="hint">Answer it in the terminal that runs this session.</p>
-		{/if}
-	</div>
+	{#if waitingFor !== 'permission'}{@render act()}{/if}
 </section>
 
 <style>
@@ -178,6 +184,10 @@
 
 	.act {
 		margin-top: 12px;
+	}
+
+	.act:not(:last-child) {
+		margin-bottom: 12px;
 	}
 
 	@container turns (max-width: 680px) {

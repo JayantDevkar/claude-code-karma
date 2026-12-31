@@ -154,6 +154,40 @@ describe('the whole conversation', () => {
 		expect(v.queryByRole('button', { name: /Answer in terminal/ })).toBeNull();
 	});
 
+	it('puts the way to answer above the pending calls of a permission', () => {
+		const call = (command: string) => tool('Bash', { has_result: undefined, command }, command);
+		const v = view({
+			events: [prompt('Push it'), call('git push'), call('npm test')],
+			waitingFor: 'permission',
+			terminalSessionId: 'abc'
+		});
+		const said = text(v.container.querySelector('.waiting-card')!);
+		expect(said.indexOf('Answer in terminal')).toBeGreaterThan(-1);
+		expect(said.indexOf('Answer in terminal')).toBeLessThan(said.indexOf('git push'));
+	});
+
+	it('names no call when a subagent is the one asking for permission', () => {
+		const spawn = ev(
+			'subagent_spawn',
+			{ tool_name: 'Agent', tool_id: 'a', has_result: undefined },
+			'Check the tests'
+		);
+		const v = view({ events: [prompt('Check it'), spawn], waitingFor: 'permission' });
+		const said = text(v.container.querySelector('.waiting-card')!);
+		expect(said).toContain('What it asks is shown in the terminal.');
+		expect(said).not.toContain('Check the tests');
+	});
+
+	it('says that you interrupted, not that a short reply was left out', async () => {
+		const esc = () => ev('system_notice', { kind: 'interrupted' });
+		const v = view({ events: [prompt('Hi'), esc()] });
+		expect(text(v.container)).toContain('You interrupted Claude.');
+		expect(text(v.container)).not.toContain('No answer to show');
+		await v.rerender({ events: [...first, tool('Bash', {}, 'ls'), esc()] });
+		expect(text(v.container)).toContain('You interrupted Claude.');
+		expect(text(v.container)).not.toContain('Claude worked on after this reply.');
+	});
+
 	it('shows a typed command once, with its body behind the dialog', () => {
 		const command = {
 			...ev('skill_invocation', {

@@ -69,6 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The Event log is a tab of its own** beside Conversation, in place of
   the toggle inside it; older links still open it. Files moves under
   More when a session touched none.
+- **The session page's tab bar stays in view** while you scroll, and
+  another tab opened from it starts at its top.
 - **Tail Events remembers your choice.** Turn it off in the Event log
   and it stays off in every session you open in that browser. It still
   starts on until you use the button.
