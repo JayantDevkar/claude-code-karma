@@ -20,6 +20,7 @@ const row = (id: string, extra: Partial<PromptRow> = {}): PromptRow => ({
 	day: 'Mon, Dec 28',
 	files: 0,
 	failed: 0,
+	endedOnError: false,
 	waiting: false,
 	running: false,
 	...extra
@@ -37,6 +38,24 @@ describe('the strip of prompts', () => {
 		expect(marks(container)[1].getAttribute('aria-label')).toContain('2 failed');
 		expect(marks(container)[2].getAttribute('aria-label')).toContain('waiting on you');
 		expect(marks(container)[2].getAttribute('aria-current')).toBe('true');
+	});
+
+	it('is red only for a turn that ended on an error, and says so in words', async () => {
+		const some = [
+			row('a', { failed: 2 }),
+			row('b', { failed: 1, endedOnError: true }),
+			row('c')
+		];
+		const { container, getByRole } = render(PromptStrip, {
+			props: { rows: some, readingId: 'c', onGo: vi.fn() }
+		});
+		const red = marks(container).map((m) => m.classList.contains('failed'));
+		expect(red).toEqual([false, true, false]);
+		await fireEvent.keyDown(getByRole('listbox'), { key: 'Home' });
+		expect(card(container).textContent).toContain('2 failed');
+		expect(card(container).querySelector('.failed')).toBeNull();
+		await fireEvent.keyDown(getByRole('listbox'), { key: 'ArrowDown' });
+		expect(card(container).querySelector('.failed')?.textContent).toBe('Ended on an error');
 	});
 
 	it('looks with the arrows, goes with Enter and closes with Escape', async () => {

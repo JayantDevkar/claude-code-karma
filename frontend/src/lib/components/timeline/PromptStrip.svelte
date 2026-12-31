@@ -47,6 +47,7 @@
 		const parts = [row.clock, row.text];
 		if (row.waiting) parts.push('waiting on you');
 		if (row.running) parts.push('still running');
+		if (row.endedOnError) parts.push('ended on an error');
 		if (row.failed) parts.push(`${row.failed} failed`);
 		if (row.files) parts.push(plural(row.files, 'file'));
 		return parts.join(', ');
@@ -233,7 +234,8 @@
 {#snippet marks(row: PromptRow)}
 	{#if row.waiting}<span class="waiting">Waiting on you</span>{/if}
 	{#if row.running}<span class="running">Running</span>{/if}
-	{#if row.failed}<span class="failed">{row.failed} failed</span>{/if}
+	{#if row.endedOnError}<span class="failed">Ended on an error</span>{/if}
+	{#if row.failed}<span>{row.failed} failed</span>{/if}
 	{#if row.files}<span>{plural(row.files, 'file')}</span>{/if}
 {/snippet}
 
@@ -266,7 +268,7 @@
 					data-mark={row.id}
 					data-near={near(i)}
 					class="mark"
-					class:failed={row.failed}
+					class:failed={row.endedOnError}
 					class:waiting={row.waiting}
 					class:running={row.running}
 					class:reading={row.id === readingId}
@@ -333,8 +335,8 @@
 					? ' (waiting on you)'
 					: row.running
 						? ' (running)'
-						: row.failed
-							? ` (${row.failed} failed)`
+						: row.endedOnError
+							? ' (ended on an error)'
 							: ''}
 				{row.text}</option
 			>

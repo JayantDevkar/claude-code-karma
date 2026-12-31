@@ -233,6 +233,18 @@ export function turnWork(turn: ConversationTurn): TurnWork {
 	};
 }
 
+/**
+ * The turn's last tool call failed, or an API error cut it off. A failure Claude went on from
+ * does not count, nor does a call you stopped yourself.
+ */
+export function endedOnError(turn: ConversationTurn): boolean {
+	const all = [...turn.steps, ...turn.trailing];
+	if (all.some(isInterruption)) return false;
+	if (turn.notices.some((e) => e.event_type === 'api_error' && !e.metadata?.healed)) return true;
+	const last = all.findLast((e) => e.metadata?.tool_id);
+	return last?.metadata?.result_status === 'error';
+}
+
 export type WaitingFor = 'question' | 'plan' | 'permission' | 'unknown';
 
 /**
@@ -309,7 +321,9 @@ export interface PromptRow {
 	/** "Mon, Dec 28": the list's headings */
 	day: string;
 	files: number;
+	/** Commands that failed, also those Claude went on from */
 	failed: number;
+	endedOnError: boolean;
 	waiting: boolean;
 	/** Claude is still on this turn */
 	running: boolean;
@@ -324,6 +338,7 @@ export function promptRows(
 	return turns.map((turn) => {
 		const work = turnWork(turn);
 		const at = turn.prompt?.timestamp ?? start;
+		const over = turn.id !== waitingId && turn.id !== runningId;
 		return {
 			id: turn.id,
 			text: promptLine(turn),
@@ -335,6 +350,7 @@ export function promptRows(
 			}),
 			files: work.files.length,
 			failed: work.failedCommands.length,
+			endedOnError: over && endedOnError(turn),
 			waiting: turn.id === waitingId,
 			running: turn.id === runningId
 		};

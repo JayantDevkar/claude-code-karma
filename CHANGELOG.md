@@ -57,12 +57,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **The Conversation tab reads as one conversation.** Your prompts sit
-  on the right, the answers are plain text, and one quiet line per turn
-  says what Claude did, with every step one click away. A strip of marks
-  beside it shows each prompt on hover and jumps to it, with a list of
-  all of them behind "All". When a session waits for you, the turn shows
-  the question, plan or permission it waits on. The browser's own find
-  works there, and Back and reload return to where you were.
+  on the right, the answers are plain text, and one quiet line per
+  turn says what Claude did, with every step one click away. A strip
+  of marks beside it shows each prompt on hover and jumps to it, with
+  a list of all of them behind "All". A red mark is a turn that ended
+  on an error, not one where Claude got past a failed command. When a
+  session waits for you, the turn shows the question, plan or
+  permission it waits on. The browser's own find works there, and Back
+  and reload return to where you were.
 - **A session that is still running says so in green**, at the end of
   the conversation, on its mark in the strip and in the Event log,
   whether Tail Events is on or off.

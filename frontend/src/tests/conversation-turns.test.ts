@@ -10,6 +10,7 @@ import {
 	waitingCalls,
 	newestTurnId,
 	promptLine,
+	promptRows,
 	opensTurn,
 	commandLine,
 	repliesFrom
@@ -149,6 +150,38 @@ describe('turnWork', () => {
 		expect(work.otherErrors).toBe(1);
 		expect(work.subagents).toHaveLength(1);
 		expect(work.all).toHaveLength(7);
+	});
+});
+
+describe('a turn that ended on an error', () => {
+	const call = (result_status?: string) =>
+		ev('tool_call', { tool_name: 'Bash', tool_id: 't', result_status });
+	const rowOf = (events: TimelineEvent[], waiting = false, running = false) => {
+		const turns = groupTurns(events);
+		const id = turns[0].id;
+		return promptRows(turns, waiting ? id : null, '', running ? id : null)[0];
+	};
+	const answer = ev('response');
+
+	it('is one whose last call failed, also when Claude then answered', () => {
+		expect(rowOf([ev('prompt'), call(), call('error')]).endedOnError).toBe(true);
+		expect(rowOf([ev('prompt'), call('error'), answer]).endedOnError).toBe(true);
+		const wentOn = rowOf([ev('prompt'), call('error'), call(), answer]);
+		expect(wentOn.endedOnError).toBe(false);
+		expect(wentOn.failed).toBe(1);
+	});
+
+	it('is one an API error cut off, not one that recovered', () => {
+		expect(rowOf([ev('prompt'), call(), ev('api_error')]).endedOnError).toBe(true);
+		const healed = ev('api_error', { healed: true });
+		expect(rowOf([ev('prompt'), healed, answer]).endedOnError).toBe(false);
+	});
+
+	it('is not one you stopped, or one that is not over', () => {
+		const esc = ev('system_notice', { kind: 'interrupted' });
+		expect(rowOf([ev('prompt'), call('error'), esc]).endedOnError).toBe(false);
+		expect(rowOf([ev('prompt'), call('error')], true).endedOnError).toBe(false);
+		expect(rowOf([ev('prompt'), call('error')], false, true).endedOnError).toBe(false);
 	});
 });
 
