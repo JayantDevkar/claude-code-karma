@@ -36,6 +36,7 @@ _BLOCKING = frozenset({"card", "step", "yes", "choice", "prompt"})
 # What a lead stopped at a prompt can be waiting on
 _EXPLAINS = frozenset({"card", "step", "yes", "choice"})
 _WAITING = frozenset({"open", "answered_no_grant", "yes_ended"})
+_CLOSED_LINE = ("decided", "fact", "answered")
 _NO_CARD = CardState(state="none", since="", choice="", in_advance=False, entry_newer=False)
 PullKey = tuple[str, int]
 
@@ -278,37 +279,47 @@ def _stored(f: WorkFacts) -> Optional[re.Pattern]:
     return re.compile(rf"(?<![\w-]){re.escape(f.key)} (?:{'|'.join(names)})")
 
 
-def _line_needs(f: WorkFacts, now: datetime) -> list[Need]:
-    if f.lead not in ("working", "idle", "waits_for_you"):
-        return []
-    needs_you = as_dict(f.work.get("needs_you"))
-    lines = needs_you.get("lines")
+def open_unstored_lines(f: WorkFacts) -> dict[str, dict]:
+    """The board lines still open that name nothing the Work stores, by id."""
+    lines = as_dict(f.work.get("needs_you")).get("lines")
     message_asked = any(q.sort == "message" and q.state in _WAITING for q in f.questions)
     stored = _stored(f)
-    found: dict[str, Need] = {}
+    found: dict[str, dict] = {}
     for index, one in enumerate(lines if isinstance(lines, list) else []):
         # A state this reader does not know is shown, never dropped
-        if not isinstance(one, dict) or one.get("state") in ("decided", "fact"):
+        if not isinstance(one, dict) or one.get("state") in _CLOSED_LINE:
             continue
-        # A send line's words are the message itself, which is never shown
         send = one.get("sort") == "send"
         text = "" if send else as_str(one.get("text"))
         if (send and message_asked) or (stored and stored.search(text)):
             continue
-        ref = as_str(one.get("id")) or f"line-{index}"
-        found[ref] = _need(
+        found[as_str(one.get("id")) or f"line-{index}"] = one
+    return found
+
+
+def _line_needs(f: WorkFacts, now: datetime) -> list[Need]:
+    if f.lead not in ("working", "idle", "waits_for_you"):
+        return []
+    at = as_dict(f.work.get("needs_you")).get("at")
+    found = []
+    for ref, one in open_unstored_lines(f).items():
+        # A send line's words are the message itself, which is never shown
+        send = one.get("sort") == "send"
+        text = "" if send else as_str(one.get("text"))
+        need = _need(
             f=f,
             now=now,
             kind="unstored",
             ref=ref,
             handle=f"{f.key} report",
             act=text or ("A message waits to be sent" if send else "An ask with no text"),
-            at=needs_you.get("at"),
+            at=at,
             goes_to="Answer in its session",
             confirmed=False,
             pick=as_str(one.get("pick")),
         )
-    return list(found.values())
+        found.append(need)
+    return found
 
 
 def _prompt_need(f: WorkFacts, now: datetime) -> Need:

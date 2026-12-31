@@ -442,9 +442,15 @@ def test_ended_by_the_board_but_an_agent_just_wrote_is_not_known_and_gives_no_li
     assert needs(gone, diaries={KEY: wrote(10)}) == []
 
 
-@pytest.mark.parametrize("state", ["decided", "fact"])
+@pytest.mark.parametrize("state", ["decided", "fact", "answered"])
 def test_decided_and_fact_lines_are_never_items(state):
     assert needs(work(KEY, lines=[line("Which port?", state=state)])) == []
+
+
+def test_an_answered_line_of_an_ended_lead_is_not_open():
+    gone = work(KEY, state="not running", lines=[line("Which port?", state="answered")])
+    inp = inputs(gone)
+    assert factory_needs.open_unstored_lines(work_facts(gone, inp)) == {}
 
 
 def test_held_card_is_not_an_item():

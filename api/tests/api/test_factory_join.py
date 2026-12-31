@@ -1,9 +1,13 @@
 """The map's rows and the stage bar: no step is claimed that the record does not show."""
 
+from datetime import timedelta
+
 import pytest
 
-from services.factory_join import rows_for, short_name, stage_for
-from services.factory_models import Inputs, Need, Reading, Sourced
+from services import factory_join, factory_needs
+from services.factory_cli import Ran
+from services.factory_join import build_view, rows_for, short_name, stage_for
+from services.factory_models import Inputs, Need, Reading, Resting, Sourced
 from services.factory_needs import needs_for, work_facts
 from tests.api.factory_fixtures import (
     NOW,
@@ -15,6 +19,7 @@ from tests.api.factory_fixtures import (
     host,
     item,
     items,
+    line,
     sourced,
     work,
 )
@@ -449,3 +454,319 @@ def test_a_repo_of_the_lead_that_is_not_text_is_passed_over():
     own["lead"] = {**own["lead"], "repo": 5}
     rows, _ = rows_of(own)
     assert rows[0].repo == "zqx-web"
+
+
+def watching() -> Sourced:
+    return sourced(Ran(True, 0, "zqx-manager\n", "", 0.1))
+
+
+def whole(*works, records=None, **given) -> Inputs:
+    records = dict(records or {})
+    for one in works:
+        records.setdefault(one["key"], Reading(state="none"))
+    base = inputs(works, records, given.pop("hosts", None), given.pop("diaries", None))
+    return base.model_copy(update={"manager_find": watching(), **given})
+
+
+def read(*dicts) -> Reading:
+    return Reading(state="read", items=items(*dicts))
+
+
+def unread(view) -> list[tuple]:
+    return [(one.source, one.work_key, one.why) for one in view.not_read]
+
+
+def view_of(*works, **given):
+    return build_view(whole(*works, **given))
+
+
+def test_everything_read_leaves_not_read_empty():
+    view = view_of(work("ZQX-104"))
+    assert (view.not_read, view.works, view.resting.works_not_read) == ([], 1, 0)
+
+
+@pytest.mark.parametrize(
+    ("good_at_age", "why"),
+    [
+        (40, "last read 40 s ago"),
+        (-60, "its time is in the future"),
+        (None, "never read"),
+        (30, None),
+        (-5, None),
+    ],
+)
+def test_an_old_board_is_not_read(good_at_age, why):
+    one = work("ZQX-104")
+    held = (
+        Sourced(value=board(one), why="exited 1")
+        if good_at_age is None
+        else sourced(board(one), good_at_age, "exited 1")
+    )
+    got = unread(view_of(one, board=held))
+    assert [entry for entry in got if entry[0] == "board"] == (
+        [("board", None, why)] if why else []
+    )
+
+
+@pytest.mark.parametrize(
+    ("held", "why"),
+    [
+        (Sourced(why="exited 1"), "exited 1"),
+        (Sourced(), "never read"),
+        (sourced([1]), "never read"),
+    ],
+)
+def test_no_board_yet_has_works_none_not_zero(held, why):
+    view = view_of(board=held)
+    assert (view.installed, view.works, view.needs, view.rows) == (True, None, [], [])
+    assert unread(view) == [("board", None, why)]
+
+
+def test_board_with_no_work_has_works_zero():
+    view = view_of()
+    assert (view.works, view.not_read, view.resting.works) == (0, [], 0)
+
+
+def test_board_with_only_skipped_works_has_a_not_read_entry():
+    held = sourced(board(problems=["ZQX-104 was skipped", 5]))
+    view = view_of(board=held)
+    assert (view.works, unread(view)) == (0, [("board", None, "ZQX-104 was skipped")])
+
+
+def test_a_board_entry_that_is_no_work_is_said_once():
+    held = sourced({"works": ["zqx", {"title": "x"}, {"key": 5}, {"key": ""}]})
+    view = view_of(board=held)
+    assert view.works == 0
+    assert unread(view) == [("board", None, "a Work on the board could not be read")]
+
+
+@pytest.mark.parametrize(
+    ("value", "why"),
+    [
+        ({}, "its list of Works could not be read"),
+        ({"works": [], "problems": "zqx"}, "its problems could not be read"),
+    ],
+)
+def test_a_board_part_that_is_no_list_is_not_read(value, why):
+    assert unread(view_of(board=sourced(value))) == [("board", None, why)]
+
+
+def test_a_key_listed_twice_keeps_the_first():
+    view = view_of(work("ZQX-104", title="First"), work("ZQX-104", title="Second"))
+    assert (view.works, [row.title for row in view.rows]) == (1, ["First"])
+
+
+@pytest.mark.parametrize("needs_you", [None, "zqx"])
+def test_a_work_with_no_needs_block_is_not_read(needs_you):
+    view = view_of(work("ZQX-104", needs_you=needs_you))
+    assert unread(view) == [("needs", "ZQX-104", "no needs block")]
+    assert view.resting.works_not_read == 1
+
+
+def test_needs_block_five_minutes_behind_the_transcript_is_not_read_and_four_minutes_is_fine():
+    def got(wrote_at, needs_at="2026-12-30T10:00:00.000Z"):
+        return unread(view_of(work("ZQX-104", needs_at=needs_at, wrote_at=wrote_at)))
+
+    behind = [("needs", "ZQX-104", "its lead wrote after the needs block")]
+    assert got("2026-12-30T10:05:01.000Z") == behind
+    assert got("2026-12-30T10:05:00.000Z") == []
+    assert got("2026-12-30T10:04:00.000Z") == []
+    assert got("") == got("zqx") == got("2026-12-30T10:09:00.000Z", needs_at="") == []
+
+
+def test_a_record_that_could_not_be_read_is_listed_and_no_record_is_not():
+    works = [work("ZQX-104"), work("ZQX-105")]
+    records = {"ZQX-104": Reading(state="not_read", why="busy")}
+    view = view_of(*works, records=records)
+    assert unread(view) == [("record", "ZQX-104", "busy")]
+
+
+def test_each_unreadable_pull_request_report_is_listed_once():
+    bad = item("report", stage="pull request", pull={"repo": "zqx"})
+    worse = item("report", stage="pull request", pull={"repo": "sam"})
+    view = view_of(work("ZQX-104"), work("ZQX-105"), records={"ZQX-104": read(entry(), bad, worse)})
+    assert [one[:2] for one in unread(view)] == [("record", "ZQX-104")] * 2
+    assert view.resting.works_not_read == 1
+
+
+@pytest.mark.parametrize(
+    ("hosts", "why"),
+    [
+        ({}, "state not read"),
+        ({PULL: Sourced(why="exited 1")}, "exited 1"),
+        ({PULL: answered(age=241)}, "state not read"),
+        ({PULL: sourced({"state": "OPEN"})}, "state not read"),
+        ({PULL: sourced(host(), 10, why="exited 1")}, "exited 1"),
+        ({PULL: answered()}, None),
+    ],
+    ids=["absent", "failed", "old", "no draft flag", "last refresh failed", "answered"],
+)
+def test_a_review_the_host_did_not_answer_for_is_listed(hosts, why):
+    view = view_of(work("ZQX-104"), records={"ZQX-104": read(entry(), pr())}, hosts=hosts)
+    expected = [("code host", "ZQX-104", f"acme/zqx-app#7: {why}")] if why else []
+    assert unread(view) == expected
+
+
+def test_a_lead_that_is_not_known_is_listed():
+    works = [work("ZQX-104", state="odd"), work("ZQX-105", state=None)]
+    assert unread(view_of(*works)) == [
+        ("lead", "ZQX-104", "odd"),
+        ("lead", "ZQX-105", "state not known"),
+    ]
+
+
+def test_a_manager_that_is_not_known_is_listed():
+    view = view_of(manager_find=Sourced(why="exited 1"))
+    assert unread(view) == [("manager", None, "exited 1")]
+    assert unread(view_of(manager_find=Sourced())) == [("manager", None, "state not known")]
+
+
+def test_entries_are_ordered_board_then_work_then_source():
+    works = [work("ZQX-105", needs_you=None, state="odd"), work("ZQX-104", state="odd")]
+    held = sourced(board(*works, problems=["b", "a", "b"]))
+    view = view_of(*works, board=held, manager_find=Sourced())
+    assert [one[:2] for one in unread(view)] == [
+        ("board", None),
+        ("board", None),
+        ("manager", None),
+        ("lead", "ZQX-104"),
+        ("lead", "ZQX-105"),
+        ("needs", "ZQX-105"),
+    ]
+
+
+def test_resting_works_are_open_works_with_no_row_and_not_folded():
+    live = [work(f"ZQX-{n}") for n in range(101, 111)]
+    view = view_of(*live, work("ZQX-111", state="not running"))
+    assert (len(view.rows), view.more_rows, view.resting.works) == (9, 1, 1)
+
+
+def test_unchecked_counts_only_open_and_answered_lines_of_ended_or_unknown_leads():
+    states = ["open", "answered?", None, "zqx", "answered", "decided", "fact"]
+    lines = [line("Which port?", state=state, id=f"a-{n}") for n, state in enumerate(states)]
+    missing = line("Which port?", id="a-8")
+    del missing["state"]
+    stored = [
+        line("ZQX-105 2 waits", id="a-9"),
+        line("ZQX-105 step 1 waits", id="a-10"),
+    ]
+    step = {"what": "Sign in", "check": "a", "when": "now"}
+    record = read(item("entry", needs=[step]), item("question", number=2), item("card-held"))
+    works = [
+        work("ZQX-106", state="odd", lines=[line("Which port?")]),
+        work("ZQX-105", state="not running", lines=[*lines, missing, *stored]),
+        work("ZQX-104", state="idle", lines=lines),
+        work("ZQX-107", state="not running", lines=[line("x", state="answered")]),
+    ]
+    view = view_of(*works, records={"ZQX-105": record})
+    assert [(one.work_key, one.count) for one in view.resting.unchecked] == [
+        ("ZQX-105", 5),
+        ("ZQX-106", 1),
+    ]
+    assert view.resting.unchecked[0].work_name == "Tide gauges"
+
+
+def test_not_installed_is_an_empty_view_with_works_none():
+    view = view_of(work("ZQX-104"), installed=False, reading=["ZQX-104"])
+    assert (view.installed, view.works, view.needs, view.rows, view.more_rows) == (
+        False,
+        None,
+        [],
+        [],
+        0,
+    )
+    assert view.resting == Resting(works=0, unchecked=[], works_not_read=0)
+    assert (view.not_read, view.sources) == ([], {})
+    assert (view.manager.state, view.reading, view.read_at) == ("quiet", ["ZQX-104"], NOW)
+
+
+def test_a_record_for_a_work_that_left_the_board_is_ignored():
+    left = read(entry(), pr())
+    view = view_of(
+        work("ZQX-104"),
+        records={"ZQX-999": left},
+        diaries={"ZQX-999": diary()},
+        hosts={PULL: answered()},
+    )
+    assert (view.needs, view.not_read, [r.work_key for r in view.rows]) == ([], [], ["ZQX-104"])
+    assert set(view.sources) == {"board", "manager"}
+
+
+def test_sources_hold_the_newest_good_answer_of_each_kind():
+    works = [work("ZQX-104"), work("ZQX-105")]
+    records = {"ZQX-104": read(entry(), pr(), pr(number=8))}
+    view = view_of(
+        *works,
+        records=records,
+        diaries={"ZQX-104": diary(age=50), "ZQX-105": diary(age=20)},
+        hosts={PULL: answered(age=90), OTHER: answered(age=30)},
+        board=sourced(board(*works), 12),
+    )
+    ages = {name: (NOW - at) / timedelta(seconds=1) for name, at in view.sources.items()}
+    assert ages == {"board": 12, "manager": 0, "agents": 20, "code host": 30}
+    never = view_of(*works, diaries={"ZQX-104": Sourced(why="x")}, manager_find=Sourced())
+    assert set(never.sources) == {"board"}
+
+
+def test_whole_view_from_the_working_fixture():
+    step = {"what": "Reload the cloud sign-in", "check": "aws sts", "when": "now"}
+    records = {
+        "ZQX-104": read(item("entry", needs=[step], pick="1"), approved()),
+        "ZQX-105": read(entry(), approved(), pr()),
+    }
+    works = [work("ZQX-104", state="idle"), work("ZQX-105", state="idle")]
+    view = view_of(*works, records=records, hosts={PULL: answered()}, reading=["ZQX-105"])
+    assert [need.handle for need in view.needs] == ["ZQX-104 step 1", "zqx-app#7"]
+    assert [(r.work_key, r.stage.step, r.next.text) for r in view.rows] == [
+        ("ZQX-104", 3, "ZQX-104 step 1"),
+        ("ZQX-105", 4, "zqx-app#7"),
+    ]
+    assert (view.not_read, view.works, view.more_rows) == ([], 2, 0)
+    assert (view.reading, view.read_at, view.manager.name) == (["ZQX-105"], NOW, "zqx-manager")
+
+
+@pytest.mark.parametrize("broken", ["facts", "needs", "row"])
+def test_one_work_that_throws_leaves_the_other_intact(monkeypatch, broken):
+    module, name = {
+        "facts": (factory_join, "work_facts"),
+        "needs": (factory_needs, "_card_needs"),
+        "row": (factory_join, "_row"),
+    }[broken]
+    real = getattr(module, name)
+
+    def throws(first, *rest):
+        key = first["key"] if broken == "facts" else first.key
+        if key == "ZQX-104":
+            raise KeyError("zqx")
+        return real(first, *rest)
+
+    monkeypatch.setattr(module, name, throws)
+    works = [work("ZQX-104"), work("ZQX-105")]
+    records = {key: read(entry()) for key in ("ZQX-104", "ZQX-105")}
+    view = view_of(*works, records=records)
+    assert unread(view) == [("record", "ZQX-104", "could not be joined: KeyError")]
+    assert [row.work_key for row in view.rows] == ["ZQX-105"]
+    kept = ["ZQX-104", "ZQX-105"] if broken == "row" else ["ZQX-105"]
+    assert [need.work_key for need in view.needs] == kept
+    assert (view.works, view.resting.works_not_read) == (2, 1)
+
+
+def test_the_view_never_carries_the_words_of_an_act_or_a_message():
+    secret = "SECRET-TEXT"
+    asked = item(
+        "question",
+        number=1,
+        ask="May it merge?",
+        shown=secret,
+        call=secret,
+        act={"kind": "merge", "input": {"command": secret, "body": secret}},
+    )
+    send = line(secret, sort="send")
+    records = {"ZQX-104": read(entry(shown=secret), asked, pr(shown=secret, call=secret))}
+    works = [
+        work("ZQX-104", state="idle", lines=[send]),
+        work("ZQX-105", state="not running", lines=[send]),
+    ]
+    view = view_of(*works, records=records)
+    assert view.needs and view.resting.unchecked
+    assert secret not in view.model_dump_json()
