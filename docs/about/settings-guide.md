@@ -33,7 +33,7 @@ This section isn't a Claude Code setting at all — it's karma's own native laun
 
 **Session Retention** — how many days Claude Code keeps old session transcripts before deleting them. Set it to "Forever" if you don't want automatic cleanup at all.
 
-**Extended Thinking** — turns on deeper reasoning by default for every session, instead of only when you ask for it. Slower and pricier per response, but noticeably better on hard problems. You can still toggle it per-session with Option+T regardless of this setting.
+**Extended Thinking** — lets Claude reason before it answers. It's on by default, so the only reason to touch this is to turn it *off* for faster, cheaper responses. Some models always think, such as Opus 5.5, Sonnet 5.5, Haiku 5.5 and the Fable models, and ignore this switch.
 
 **Default Model** — the model a new session starts on, so you don't have to `/model` your way there every time. Type an alias (`sonnet`, `opus`, `haiku`, `fable`) or paste a full model ID. Leave it blank to just use your account's default.
 
@@ -53,7 +53,7 @@ This section isn't a Claude Code setting at all — it's karma's own native laun
 
 ## Git
 
-**Commit Attribution** — turning this off removes the "Co-Authored-By: Claude" trailer from commits Claude Code makes for you. Note this is the older of two ways to control attribution — Claude Code's newer `attribution` setting can also customize or hide the pull-request text and the session link separately, but that's a more involved object-shaped setting we haven't wired up a UI for yet.
+**Commit Attribution** — turning this off removes the "Co-Authored-By" trailer from commits and the "Generated with Claude Code" line from pull requests. It's the older of two ways to control attribution. The newer `attribution` setting can customize each part separately, and there's no UI for it here yet. If your settings.json already sets it, Claude Code ignores this switch, so karma disables it.
 
 ## Permissions
 
@@ -61,10 +61,12 @@ This section isn't a Claude Code setting at all — it's karma's own native laun
 
 | Mode | What it does |
 |------|--------------|
-| Default | Prompts you the first time it wants to use each tool |
-| Auto-accept Edits | Auto-approves file edits; everything else still prompts |
-| Plan Mode | Read-only — Claude can look but can't change or run anything |
-| Pre-approved Only | Auto-denies anything not already in your allow list below |
+| Claude Code default | Nothing is set, so Claude Code picks: Auto on current versions where it's available, Manual otherwise |
+| Auto | Runs without routine prompts; a background check reviews things like shell commands and network requests first |
+| Manual | Asks before most actions other than reading files in your project |
+| Auto-accept Edits | Approves file edits and common file commands; everything else still prompts |
+| Plan Mode | Claude reads and plans before it changes anything |
+| Pre-approved Only | Denies anything that would prompt, unless it's in your allow list below |
 | Bypass All | Skips every permission check — only use this somewhere isolated |
 
 **Allowed Tools** — the list of tools and commands granted automatically, without a prompt, regardless of mode. Add specific commands here (like `Bash(git status)`) to stop being asked about the ones you always approve anyway.

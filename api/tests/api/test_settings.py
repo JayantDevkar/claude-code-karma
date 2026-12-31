@@ -330,6 +330,60 @@ class TestSchemaValidation:
         assert on_disk["statusLine"] == payload["statusLine"]
 
 
+class TestKeysNewerThanTheSnapshot:
+    """settings.json can hold keys the vendored schema has not caught up with.
+
+    `permissions` is strict (`additionalProperties: false`), so one such key
+    used to make every save fail, including saves of unrelated settings.
+    """
+
+    @pytest.mark.parametrize(
+        "on_disk_permissions",
+        [
+            {"someFuturePermissionKey": True},
+            {"defaultMode": "someFutureMode"},
+            {"allow": ["SomeFutureTool(*)"]},
+        ],
+    )
+    def test_unrelated_save_works_and_keeps_the_newer_value(
+        self, client, settings_path, on_disk_permissions
+    ):
+        _write_json(settings_path, {"permissions": on_disk_permissions})
+        resp = client.put("/settings/", json={"verbose": True})
+        assert resp.status_code == 200, resp.json()
+        assert json.loads(settings_path.read_text()) == {
+            "permissions": on_disk_permissions,
+            "verbose": True,
+        }
+
+    def test_one_of_two_unknown_keys_can_be_removed(self, client, settings_path):
+        _write_json(settings_path, {"permissions": {"futureA": True, "futureB": True}})
+        resp = client.put("/settings/", json={"permissions": {"futureA": None}})
+        assert resp.status_code == 200, resp.json()
+        assert json.loads(settings_path.read_text()) == {"permissions": {"futureB": True}}
+
+    def test_list_edit_that_shifts_an_unknown_rule_is_accepted(self, client, settings_path):
+        _write_json(settings_path, {"permissions": {"allow": ["Read", "SomeFutureTool"]}})
+        resp = client.put("/settings/", json={"permissions": {"allow": ["SomeFutureTool"]}})
+        assert resp.status_code == 200, resp.json()
+
+    def test_a_new_mistake_beside_an_old_unknown_key_is_still_rejected(self, client, settings_path):
+        before = {"permissions": {"someFutureKey": True, "allow": ["SomeFutureTool"]}}
+        _write_json(settings_path, before)
+        for patch in (
+            {"permissions": {"alow": ["Read"]}},
+            {"permissions": {"allow": ["SomeFutureTool", "not a rule!!!"]}},
+        ):
+            resp = client.put("/settings/", json=patch)
+            assert resp.status_code == 422
+            assert json.loads(settings_path.read_text()) == before
+
+    @pytest.mark.parametrize("mode", ["auto", "manual", "delegate"])
+    def test_every_permission_mode_in_the_schema_is_accepted(self, client, settings_path, mode):
+        resp = client.put("/settings/", json={"permissions": {"defaultMode": mode}})
+        assert resp.status_code == 200, resp.json()
+
+
 class TestDeeplyNestedPayload:
     def test_deeply_nested_body_returns_clean_400_not_a_raw_500(self, client, settings_path):
         # A JSON body nested thousands of levels deep blows Python's
@@ -348,3 +402,25 @@ class TestDeeplyNestedPayload:
 
         assert resp.status_code == 400
         assert not settings_path.exists()
+
+
+class TestTypedFieldsMatchTheVendoredSchema:
+    """A refreshed snapshot with a new option must fail here until karma accepts it."""
+
+    @pytest.mark.parametrize(
+        "enum, path",
+        [
+            (
+                settings_router.PermissionModeEnum,
+                ("permissions", "properties", "defaultMode"),
+            ),
+            (settings_router.NotifChannelEnum, ("preferredNotifChannel",)),
+            (settings_router.EditorModeEnum, ("editorMode",)),
+            (settings_router.AutoUpdatesChannelEnum, ("autoUpdatesChannel",)),
+        ],
+    )
+    def test_enum_values(self, enum, path):
+        node = settings_router._SETTINGS_SCHEMA["properties"]
+        for part in path:
+            node = node[part]
+        assert {member.value for member in enum} == set(node["enum"])

@@ -13,11 +13,14 @@
 	import DesktopAppSetting from '$lib/components/settings/DesktopAppSetting.svelte';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import type { ClaudeSettings, PermissionMode, SettingsEnvironment } from '$lib/api-types';
-	import { RETENTION_OPTIONS, PERMISSION_MODE_OPTIONS } from '$lib/api-types';
+	import { RETENTION_OPTIONS } from '$lib/api-types';
 	import {
 		SETTINGS_MANIFEST,
 		getSettingValue,
 		buildSettingPayload,
+		permissionModeChoice,
+		attributionOverridesToggle,
+		UNSET_PERMISSION_MODE,
 		type SettingManifestEntry
 	} from '$lib/settings-manifest';
 	import { API_BASE } from '$lib/config';
@@ -38,19 +41,11 @@
 	let retentionIsDefault = $derived(
 		settings.cleanupPeriodDays === undefined || settings.cleanupPeriodDays === 30
 	);
-	let permissionMode = $derived(settings.permissions?.defaultMode ?? 'default');
-	let permissionModeIsDefault = $derived(
-		settings.permissions?.defaultMode === undefined || settings.permissions?.defaultMode === 'default'
-	);
+	let permissionMode = $derived(permissionModeChoice(settings.permissions?.defaultMode));
 	let permissions = $derived(settings.permissions?.allow ?? []);
 	let plugins = $derived(Object.entries(settings.enabledPlugins ?? {}));
 	let statusLineCommand = $derived(settings.statusLine?.command ?? '');
-	let activePermissionDescription = $derived(
-		PERMISSION_MODE_OPTIONS.find((o) => o.value === permissionMode)?.description ?? ''
-	);
-	let thinkingIsDefault = $derived(
-		settings.alwaysThinkingEnabled === undefined || settings.alwaysThinkingEnabled === false
-	);
+	let attributionOverridden = $derived(attributionOverridesToggle(settings));
 	let spellcheckerMissing = $derived(environment !== null && environment.spellcheckers.length === 0);
 
 	function settingsBySection(section: string): SettingManifestEntry[] {
@@ -143,10 +138,10 @@
 		defaultMode?: PermissionMode | null;
 	};
 
-	async function updatePermissions(newPermissions: PermissionsPatch) {
-		const currentPermissions = settings.permissions ?? {};
-		const merged = { ...currentPermissions, ...newPermissions };
-		await updateSetting('permissions', merged);
+	// Send only what changed: the API merges it. Echoing the rest back would fail
+	// the save over a value this page does not know, and undo edits made elsewhere.
+	async function updatePermissions(patch: PermissionsPatch) {
+		await updateSetting('permissions', patch);
 	}
 
 	// Handlers
@@ -167,7 +162,9 @@
 	}
 
 	function handlePermissionModeChange(value: string) {
-		updatePermissions({ defaultMode: value as PermissionMode });
+		updatePermissions({
+			defaultMode: value === UNSET_PERMISSION_MODE ? null : (value as PermissionMode)
+		});
 	}
 
 	function handlePermissionModeReset() {
@@ -187,8 +184,7 @@
 	}
 
 	function handlePluginToggle(pluginName: string, enabled: boolean) {
-		const currentPlugins = settings.enabledPlugins ?? {};
-		updateSetting('enabledPlugins', { ...currentPlugins, [pluginName]: enabled });
+		updateSetting('enabledPlugins', { [pluginName]: enabled });
 	}
 
 	let statusLineTimeout: ReturnType<typeof setTimeout>;
@@ -306,19 +302,19 @@
 
 				<SettingItem
 					title="Extended Thinking"
-					description="Turns on deeper reasoning by default, for every session."
-					hint="Slower and pricier per response — toggle per-session with Option+T instead if you only need it sometimes."
+					description="Lets Claude reason before it answers. On unless you turn it off here."
+					hint="Turning it off has no effect on models that always think, such as Opus 5.5, Sonnet 5.5, Haiku 5.5 and the Fable models."
 					saving={savingField === 'alwaysThinkingEnabled'}
 					success={successField === 'alwaysThinkingEnabled' ? 'Saved' : null}
 					restartRequired
-					defaultLabel="Default: Off"
-					showReset={!thinkingIsDefault}
+					defaultLabel="Default: On"
+					showReset={settings.alwaysThinkingEnabled !== undefined}
 					onReset={handleThinkingReset}
 				>
 					{#snippet control()}
 						<Switch
 							aria-label="Extended Thinking"
-							checked={settings.alwaysThinkingEnabled ?? false}
+							checked={settings.alwaysThinkingEnabled ?? true}
 							onCheckedChange={handleThinkingToggle}
 							disabled={savingField === 'alwaysThinkingEnabled'}
 						/>
@@ -389,6 +385,8 @@
 						value={manifestValue(entry)}
 						saving={savingField === entry.key}
 						success={successField === entry.key}
+						blocked={entry.key === 'includeCoAuthoredBy' && attributionOverridden}
+						blockedHint="Your settings.json sets `attribution`, so Claude Code ignores this switch."
 						onchange={(value) => handleManifestChange(entry, value)}
 						onreset={() => handleManifestReset(entry)}
 					/>
@@ -404,21 +402,18 @@
 				<SettingItem
 					title="Default Permission Mode"
 					description="Controls how Claude handles tool permission requests at the start of each session."
-					hint={activePermissionDescription || undefined}
+					hint={permissionMode.description}
 					saving={savingField === 'permissions'}
 					success={successField === 'permissions' ? 'Saved' : null}
 					restartRequired
-					defaultLabel="Default: Default"
-					showReset={!permissionModeIsDefault}
+					defaultLabel="Default: chosen by Claude Code"
+					showReset={permissionMode.value !== UNSET_PERMISSION_MODE}
 					onReset={handlePermissionModeReset}
 				>
 					{#snippet control()}
 						<SelectDropdown
-							options={PERMISSION_MODE_OPTIONS.map((o) => ({
-								label: o.label,
-								value: o.value
-							}))}
-							value={permissionMode}
+							options={permissionMode.options}
+							value={permissionMode.value}
 							onchange={(v) => handlePermissionModeChange(String(v))}
 							disabled={savingField === 'permissions'}
 						/>
